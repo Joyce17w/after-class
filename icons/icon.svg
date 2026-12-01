@@ -1,5 +1,16 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
-  <rect width="1024" height="1024" fill="#C23B2E"/>
-  <rect x="150" y="150" width="724" height="724" rx="56" fill="none" stroke="#fff" stroke-opacity=".28" stroke-width="14"/>
-  <text x="512" y="540" text-anchor="middle" dominant-baseline="middle" font-family="'Songti SC','Noto Serif SC',serif" font-weight="700" font-size="520" fill="#fff">课</text>
+  <!-- A review sheet, set down slightly crooked, with a "done" sticker on its corner. -->
+  <rect width="1024" height="1024" fill="#DC4733"/>
+  <g transform="rotate(-7 512 512)">
+    <rect x="212" y="196" width="600" height="664" rx="92" fill="#A82E1F" opacity=".55" transform="translate(14 26)"/>
+    <rect x="212" y="180" width="600" height="664" rx="92" fill="#FFFDF8"/>
+    <text x="496" y="496" text-anchor="middle" dominant-baseline="central"
+      font-family="'PingFang SC','Heiti SC',sans-serif" font-weight="600" font-size="400"
+      fill="#1A1915" stroke="#1A1915" stroke-width="10" stroke-linejoin="round">课</text>
+  </g>
+  <g transform="rotate(10 784 792)">
+    <circle cx="784" cy="792" r="138" fill="#DC4733"/>
+    <circle cx="784" cy="792" r="112" fill="#1B7560"/>
+    <path d="M728 794l40 42 74-88" fill="none" stroke="#FFFDF8" stroke-width="34" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
 </svg>
