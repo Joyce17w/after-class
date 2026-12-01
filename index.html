@@ -330,6 +330,23 @@ label.f{font-size:12.5px}
 .menu .pop small{margin-left:auto;color:var(--muted);font-size:12px;font-weight:400}
 .menu .pop hr{border:0;border-top:1px solid var(--line);margin:4px 2px}
 
+#sheetrows{display:flex;flex-direction:column;gap:20px}
+.grp{display:flex;flex-direction:column;gap:8px}
+.gh{display:flex;align-items:center;gap:10px;padding:0 2px;min-height:28px}
+.gname{display:flex;align-items:center;gap:10px;border:0;background:none;padding:0;font:inherit;font-weight:600;font-size:15px;color:inherit;min-width:0}
+.gname span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gh h2{font-size:15px;font-weight:600}
+.gmeta{color:var(--muted);font-size:12.5px;margin-left:auto;white-space:nowrap}
+.srow{display:flex;gap:12px;align-items:baseline;width:100%;border:0;border-top:1px solid var(--line);background:transparent;text-align:left;padding:11px 16px;color:inherit;font:inherit}
+.srow:first-child{border-top:0}
+.srow:hover{background:var(--soft)}
+.srow .d{flex:none;width:66px;white-space:nowrap;color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
+.srow .m{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.srow .m b{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.srow .m>span{color:var(--muted);font-size:12.5px;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.srow.more{justify-content:center;color:var(--muted);font-size:13px;padding:9px 16px}
+.sfilter{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.sfilter select{width:auto}
 .ag{display:flex;flex-direction:column}
 .agr{display:flex;align-items:center;gap:8px 12px;padding:12px 0;border-top:1px solid var(--rule);flex-wrap:wrap}
 .agr:first-child{border-top:0;padding-top:0}.agr:last-child{padding-bottom:0}
@@ -473,7 +490,7 @@ const EX_LESSON = { id: "ex-lesson", kind: "lesson", example: true, studentId: "
 
 /* ---------- state ---------- */
 const docs = {};
-const S = { ready: false, loadErr: false, mode: "", view: "today", forDate: "", q: "", fStudent: "", studentId: null, lessonId: null, box: "", photos: [], forId: null,
+const S = { ready: false, loadErr: false, mode: "", view: "today", forDate: "", q: "", fStudent: "", fKind: "", sheetBy: "", open: {}, studentId: null, lessonId: null, box: "", photos: [], forId: null,
   tryIt: false, imp: { text: "", files: [], forId: null, busy: null, result: null, err: "" }, adding: false, justAdded: null, confirm: null, busy: null, err: "", revise: "", prepTopic: "", textOut: "", focusPath: "" };
 const settings = () => docs.settings || (docs.settings = { kind: "settings", tutorName: "", brand: "", signoff: "", voice: "", lang: "English", accent: "ink" });
 const students = () => Object.values(docs).filter(d => d.kind === "student").sort((a, b) => a.name.localeCompare(b.name));
@@ -1252,7 +1269,7 @@ const ico = n => `<svg class="i" viewBox="0 0 16 16" aria-hidden="true">${ICON[n
 const pad2 = n => String(n).padStart(2, "0");
 const isoDay = d => d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate());
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-const LENGTHS = { 30: "30 min", 45: "45 min", 60: "1 hour", 90: "1½ hours", 120: "2 hours" };
+const LENGTHS = { 30: "30 min", 45: "45 min", 50: "50 min", 60: "1 hour", 90: "1½ hours", 120: "2 hours" };
 const validTime = t => /^\d{2}:\d{2}$/.test(t || "");
 const fmtTime = d => d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }).replace(/\s/g, " ").toLowerCase();
 const dayLabel = (d, n) => n === 0 ? "Today" : n === 1 ? "Tomorrow" : n === -1 ? "Yesterday" : DAYS[d.getDay()] + " " + d.getDate() + " " + MONTHS[d.getMonth()];
@@ -1295,6 +1312,7 @@ function icsText(){
   return n ? out.join("\r\n") + "\r\n" : "";
 }
 
+const MONTHS_LONG = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const fmtDate = iso => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || ""); return m ? (+m[3]) + " " + MONTHS[+m[2] - 1] + " " + m[1] : "No date"; };
 const delBtn = (key, act, label) => S.confirm === key
@@ -1330,16 +1348,29 @@ function viewNew(){
     ${recent.length ? `<div class="sec"><div class="sh"><h2>Recent sheets</h2><span class="grow"></span><button class="btn sm quiet" data-act="nav" data-id="sheets">All sheets</button></div>${sheetTable(recent, "")}</div>` : ""}</div>`;
 }
 function sheetRows(){
-  const q = S.q.trim().toLowerCase(), all = allLessons();
-  const ls = all.filter(l => (!S.fStudent || l.studentId === S.fStudent) && (!q || (l.review.title + " " + studentOf(l).name + " " + l.review.vocab.map(v => v.hanzi + " " + v.meaning).join(" ")).toLowerCase().includes(q)));
-  return sheetTable(ls, all.length ? `<p>No sheets match that.</p>` : `<p>No sheets yet. Put in your notes from a class and the first one appears here.</p><button class="btn primary" data-act="nav" data-id="new">Make your first sheet</button>`);
+  const q = S.q.trim().toLowerCase(), all = allLessons(), by = S.sheetBy || (students().filter(s => !s.example).length > 1 ? "student" : "date");
+  const ls = all.filter(l => (S.fKind === "plans" ? l.prep : S.fKind === "sheets" ? !l.prep : true) && (!q || (l.review.title + " " + studentOf(l).name + " " + l.review.vocab.map(v => v.hanzi + " " + v.meaning).join(" ")).toLowerCase().includes(q)));
+  if (!ls.length) return `<div class="tbl"><div class="empty">${all.length ? `<p>Nothing matches that.</p>` : `<p>No sheets yet. Put in your notes from a class and the first one appears here.</p><button class="btn primary" data-act="nav" data-id="new">Make your first sheet</button>`}</div></div>`;
+  const WD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], yr = new Date().getFullYear();
+  const D = l => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(l.date || ""); return m ? { y: +m[1], mo: +m[2] - 1, d: +m[3] } : null; };
+  const row = l => { const x = D(l), n = l.review.vocab.length, name = studentOf(l).name;
+    const when = !x ? "No date" : by === "date" ? WD[new Date(x.y, x.mo, x.d).getDay()] + " " + x.d : x.d + " " + MONTHS[x.mo] + (x.y !== yr ? " " + String(x.y).slice(2) : "");
+    const sub = [by === "date" ? esc(name || "No student yet") : "", n ? n + (n === 1 ? " word" : " words") : ""].filter(Boolean).join(", ");
+    return `<button class="srow" data-act="lesson" data-id="${l.id}"><span class="d">${when}</span><span class="m"><b>${esc(l.review.title || "Untitled")}</b><span>${sub}${l.prep ? `<span class="tag">Class plan</span>` : ""}${l.example ? `<span class="tag pen">Sample</span>` : ""}${l.imported ? `<span class="tag">Imported</span>` : ""}</span></span></button>`; };
+  const groups = new Map(), put = (k, l) => { if (!groups.has(k)) groups.set(k, []); groups.get(k).push(l); };
+  if (by === "date") { ls.forEach(l => { const x = D(l); put(x ? MONTHS_LONG[x.mo] + " " + x.y : "No date", l); });
+    return [...groups].map(([k, g]) => `<section class="grp"><div class="gh"><h2>${k}</h2><span class="gmeta">${g.length}</span></div><div class="tbl">${g.map(row).join("")}</div></section>`).join(""); }
+  ls.forEach(l => put(docs[l.studentId] ? l.studentId : "", l));
+  return [...groups].map(([k, g]) => { const s = docs[k], open = q || S.open[k] || g.length <= 4, shown = open ? g : g.slice(0, 3);
+    return `<section class="grp"><div class="gh">${s ? `<button class="gname" data-act="student" data-id="${k}">${ini(s)}<span>${esc(s.name)}</span></button>` : `<h2>No student yet</h2>`}<span class="gmeta">${g.length} ${g.length === 1 ? "sheet" : "sheets"}</span></div>
+      <div class="tbl">${shown.map(row).join("")}${q || g.length <= 4 ? "" : `<button class="srow more" data-act="grp" data-id="${k}">${open ? "Show fewer" : "Show all " + g.length}</button>`}</div></section>`; }).join("");
 }
 function viewSheets(){
-  const ss = students().filter(s => !s.example);
-  return `<div class="page"><div class="ph"><div class="grow"><h1>Sheets</h1></div>
-      <input id="q" data-q type="search" style="width:min(280px,100%)" placeholder="Search title, student or word" aria-label="Search sheets" value="${esc(S.q)}">
-      ${ss.length > 1 ? `<select id="fs" data-fs style="width:auto" aria-label="Student"><option value="">All students</option>${ss.map(s => `<option value="${s.id}"${S.fStudent === s.id ? " selected" : ""}>${esc(s.name)}</option>`).join("")}</select>` : ""}
-      <button class="btn primary" data-act="nav" data-id="new">${ico("plus")}New sheet</button></div>
+  const by = S.sheetBy || (students().filter(s => !s.example).length > 1 ? "student" : "date"), plans = allLessons().some(l => l.prep);
+  return `<div class="page narrow"><div class="ph"><div class="grow"><h1>Sheets</h1></div><button class="btn primary" data-act="nav" data-id="new">${ico("plus")}New sheet</button></div>
+    <input id="q" data-q type="search" placeholder="Search a title, student or word" aria-label="Search sheets" value="${esc(S.q)}">
+    <div class="sfilter"><div class="seg"><button data-act="sheet-by" data-id="student" aria-pressed="${by === "student"}">By student</button><button data-act="sheet-by" data-id="date" aria-pressed="${by === "date"}">By date</button></div><span class="grow"></span>
+      ${plans ? `<select id="fs" data-fs aria-label="Show"><option value="">Everything</option><option value="sheets"${S.fKind === "sheets" ? " selected" : ""}>Review sheets</option><option value="plans"${S.fKind === "plans" ? " selected" : ""}>Class plans</option></select>` : ""}</div>
     <div id="sheetrows">${sheetRows()}</div></div>`;
 }
 function viewToday(){
@@ -1427,7 +1458,8 @@ function viewLesson(){
         ${(l.nextIdeas && l.nextIdeas.length) ? `<div class="card"><h2>Ideas for next class</h2><ul>${l.nextIdeas.map(c => `<li>${esc(c)}</li>`).join("")}</ul></div>` : ""}
         <div class="card"><details><summary>Your notes from this class</summary><div style="display:flex;flex-direction:column;gap:8px;margin-top:8px"><textarea id="f-raw" data-lbind="rawNotes" rows="7" aria-label="Class notes">${esc(l.rawNotes)}</textarea>
           <div><button class="btn sm" data-act="rebuild"${busy ? " disabled" : ""}>Write the sheet again</button></div></div></details></div>
-        <p class="hint">Nothing in this column goes to your student.</p></aside></div>`;
+        <p class="hint">Nothing in this column goes to your student.</p>
+        ${l.example ? "" : `<div>${delBtn(l.id, "del-lesson", "Delete this sheet")}</div>`}</aside></div>`;
 }
 function viewStudent(){
   const s = docs[S.studentId]; if (!s) return viewStudents();
@@ -1551,10 +1583,12 @@ const ACT = {
   "del-photo"(i){ const p = S.photos.splice(+i, 1)[0]; if (p) URL.revokeObjectURL(p.url); },
   ask(id){ S.confirm = id; return "keep"; },
   "del-student"(id){ lessonsOf(id).forEach(l => remove(l.id)); remove(id); S.view = "students"; },
-  "del-lesson"(id){ remove(id); },
+  "del-lesson"(id){ remove(id); if (S.view === "lesson" && S.lessonId === id) S.view = "sheets"; },
+  "sheet-by"(id){ S.sheetBy = id; },
+  grp(id){ S.open[id] = !S.open[id]; },
   "student-times"(id){ S.studentId = id; S.view = "student"; const s = docs[id]; if (s && !(s.slots || []).length) ACT["slot-add"]("slots"); setTimeout(() => { const el = $("#times"); if (el) el.scrollIntoView({ block: "start" }); }, 0); },
   "slot-add"(list){ const s = docs[S.studentId]; if (!s || s.example) return; const n = new Date(), last = (s[list] || []).slice(-1)[0] || (s.slots || []).slice(-1)[0] || {};
-    (s[list] = s[list] || []).push(list === "slots" ? { id: newId("k"), day: n.getDay(), time: last.time || "16:00", mins: +last.mins || 60, since: today() } : { id: newId("k"), date: today(), time: last.time || "16:00", mins: +last.mins || 60 }); save(s.id); },
+    (s[list] = s[list] || []).push(list === "slots" ? { id: newId("k"), day: n.getDay(), time: last.time || "16:00", mins: +last.mins || 50, since: today() } : { id: newId("k"), date: today(), time: last.time || "16:00", mins: +last.mins || 50 }); save(s.id); },
   "slot-del"(id){ const s = docs[S.studentId], [list, i] = id.split("."); if (!s || !s[list]) return; s[list].splice(+i, 1); save(s.id); },
   "class-skip"(key){ const [sid, date] = key.split("|"), s = docs[sid]; if (!s) return; const k = s.skips || [], i = k.indexOf(date); if (i < 0) k.push(date); else k.splice(i, 1); const old = isoDay(new Date(Date.now() - 30 * 864e5)); s.skips = k.filter(d => d >= old); save(sid); },
   "class-plan"(sid){ S.studentId = sid; S.view = "student"; S.prepTopic = ""; window.scrollTo(0, 0); prep(sid); return "norender"; },
@@ -1637,7 +1671,7 @@ document.addEventListener("input", ev => {
   const el = tgt(ev); if (!el.hasAttribute) return;
   if (el.hasAttribute("data-box")) { S.box = el.value; return; }
   if (el.hasAttribute("data-ibox")) { S.imp.text = el.value; return; }
-  if (el.hasAttribute("data-q") || el.hasAttribute("data-fs")) { if (el.hasAttribute("data-q")) S.q = el.value; else S.fStudent = el.value; const box = $("#sheetrows"); if (box) box.innerHTML = sheetRows(); return; }
+  if (el.hasAttribute("data-q") || el.hasAttribute("data-fs")) { if (el.hasAttribute("data-q")) S.q = el.value; else S.fKind = el.value; const box = $("#sheetrows"); if (box) box.innerHTML = sheetRows(); return; }
   if (el.hasAttribute("data-revise")) { S.revise = el.value; return; }
   if (el.hasAttribute("data-prep")) { S.prepTopic = el.value; return; }
   if (el.hasAttribute("data-slot")) { const s = docs[S.studentId], x = s && (s[el.getAttribute("data-slot")] || [])[+el.getAttribute("data-i")]; if (!x) return;
