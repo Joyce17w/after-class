@@ -506,7 +506,7 @@ async function load(){
     S.mode = "local";
     try { const o = JSON.parse(localStorage.getItem("kehou") || "{}"); for (const k in o) docs[k] = tidy(o[k]); } catch (e) {}
   }
-  if (!S.loadErr && !students().length && !allLessons().length) { docs[EX_STUDENT.id] = JSON.parse(JSON.stringify(EX_STUDENT)); docs[EX_LESSON.id] = JSON.parse(JSON.stringify(EX_LESSON)); }
+  if (!S.loadErr && !settings().noSample && !students().length && !allLessons().length) { docs[EX_STUDENT.id] = JSON.parse(JSON.stringify(EX_STUDENT)); docs[EX_LESSON.id] = JSON.parse(JSON.stringify(EX_LESSON)); }
   S.ready = true; render();
 }
 
@@ -1232,7 +1232,7 @@ const SCRIPTS = { simplified: "Simplified 简体", traditional: "Traditional 繁
 const working = label => `<div class="working"><span class="dot"></span><span class="grow"><span id="ilabel">${esc(label)}</span> <span id="prog" class="hint"></span></span><button class="btn sm" data-act="stop">Stop</button></div>`;
 const hue = n => { let h = 7; for (const c of String(n || "")) h = (h * 31 + c.codePointAt(0)) % 360; return h; };
 const ini = s => `<span class="ini" style="--h:${hue(s.name)}" aria-hidden="true">${esc([...(s.name || "?")][0].toUpperCase())}</span>`;
-const lessonRow = l => `<div class="trow"><button class="tmain" data-act="lesson" data-id="${l.id}"><b>${esc(l.review.title || "Untitled")}${l.example ? `<span class="tag pen">Sample</span>` : ""}${l.imported ? `<span class="tag">Imported</span>` : ""}${l.prep ? `<span class="tag">Class plan</span>` : ""}</b><span>${esc(studentOf(l).name || "No student yet")}</span><span>${fmtDate(l.date)}</span><span class="c4">${l.review.vocab.length}</span></button><div class="tend">${l.example ? "" : delBtn(l.id, "del-lesson")}</div></div>`;
+const lessonRow = l => `<div class="trow"><button class="tmain" data-act="lesson" data-id="${l.id}"><b>${esc(l.review.title || "Untitled")}${l.example ? `<span class="tag pen">Sample</span>` : ""}${l.imported ? `<span class="tag">Imported</span>` : ""}${l.prep ? `<span class="tag">Class plan</span>` : ""}</b><span>${esc(studentOf(l).name || "No student yet")}</span><span>${fmtDate(l.date)}</span><span class="c4">${l.review.vocab.length}</span></button><div class="tend">${delBtn(l.id, l.example ? "del-sample" : "del-lesson")}</div></div>`;
 const sheetTable = (ls, empty) => `<div class="tbl">${ls.length ? `<div class="thead"><span>Sheet</span><span>Student</span><span>Class date</span><span>Words</span></div>${ls.map(lessonRow).join("")}` : `<div class="empty">${empty}</div>`}</div>`;
 
 function shell(main){
@@ -1347,7 +1347,7 @@ function viewStudent(){
       <p class="hint">A plan only you see: what to cover, in what order, and what to watch for. Leave the box empty to follow on from the last class.</p>${S.err ? `<p class="err">${esc(S.err)}</p>` : ""}`}</div>
     <div class="sec"><div class="sh"><h2>Sheets</h2></div>${sheetTable(ls, `<p>No sheets for ${esc(s.name)} yet.</p>`)}</div>
     ${bank.length ? `<div class="sec"><div class="sh"><h2>Words taught</h2><span class="tag">${bank.length}</span></div><div class="bank">${bank.map(w => `<span>${esc(w)}</span>`).join("")}</div></div>` : ""}
-    ${s.example ? "" : `<div class="actions">${delBtn(s.id, "del-student", "Delete this student and their sheets")}</div>`}</div>`;
+    <div class="actions">${s.example ? delBtn(s.id, "del-sample", "Remove the sample student") : delBtn(s.id, "del-student", "Delete this student and their sheets")}</div></div>`;
 }
 function viewImport(){
   const I = S.imp, ss = students().filter(x => !x.example), R = I.result;
@@ -1439,6 +1439,7 @@ const ACT = {
   ask(id){ S.confirm = id; return "keep"; },
   "del-student"(id){ lessonsOf(id).forEach(l => remove(l.id)); remove(id); S.view = "students"; },
   "del-lesson"(id){ remove(id); },
+  "del-sample"(){ dropExample(); settings().noSample = true; save("settings"); if (S.view === "student" && !docs[S.studentId]) S.view = "students"; if (S.view === "lesson" && !docs[S.lessonId]) S.view = "sheets"; },
   lesson(id){ S.lessonId = id; S.view = "lesson"; S.tryIt = false; S.err = ""; S.textOut = ""; S.revise = ""; window.scrollTo(0, 0); },
   try(id){ S.tryIt = id === "view"; },
   assign(id){ const l = docs[S.lessonId]; l.studentId = id; save(l.id); },
