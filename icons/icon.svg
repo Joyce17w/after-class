@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <rect width="1024" height="1024" fill="#C23B2E"/>
+  <rect x="150" y="150" width="724" height="724" rx="56" fill="none" stroke="#fff" stroke-opacity=".28" stroke-width="14"/>
+  <text x="512" y="540" text-anchor="middle" dominant-baseline="middle" font-family="'Songti SC','Noto Serif SC',serif" font-weight="700" font-size="520" fill="#fff">课</text>
+</svg>
