@@ -724,7 +724,8 @@ const ERR = { not_granted: "Drafting is turned off for this page. Allow it in th
   image_rejected: "That photo couldn't be read. Try a clearer one, or type the notes.",
   refused: "Couldn't draft from these notes. Try rewording them.",
   no_key: "Drafting needs your API key first. Add it under My style, in This device.",
-  bad_key: "That API key was turned down. Check it under My style, in This device.",
+  bad_key: "Anthropic doesn't recognise the saved API key. It may have been deleted or copied incompletely. Paste a new one under My style, in This device.",
+  key_denied: "The saved API key isn't allowed to do this. Check the key at console.anthropic.com.",
   no_credit: "The API account is out of credit. Top it up at console.anthropic.com.",
   offline: "No connection. Drafting needs the internet." };
 const prog = u => { const el = $("#prog"); if (el) el.textContent = Math.round(u.text.length / 6) + " words so far"; };

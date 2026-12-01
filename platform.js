@@ -34,7 +34,8 @@
     if (e && e.code && !e.status && !(e instanceof Error)) return e;
     if ((signal && signal.aborted) || e instanceof Anthropic.APIUserAbortError) return { code: "cancelled" };
     var msg = String((e && e.message) || "");
-    if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) return { code: "bad_key", message: msg };
+    if (e instanceof Anthropic.AuthenticationError) return { code: "bad_key", message: msg };
+    if (e instanceof Anthropic.PermissionDeniedError) return { code: "key_denied", message: msg };
     if (e instanceof Anthropic.RateLimitError) return { code: "rate_limited", message: msg };
     if (e instanceof Anthropic.BadRequestError) {
       if (/credit balance/i.test(msg)) return { code: "no_credit", message: msg };
@@ -151,6 +152,17 @@
         (note ? '<p class="hint" role="status">' + esc(note) + "</p>" : "") + "</div>";
     }
   };
+  // Asks Anthropic for its model list: free, and it fails the same way drafting would.
+  function checkKey(key) {
+    return loadSdk().then(function (Anthropic) {
+      var client = new Anthropic({ apiKey: key, dangerouslyAllowBrowser: true });
+      return client.models.list({ limit: 1 }).then(function () { return "Key saved, and Anthropic accepts it. You're ready to draft."; }, function (e) {
+        if (e instanceof Anthropic.AuthenticationError) return "Key saved, but Anthropic doesn't recognise it. It may have been deleted or copied incompletely. Create a new key at console.anthropic.com and paste it here.";
+        if (e instanceof Anthropic.PermissionDeniedError) return "Key saved, but Anthropic says it isn't allowed: " + String(e.message || "");
+        return "Key saved. Couldn't check it just now; try drafting.";
+      });
+    }).catch(function () { return "Key saved. Couldn't check it just now; try drafting."; });
+  }
   function repaint(msg) {
     note = msg || "";
     var el = document.getElementById("local-card");
@@ -159,8 +171,14 @@
   document.addEventListener("change", function (ev) {
     var el = ev.target;
     if (el.id === "local-key") {
-      var v = el.value.trim();
-      if (v) { setKey(v); repaint("Key saved."); }
+      var v = el.value.replace(/\s+/g, "");
+      if (!v) return;
+      if (/…|\.\.\./.test(v) || v.indexOf("sk-ant-") !== 0 || v.length < 80) {
+        repaint("That isn't a whole key, so it wasn't saved. A key starts with sk-ant- and is about 100 characters long. The console shows it in full only once, when you create it; the shortened one in the list of keys won't work.");
+        return;
+      }
+      setKey(v); repaint("Key saved. Checking it with Anthropic…");
+      checkKey(v).then(function (r) { if (getKey() === v) repaint(r); });
     } else if (el.id === "local-restore" && el.files && el.files[0]) {
       el.files[0].text().then(function (t) {
         var inc = JSON.parse(t), cur = {};
