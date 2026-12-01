@@ -1,0 +1,8 @@
+#!/bin/sh
+# Copies the web app into www/, the folder the iPhone app is built from.
+set -e
+cd "$(dirname "$0")/.."
+rm -rf www && mkdir -p www/icons
+cp index.html platform.js manifest.webmanifest sw.js www/
+cp icons/*.png www/icons/
+echo "Wrote www/"
