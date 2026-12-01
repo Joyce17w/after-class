@@ -102,7 +102,7 @@
   sample.json = async function (input, opts) { return parseJson((await run(input, opts)).text); };
   sample.limits = function () { return Promise.resolve({ images: true }); };
 
-  var TYPES = { html: "text/html", pdf: "application/pdf", json: "application/json", txt: "text/plain",
+  var TYPES = { ics: "text/calendar", html: "text/html", pdf: "application/pdf", json: "application/json", txt: "text/plain",
     docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" };
   function link(blob, filename) {
     var a = document.createElement("a"), url = URL.createObjectURL(blob);

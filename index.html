@@ -330,6 +330,27 @@ label.f{font-size:12.5px}
 .menu .pop small{margin-left:auto;color:var(--muted);font-size:12px;font-weight:400}
 .menu .pop hr{border:0;border-top:1px solid var(--line);margin:4px 2px}
 
+.ag{display:flex;flex-direction:column}
+.agr{display:flex;align-items:center;gap:8px 12px;padding:12px 0;border-top:1px solid var(--rule);flex-wrap:wrap}
+.agr:first-child{border-top:0;padding-top:0}.agr:last-child{padding-bottom:0}
+.agr .t{width:78px;flex:none;font-variant-numeric:tabular-nums;font-weight:600;line-height:1.3}
+.agr .t small{display:block;font-weight:400;color:var(--muted);font-size:12px}
+.agr .w{flex:1 1 130px;min-width:0;display:flex;align-items:center;gap:10px;border:0;background:none;text-align:left;padding:0;color:inherit;font:inherit}
+.agr .w b{display:block;font-weight:600}.agr .w span span{color:var(--muted);font-size:12.5px}
+.agr .acts{display:flex;gap:6px;margin-left:auto;flex-wrap:wrap}
+.agr.now .t{color:var(--pen)}
+.agr.off .t,.agr.off .w{opacity:.5;text-decoration:line-through}
+.agd{font-size:12.5px;color:var(--muted);font-weight:500;padding:14px 0 0}
+.agd+.agr{border-top:0;padding-top:6px}
+.ag>.agd:first-child{padding-top:0}
+.next{display:flex;flex-direction:column;gap:2px}
+.next b{font-size:19px;font-weight:600;letter-spacing:-.015em}
+.next span{color:var(--muted)}
+.slot{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.slot select,.slot input{width:auto;flex:0 1 auto;min-width:0}
+.steps3{display:flex;flex-direction:column;gap:10px;margin:0;padding:0;list-style:none;counter-reset:n}
+.steps3 li{display:flex;gap:10px;align-items:baseline;counter-increment:n}
+.steps3 li::before{content:counter(n);flex:none;width:20px;height:20px;border-radius:99px;background:var(--soft);color:var(--muted);font-size:12px;font-weight:600;display:grid;place-items:center;transform:translateY(-1px)}
 @media (min-width:821px){ .tmeta{display:contents} }
 @media (max-width:820px){
   .app{grid-template-columns:minmax(0,1fr)}
@@ -343,7 +364,10 @@ label.f{font-size:12.5px}
   .navi svg.i{width:20px;height:20px;color:inherit}
   .navi[aria-current="page"]{background:transparent;color:var(--ink);font-weight:600}
   .navi[aria-current="page"] svg.i{color:var(--ink)}
-  .navi[data-id="sheets"]{order:1} .navi[data-id="students"]{order:2} .newbtn{order:3;color:var(--ink)} .navi[data-id="import"]{order:4} .navi[data-id="style"]{order:5}
+  .navi[data-id="today"]{order:1} .navi[data-id="sheets"]{order:2} .newbtn{order:3;color:var(--ink)} .navi[data-id="students"]{order:4} .navi[data-id="style"]{order:5} .navi[data-id="import"]{display:none}
+  .agr .t{width:68px} .agr .w{flex-basis:110px}
+  .slot [data-f="day"],.slot [data-f="date"]{flex:1 1 100%}
+  .slot+.slot{padding-top:10px;border-top:1px solid var(--rule)}
   .newbtn svg.i{box-sizing:content-box;width:16px;height:16px;padding:4px 10px;border-radius:9px;background:var(--ink);color:var(--bg)}
   .newbtn kbd,.navi .n{display:none}
   .page{padding:18px 16px calc(96px + env(safe-area-inset-bottom, 0px));gap:16px}
@@ -449,7 +473,7 @@ const EX_LESSON = { id: "ex-lesson", kind: "lesson", example: true, studentId: "
 
 /* ---------- state ---------- */
 const docs = {};
-const S = { ready: false, loadErr: false, mode: "", view: "new", q: "", fStudent: "", studentId: null, lessonId: null, box: "", photos: [], forId: null,
+const S = { ready: false, loadErr: false, mode: "", view: "today", forDate: "", q: "", fStudent: "", studentId: null, lessonId: null, box: "", photos: [], forId: null,
   tryIt: false, imp: { text: "", files: [], forId: null, busy: null, result: null, err: "" }, adding: false, justAdded: null, confirm: null, busy: null, err: "", revise: "", prepTopic: "", textOut: "", focusPath: "" };
 const settings = () => docs.settings || (docs.settings = { kind: "settings", tutorName: "", brand: "", signoff: "", voice: "", lang: "English", accent: "ink" });
 const students = () => Object.values(docs).filter(d => d.kind === "student").sort((a, b) => a.name.localeCompare(b.name));
@@ -786,7 +810,7 @@ async function make(){
       s.id = Object.keys(docs).find(k => docs[k] === s); save(s.id); }
     if (!s || !s.example) dropExample();
     if (s && s.levelUnset) { s.level = guess.level; if (!s.pinyinSet) s.pinyin = PY_DEFAULT[s.level]; delete s.levelUnset; save(s.id); }
-    const l = { id: newId("l"), kind: "lesson", studentId: s ? s.id : "", date: /^\d{4}-\d{2}-\d{2}$/.test(out.date) ? out.date : today(),
+    const l = { id: newId("l"), kind: "lesson", studentId: s ? s.id : "", date: S.forDate || (/^\d{4}-\d{2}-\d{2}$/.test(out.date) ? out.date : today()),
       rawNotes: [text, scrub(out.notesRead) ? "[From the photo]\n" + scrub(out.notesRead) : ""].filter(Boolean).join("\n\n"),
       review: normReview(out), check: strList(out.check), nextIdeas: strList(out.nextIdeas), guess, isNew, created: Date.now() };
     if (!l.review.title) l.review.title = "Class review";
@@ -794,7 +818,7 @@ async function make(){
     docs[l.id] = l; save(l.id);
     if (s) remember(s, out.learned);
     S.photos.forEach(p => URL.revokeObjectURL(p.url));
-    S.box = ""; S.photos = []; S.forId = null; S.lessonId = l.id; S.view = "lesson"; S.tryIt = false;
+    S.box = ""; S.photos = []; S.forId = null; S.forDate = ""; S.lessonId = l.id; S.view = "lesson"; S.tryIt = false;
   } catch (e) { fail(e); }
   S.busy = null; render(); if (S.view === "lesson") window.scrollTo(0, 0);
 }
@@ -1221,8 +1245,56 @@ const ICON = { plus: '<path d="M8 3v10M3 8h10"/>', sheets: '<path d="M4 2h6l3 3v
   students: '<circle cx="6" cy="5.5" r="2.5"/><path d="M1.5 13.5c.4-2.6 2.2-4 4.5-4s4.100 1.400 4.500 4"/><path d="M11 3.300a2.300 2.300 0 0 1 0 4.400M12.300 9.800c1.300.5 2 1.700 2.200 3.200"/>',
   import: '<path d="M8 2v8M5 7l3 3 3-3M3 13.500h10"/>', style: '<path d="M2.500 5h5M11.500 5h2M2.500 11h2M8.500 11h5"/><circle cx="9.500" cy="5" r="1.800"/><circle cx="6.500" cy="11" r="1.800"/>',
   back: '<path d="M10 3L5 8l5 5"/>', photo: '<rect x="2" y="4" width="12" height="9" rx="1.500"/><circle cx="8" cy="8.500" r="2.300"/><path d="M6 4l1-1.500h2L10 4"/>',
-  app: '<rect x="2.500" y="3" width="11" height="8" rx="1.200"/><path d="M6 13.500h4"/>' };
+  app: '<rect x="2.500" y="3" width="11" height="8" rx="1.200"/><path d="M6 13.500h4"/>',
+  today: '<rect x="2.500" y="3.500" width="11" height="10" rx="1.500"/><path d="M2.500 6.500h11M5.500 2v3M10.500 2v3"/>' };
 const ico = n => `<svg class="i" viewBox="0 0 16 16" aria-hidden="true">${ICON[n]}</svg>`;
+/* ---------- schedule: weekly class times and one-off classes, kept on each student ---------- */
+const pad2 = n => String(n).padStart(2, "0");
+const isoDay = d => d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate());
+const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const LENGTHS = { 30: "30 min", 45: "45 min", 60: "1 hour", 90: "1½ hours", 120: "2 hours" };
+const validTime = t => /^\d{2}:\d{2}$/.test(t || "");
+const fmtTime = d => d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }).replace(/\s/g, " ").toLowerCase();
+const dayLabel = (d, n) => n === 0 ? "Today" : n === 1 ? "Tomorrow" : n === -1 ? "Yesterday" : DAYS[d.getDay()] + " " + d.getDate() + " " + MONTHS[d.getMonth()];
+const hasSchedule = s => (s.slots || []).some(x => validTime(x.time)) || (s.extras || []).some(x => validTime(x.time) && x.date >= today());
+// Every class between two day offsets from today, oldest first.
+function classes(from, to){
+  const out = [], n0 = new Date();
+  students().filter(s => !s.example).forEach(s => {
+    for (let n = from; n <= to; n++) {
+      const d = new Date(n0.getFullYear(), n0.getMonth(), n0.getDate() + n), date = isoDay(d);
+      const add = x => { if (!validTime(x.time)) return; const [h, m] = x.time.split(":").map(Number), mins = +x.mins || 60, start = new Date(d.getFullYear(), d.getMonth(), d.getDate(), h, m);
+        out.push({ s, n, d, date, start, end: new Date(+start + mins * 60000), mins, off: (s.skips || []).includes(date), key: s.id + "|" + date }); };
+      (s.slots || []).filter(x => +x.day === d.getDay() && (!x.since || x.since <= date)).forEach(add);
+      (s.extras || []).filter(x => x.date === date).forEach(add);
+    }
+  });
+  return out.sort((a, b) => a.start - b.start);
+}
+const sheetFor = c => lessonsOf(c.s.id).some(l => !l.prep && l.date === c.date);
+const openPlan = s => { const l = lessonsOf(s.id)[0]; return l && l.prep ? l : null; };
+const toWrite = () => classes(-7, 0).filter(c => !c.off && c.end < new Date() && !sheetFor(c));
+function inWords(ms){ const m = Math.round(ms / 60000), h = Math.round(m / 60); return m < 1 ? "now" : m < 60 ? "in " + m + " min" : h < 24 ? "in " + h + (h === 1 ? " hour" : " hours") : ""; }
+function icsText(){
+  const E = t => String(t).replace(/([\;,])/g, "\\$1").replace(/\n/g, "\\n"), BY = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
+  const dt = d => d.getFullYear() + pad2(d.getMonth() + 1) + pad2(d.getDate()) + "T" + pad2(d.getHours()) + pad2(d.getMinutes()) + "00";
+  const at = (date, time) => { const [y, mo, da] = date.split("-").map(Number), [h, mi] = time.split(":").map(Number); return new Date(y, mo - 1, da, h, mi); };
+  const stamp = new Date().toISOString().replace(/[-:]/g, "").slice(0, 15) + "Z", n0 = new Date(), out = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//After-Class//EN", "CALSCALE:GREGORIAN"];
+  const ev = (uid, start, mins, name, extra) => out.push("BEGIN:VEVENT", "UID:" + uid + "@after-class", "DTSTAMP:" + stamp, "DTSTART:" + dt(start), "DTEND:" + dt(new Date(+start + mins * 60000)), ...extra,
+    "SUMMARY:" + E("Mandarin with " + name), "BEGIN:VALARM", "ACTION:DISPLAY", "DESCRIPTION:" + E("Mandarin with " + name), "TRIGGER:-PT15M", "END:VALARM", "END:VEVENT");
+  let n = 0;
+  students().filter(s => !s.example).forEach(s => {
+    (s.slots || []).filter(x => validTime(x.time)).forEach(x => {
+      let d = new Date(n0.getFullYear(), n0.getMonth(), n0.getDate()); while (d.getDay() !== +x.day) d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1);
+      const skips = (s.skips || []).filter(k => k >= today() && at(k, x.time).getDay() === +x.day).map(k => "EXDATE:" + dt(at(k, x.time)));
+      ev(x.id, at(isoDay(d), x.time), +x.mins || 60, s.name, ["RRULE:FREQ=WEEKLY;BYDAY=" + BY[+x.day], ...skips]); n++;
+    });
+    (s.extras || []).filter(x => validTime(x.time) && x.date >= today() && !(s.skips || []).includes(x.date)).forEach(x => { ev(x.id, at(x.date, x.time), +x.mins || 60, s.name, []); n++; });
+  });
+  out.push("END:VCALENDAR");
+  return n ? out.join("\r\n") + "\r\n" : "";
+}
+
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const fmtDate = iso => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || ""); return m ? (+m[3]) + " " + MONTHS[+m[2] - 1] + " " + m[1] : "No date"; };
 const delBtn = (key, act, label) => S.confirm === key
@@ -1237,11 +1309,11 @@ const lessonRow = l => `<div class="trow"><button class="tmain" data-act="lesson
 const sheetTable = (ls, empty) => `<div class="tbl">${ls.length ? `<div class="thead"><span>Sheet</span><span>Student</span><span>Class date</span><span>Words</span></div>${ls.map(lessonRow).join("")}` : `<div class="empty">${empty}</div>`}</div>`;
 
 function shell(main){
-  const v = S.view, cur = k => k === v || (k === "sheets" && v === "lesson") || (k === "students" && v === "student");
+  const v = S.view, cur = k => k === v || (k === "sheets" && v === "lesson") || (k === "students" && v === "student"), due = S.ready ? toWrite().length : 0;
   const nav = (k, label, icon, n) => `<button class="navi" data-act="nav" data-id="${k}"${cur(k) ? ' aria-current="page"' : ""}>${ico(icon)}<span>${label}</span>${n ? `<span class="n">${n}</span>` : ""}</button>`;
   return `<div class="app"><aside class="side"><div class="brand"><div class="logo" aria-hidden="true">课</div><div><b>After-Class</b><small>课后 · review sheets</small></div></div>
       <button class="newbtn" data-act="nav" data-id="new">${ico("plus")}<span>New sheet</span><kbd>N</kbd></button>
-      <nav class="nav" aria-label="Main">${nav("sheets", "Sheets", "sheets", allLessons().filter(l => !l.example).length)}${nav("students", "Students", "students", students().filter(s => !s.example).length)}${nav("import", "Import", "import")}</nav>
+      <nav class="nav" aria-label="Main">${nav("today", "Today", "today", due)}${nav("sheets", "Sheets", "sheets", allLessons().filter(l => !l.example).length)}${nav("students", "Students", "students", students().filter(s => !s.example).length)}${nav("import", "Import", "import")}</nav>
       <div class="foot">${nav("style", "My style", "style")}<span id="inst" class="inst"></span><span class="saved" id="saved">${esc(savedText)}</span></div></aside>
     <main class="main">${main}</main></div>`;
 }
@@ -1269,6 +1341,37 @@ function viewSheets(){
       ${ss.length > 1 ? `<select id="fs" data-fs style="width:auto" aria-label="Student"><option value="">All students</option>${ss.map(s => `<option value="${s.id}"${S.fStudent === s.id ? " selected" : ""}>${esc(s.name)}</option>`).join("")}</select>` : ""}
       <button class="btn primary" data-act="nav" data-id="new">${ico("plus")}New sheet</button></div>
     <div id="sheetrows">${sheetRows()}</div></div>`;
+}
+function viewToday(){
+  const now = new Date(), ss = students().filter(s => !s.example), all = classes(0, 7), due = toWrite().filter(c => c.n < 0);
+  const head = `<div class="ph"><div class="grow"><h1>${DAYS[now.getDay()]}, ${now.getDate()} ${MONTHS[now.getMonth()]}</h1></div><button class="btn primary" data-act="nav" data-id="new">${ico("plus")}New sheet</button></div>`;
+  if (!ss.length) return `<div class="page narrow">${head}<div class="card"><h2>Three steps to get going</h2>
+      <ol class="steps3"><li><span>Add your students. A name is enough.</span></li><li><span>Give each one their class time, and this page shows your week.</span></li><li><span>After a class, put in your notes and the review sheet is written for you.</span></li></ol>
+      <div class="actions"><button class="btn primary" data-act="nav" data-id="students">Add a student</button><button class="btn" data-act="nav" data-id="import">Bring in a list</button></div></div></div>`;
+  const who = c => `<button class="w" data-act="student" data-id="${c.s.id}">${ini(c.s)}<span><b>${esc(c.s.name)}</b><span>${esc(levelName(c.s))}, ${LENGTHS[c.mins] || c.mins + " min"}</span></span></button>`;
+  const planned = {}; all.filter(c => !c.off && c.end > now).forEach(c => { if (!(c.s.id in planned)) planned[c.s.id] = c.key; });
+  const row = c => {
+    const live = c.start <= now && c.end > now, over = c.end <= now, mine = planned[c.s.id] === c.key, p = mine ? openPlan(c.s) : null, done = sheetFor(c);
+    const acts = c.off ? `<button class="btn sm quiet" data-act="class-skip" data-id="${c.key}">Put back</button>`
+      : over ? (done ? `<span class="tag">Sheet written</span>` : `<button class="btn sm primary" data-act="class-sheet" data-id="${c.key}">Write the sheet</button>`)
+      : `${p ? `<button class="btn sm" data-act="lesson" data-id="${p.id}">Open the plan</button>` : mine ? `<button class="btn sm" data-act="class-plan" data-id="${c.s.id}">Plan it</button>` : ""}${live ? `<button class="btn sm primary" data-act="class-sheet" data-id="${c.key}">Write the sheet</button>` : `<button class="btn sm quiet" data-act="class-skip" data-id="${c.key}">Cancel</button>`}`;
+    return `<div class="agr${live ? " now" : ""}${c.off ? " off" : ""}"><div class="t">${fmtTime(c.start)}${live ? "<small>Now</small>" : !over && !c.off && c.n === 0 ? `<small>${inWords(c.start - now)}</small>` : ""}</div>${who(c)}<div class="acts">${acts}</div></div>`;
+  };
+  const todays = all.filter(c => c.n === 0), later = all.filter(c => c.n > 0), nx = all.find(c => !c.off && c.end > now);
+  const cap = t => t.charAt(0).toUpperCase() + t.slice(1);
+  const nextLine = !nx ? "" : nx.start <= now ? `<b>${esc(nx.s.name)}'s class is on now</b><span>Until ${fmtTime(nx.end)}.</span>`
+    : `<b>Next: ${esc(nx.s.name)}, ${nx.n === 0 ? "" : dayLabel(nx.d, nx.n).replace(/^To/, "to") + " at "}${fmtTime(nx.start)}</b><span>${[inWords(nx.start - now), openPlan(nx.s) ? "the plan is ready" : "no plan yet"].filter(Boolean).map(cap).join(". ")}.</span>`;
+  const anyTimes = ss.some(hasSchedule), unset = ss.filter(s => !hasSchedule(s));
+  let days = ""; later.forEach((c, i) => { if (!i || later[i - 1].date !== c.date) days += `<div class="agd">${dayLabel(c.d, c.n)}</div>`; days += row(c); });
+  return `<div class="page narrow">${head}
+    ${nextLine ? `<div class="next">${nextLine}</div>` : ""}
+    ${due.length ? `<div class="card"><h2>Still to write up</h2><div class="ag">${due.map(c => `<div class="agr"><div class="t">${fmtTime(c.start)}<small>${c.n === -1 ? "Yesterday" : DAYS[c.d.getDay()].slice(0, 3) + " " + c.d.getDate() + " " + MONTHS[c.d.getMonth()]}</small></div>${who(c)}<div class="acts"><button class="btn sm primary" data-act="class-sheet" data-id="${c.key}">Write the sheet</button><button class="btn sm quiet" data-act="class-skip" data-id="${c.key}">Skip</button></div></div>`).join("")}</div></div>` : ""}
+    ${anyTimes ? `<div class="card"><h2>Today</h2>${todays.length ? `<div class="ag">${todays.map(row).join("")}</div>` : `<p class="hint">No classes today.</p>`}</div>
+    <div class="card"><h2>The next seven days</h2>${later.length ? `<div class="ag">${days}</div>` : `<p class="hint">Nothing booked.</p>`}</div>` : ""}
+    ${unset.length ? `<div class="card"><h2>${anyTimes ? "No class time yet" : "When do you teach them?"}</h2>${anyTimes ? "" : `<p class="hint">Give each student their usual time and this page shows your week: who is next, what is planned, and which classes still need a review sheet.</p>`}
+      <div class="chips">${unset.map(s => `<button class="pick" data-act="student-times" data-id="${s.id}">${esc(s.name)}</button>`).join("")}</div></div>` : ""}
+    ${anyTimes ? `<div class="card"><h2>Apple Calendar</h2><p class="hint">Puts every class into your calendar, repeating weekly, with an alert 15 minutes before. Do it again after you change a time.</p>
+      <div class="actions"><button class="btn" data-act="cal-export">Add my classes to Calendar</button></div></div>` : ""}</div>`;
 }
 function viewStudents(){
   const ss = students();
@@ -1341,6 +1444,15 @@ function viewStudent(){
       <label class="f">Notes about them<textarea ${b("about")} rows="2" placeholder="Why they're learning, what they like to talk about.">${esc(s.about)}</textarea></label>
       ${s.memory.length ? `<div class="f">Picked up from your class notes<ul class="mem">${s.memory.map((m, i) => `<li><span>${esc(m)}</span><button class="x" data-act="forget" data-id="${i}" aria-label="Forget this">×</button></li>`).join("")}</ul></div>` : ""}
       <p class="hint">Changes save as you type.</p></div>
+    ${s.example ? "" : `<div class="card" id="times"><h2>Class times</h2>
+      ${(s.slots || []).map((x, i) => `<div class="slot"><select data-slot="slots" data-i="${i}" data-f="day" aria-label="Day">${DAYS.map((d, n) => `<option value="${n}"${+x.day === n ? " selected" : ""}>Every ${d}</option>`).join("")}</select>
+        <input type="time" data-slot="slots" data-i="${i}" data-f="time" value="${esc(x.time)}" aria-label="Start time"><select data-slot="slots" data-i="${i}" data-f="mins" aria-label="Length">${opts(LENGTHS, String(x.mins))}</select>
+        <button class="x" data-act="slot-del" data-id="slots.${i}" aria-label="Remove this class time">×</button></div>`).join("")}
+      ${(s.extras || []).map((x, i) => x.date < today() ? "" : `<div class="slot"><input type="date" data-slot="extras" data-i="${i}" data-f="date" value="${esc(x.date)}" aria-label="Date">
+        <input type="time" data-slot="extras" data-i="${i}" data-f="time" value="${esc(x.time)}" aria-label="Start time"><select data-slot="extras" data-i="${i}" data-f="mins" aria-label="Length">${opts(LENGTHS, String(x.mins))}</select>
+        <button class="x" data-act="slot-del" data-id="extras.${i}" aria-label="Remove this class">×</button></div>`).join("")}
+      <div class="actions"><button class="btn sm" data-act="slot-add" data-id="slots">Add a weekly time</button><button class="btn sm" data-act="slot-add" data-id="extras">Add a one-off class</button></div>
+      <p class="hint">These fill your Today page. A class you cancel there only skips that one day.</p></div>`}
     <div class="card"><h2>Next class</h2>${S.busy && S.busy.prep === s.id ? working("Planning the class…") : `
       ${ideas.length ? `<div class="chips">${ideas.map((x, i) => `<button class="pick idea" data-act="prep-idea" data-id="${i}">${esc(x)}</button>`).join("")}</div>` : ""}
       <textarea id="pt" data-prep rows="2" placeholder="A topic: at the pharmacy, review of 了" aria-label="What to cover next class">${esc(S.prepTopic)}</textarea>
@@ -1373,7 +1485,7 @@ function viewStyle(){
       <div class="f">Colour on sheets<div class="swatches">${Object.keys(ACCENTS).map(k => `<button class="sw" data-act="accent" data-id="${k}" aria-pressed="${st.accent === k}" aria-label="${k}" style="background:${ACCENTS[k]}"></button>`).join("")}</div></div></div>
     <div class="card"><label class="f">How you write to students<textarea id="st-voice" data-set="voice" rows="8" placeholder="Paste two or three real messages you've written to students. Drafts copy your sentence length, your punctuation, how warm or brisk you are, and whether you mix Chinese into your English.">${esc(st.voice)}</textarea></label></div>${window.kehouLocal ? window.kehouLocal.card() : ""}</div>`;
 }
-const VIEWS = { new: viewNew, sheets: viewSheets, students: viewStudents, student: viewStudent, lesson: viewLesson, import: viewImport, style: viewStyle };
+const VIEWS = { today: viewToday, new: viewNew, sheets: viewSheets, students: viewStudents, student: viewStudent, lesson: viewLesson, import: viewImport, style: viewStyle };
 function render(){
   const app = $("#app");
   if (!S.ready) { app.innerHTML = shell(`<div class="page narrow"><div class="skel" style="width:45%;height:28px"></div><div class="skel" style="height:220px"></div><div class="skel" style="width:70%"></div></div>`); return; }
@@ -1413,7 +1525,7 @@ use("desktop").then(async d => {
 
 /* ---------- actions ---------- */
 const ACT = {
-  nav(id){ S.view = VIEWS[id] ? id : "new"; S.err = ""; S.textOut = ""; S.justAdded = null; try { history.replaceState(null, "", "#" + S.view); } catch (e) {} window.scrollTo(0, 0); },
+  nav(id){ S.view = VIEWS[id] ? id : "new"; S.forDate = ""; S.err = ""; S.textOut = ""; S.justAdded = null; try { history.replaceState(null, "", "#" + S.view); } catch (e) {} window.scrollTo(0, 0); },
   install(){ if (desktop) desktop.install.request().then(r => { if (r === "installed") { canInstall = false; paintInstall(); } }, () => {}); return "norender"; },
   print(){ S.tryIt = true; render(); desktop.window.print().catch(() => toast("Couldn't open the print dialog. Click the window and try again.")); return "norender"; },
   "run-import"(){ runImport(); return "norender"; },
@@ -1440,6 +1552,17 @@ const ACT = {
   ask(id){ S.confirm = id; return "keep"; },
   "del-student"(id){ lessonsOf(id).forEach(l => remove(l.id)); remove(id); S.view = "students"; },
   "del-lesson"(id){ remove(id); },
+  "student-times"(id){ S.studentId = id; S.view = "student"; const s = docs[id]; if (s && !(s.slots || []).length) ACT["slot-add"]("slots"); setTimeout(() => { const el = $("#times"); if (el) el.scrollIntoView({ block: "start" }); }, 0); },
+  "slot-add"(list){ const s = docs[S.studentId]; if (!s || s.example) return; const n = new Date(), last = (s[list] || []).slice(-1)[0] || (s.slots || []).slice(-1)[0] || {};
+    (s[list] = s[list] || []).push(list === "slots" ? { id: newId("k"), day: n.getDay(), time: last.time || "16:00", mins: +last.mins || 60, since: today() } : { id: newId("k"), date: today(), time: last.time || "16:00", mins: +last.mins || 60 }); save(s.id); },
+  "slot-del"(id){ const s = docs[S.studentId], [list, i] = id.split("."); if (!s || !s[list]) return; s[list].splice(+i, 1); save(s.id); },
+  "class-skip"(key){ const [sid, date] = key.split("|"), s = docs[sid]; if (!s) return; const k = s.skips || [], i = k.indexOf(date); if (i < 0) k.push(date); else k.splice(i, 1); const old = isoDay(new Date(Date.now() - 30 * 864e5)); s.skips = k.filter(d => d >= old); save(sid); },
+  "class-plan"(sid){ S.studentId = sid; S.view = "student"; S.prepTopic = ""; window.scrollTo(0, 0); prep(sid); return "norender"; },
+  "class-sheet"(key){ const [sid, date] = key.split("|"), s = docs[sid]; if (!s) return; const p = openPlan(s);
+    S.forId = sid; S.forDate = date; S.box = p ? [s.name + (date === today() ? " today" : ""), p.review.title].concat(p.plan.words.map(w => w.hanzi)).filter(Boolean).join("\n") + "\n" : ""; S.view = "new"; S.focusBox = true; window.scrollTo(0, 0); },
+  "cal-export"(){ const t = icsText(); if (!t) { toast("Add a class time first."); return "norender"; }
+    if (!downloads) { toast("Saving files isn't available here."); return "norender"; }
+    downloads.save({ filename: "My classes.ics", data: t }).then(() => toast("Open the file and choose Add All."), e => { if (!e || e.code !== "declined") toast("Couldn't hand the file to your phone."); }); return "norender"; },
   "del-sample"(){ dropExample(); settings().noSample = true; save("settings"); if (S.view === "student" && !docs[S.studentId]) S.view = "students"; if (S.view === "lesson" && !docs[S.lessonId]) S.view = "sheets"; },
   lesson(id){ S.lessonId = id; S.view = "lesson"; S.tryIt = false; S.err = ""; S.textOut = ""; S.revise = ""; window.scrollTo(0, 0); },
   try(id){ S.tryIt = id === "view"; },
@@ -1517,6 +1640,8 @@ document.addEventListener("input", ev => {
   if (el.hasAttribute("data-q") || el.hasAttribute("data-fs")) { if (el.hasAttribute("data-q")) S.q = el.value; else S.fStudent = el.value; const box = $("#sheetrows"); if (box) box.innerHTML = sheetRows(); return; }
   if (el.hasAttribute("data-revise")) { S.revise = el.value; return; }
   if (el.hasAttribute("data-prep")) { S.prepTopic = el.value; return; }
+  if (el.hasAttribute("data-slot")) { const s = docs[S.studentId], x = s && (s[el.getAttribute("data-slot")] || [])[+el.getAttribute("data-i")]; if (!x) return;
+    const f = el.getAttribute("data-f"); x[f] = f === "day" || f === "mins" ? +el.value : el.value; if (f === "day") x.since = today(); save(s.id); return; }
   if (el.hasAttribute("data-set")) { settings()[el.getAttribute("data-set")] = el.value; save("settings"); return; }
   if (el.hasAttribute("data-sbind")) {
     const s = docs[el.getAttribute("data-sid")]; if (!s) return;
@@ -1534,8 +1659,8 @@ document.addEventListener("input", ev => {
   }
 });
 
-const h0 = (location.hash || "").slice(1); if (["sheets", "students", "import", "style"].includes(h0)) S.view = h0;
-window.addEventListener("hashchange", () => { const h = (location.hash || "").slice(1); if (["new", "sheets", "students", "import", "style"].includes(h) && h !== S.view) { S.view = h; render(); } });
+const h0 = (location.hash || "").slice(1); if (["new", "sheets", "students", "import", "style"].includes(h0)) S.view = h0;
+window.addEventListener("hashchange", () => { const h = (location.hash || "").slice(1); if (["today", "new", "sheets", "students", "import", "style"].includes(h) && h !== S.view) { S.view = h; render(); } });
 render();
 load();
 })();
