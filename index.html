@@ -302,7 +302,9 @@ label.f{font-size:12.5px}
 .paper{border-radius:4px;box-shadow:0 0 0 1px var(--line),0 14px 40px -22px rgba(26,25,21,.4)}
 .rail .card{border-radius:8px;padding:14px}
 .rail h2{font-size:13px}
-.rail ul{font-size:13px}
+.rail ul,.rail ol{font-size:13px}
+.rail ol{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:6px}
+.pick.idea{height:auto;min-height:26px;padding:4px 9px;white-space:normal;text-align:left;line-height:1.35}
 .rail .check{background:var(--pen-soft);border:1px solid color-mix(in srgb,var(--pen) 22%,transparent)}
 #toast{border-radius:8px;font-size:13px;padding:8px 14px;box-shadow:var(--pop)}
 
@@ -436,7 +438,7 @@ const EX_LESSON = { id: "ex-lesson", kind: "lesson", example: true, studentId: "
 /* ---------- state ---------- */
 const docs = {};
 const S = { ready: false, loadErr: false, mode: "", view: "new", q: "", fStudent: "", studentId: null, lessonId: null, box: "", photos: [], forId: null,
-  tryIt: false, imp: { text: "", files: [], forId: null, busy: null, result: null, err: "" }, adding: false, justAdded: null, confirm: null, busy: null, err: "", revise: "", textOut: "", focusPath: "" };
+  tryIt: false, imp: { text: "", files: [], forId: null, busy: null, result: null, err: "" }, adding: false, justAdded: null, confirm: null, busy: null, err: "", revise: "", prepTopic: "", textOut: "", focusPath: "" };
 const settings = () => docs.settings || (docs.settings = { kind: "settings", tutorName: "", brand: "", signoff: "", voice: "", lang: "English", accent: "ink" });
 const students = () => Object.values(docs).filter(d => d.kind === "student").sort((a, b) => a.name.localeCompare(b.name));
 const allLessons = () => Object.values(docs).filter(d => d.kind === "lesson").sort((a, b) => (b.date + b.id).localeCompare(a.date + a.id));
@@ -521,11 +523,11 @@ function normReview(r){
 const strList = v => Array.isArray(v) ? v.map(scrub).filter(Boolean).slice(0, 8) : [];
 function knownWords(sid, exceptId){
   const seen = new Set();
-  lessonsOf(sid).slice().reverse().forEach(l => { if (l.id !== exceptId) (l.review.vocab || []).forEach(v => v.hanzi && seen.add(v.hanzi)); });
+  lessonsOf(sid).slice().reverse().forEach(l => { if (l.id !== exceptId && !l.prep) (l.review.vocab || []).forEach(v => v.hanzi && seen.add(v.hanzi)); });
   return [...seen];
 }
 function tutorBlock(){
-  const st = settings(), ref = allLessons().find(l => !l.example && l.review.note);
+  const st = settings(), ref = allLessons().find(l => !l.example && !l.prep && l.review.note);
   return ["THE TUTOR", st.tutorName ? "Name: " + st.tutorName : "",
     st.voice ? "A sample of how she writes to students. Match its tone, sentence length, punctuation and warmth closely:\n\"\"\"\n" + st.voice + "\n\"\"\""
       : ref ? "The opening note on her most recent sheet, after her own edits. Match its tone and length:\n\"\"\"\n" + ref.review.note + "\n\"\"\""
@@ -587,12 +589,62 @@ function capturePrompt(text, chosen, hasPhotos){
     "Reply with only one JSON object in exactly this shape:", SHAPE
   ].filter(x => x !== "").join("\n");
 }
+const PREP_SHAPE = `{"title":"short plain name for the class, such as At the pharmacy",
+ "note":"1 or 2 sentences from the tutor to the student at the top of the handout, saying what this class is about",
+ "vocab":[{"hanzi":"","pinyin":"","meaning":"","note":"optional few words on usage, or empty"}],
+ "sentences":[{"hanzi":"","pinyin":"","meaning":""}],
+ "grammar":[{"pattern":"","explanation":"","examples":[{"hanzi":"","pinyin":"","meaning":""}]}],
+ "practice":[{"prompt":"","answer":""}],
+ "homework":"one or two sentences, or empty",
+ "plan":["4 to 7 steps for running the class, in order, each starting with rough minutes, such as: 5 min. Ask what she drank this week, using 杯 and 瓶"],
+ "check":["anything the tutor should decide or confirm before class, only if something was unclear"]}`;
+function prepPrompt(s, topic){
+  const past = lessonsOf(s.id).filter(l => !l.prep && !l.example).slice(0, 3);
+  const ideas = past.length ? (past[0].nextIdeas || []) : [];
+  return [
+    "A private Mandarin tutor is getting ready for her next class with one student. Prepare what she brings to it: a handout the student works from during class, and a short running order only she sees.",
+    "", "TODAY'S DATE: " + today(), "", tutorBlock(), "",
+    "LEVELS", Object.keys(LEVELS).map(k => k + ": " + LEVELS[k][1]).join("\n"), "",
+    "THE STUDENT", studentLine(s, 300), "",
+    "RECENT CLASSES, NEWEST FIRST", past.length ? past.map(l => "- " + l.date + ": " + l.review.title + " (" + l.review.vocab.map(v => v.hanzi).join(" ") + ")").join("\n") : "(none recorded)", "",
+    ideas.length ? "HER IDEAS FOR THIS CLASS, NOTED LAST TIME\n" + ideas.map(x => "- " + x).join("\n") + "\n" : "",
+    "WHAT SHE WANTS TO COVER", '"""', topic || "(she left this open: follow on from the most recent class and her ideas above, or pick a useful everyday topic that suits this student)", '"""', "",
+    "THE HANDOUT",
+    "- Write for this student's level and in their characters. Meanings and explanations go in the language listed for the student.",
+    "- vocab: 8 to 14 new words or phrases for this topic that the student has not been taught. Order them the way she would teach them.",
+    "- sentences: a short model dialogue or text of 4 to 8 lines that uses the new words together with words already taught. One line per entry. Keep other new words out.",
+    "- grammar: 0 to 2 patterns the dialogue relies on, each with 2 examples. Only what this level is ready for.",
+    "- practice: 5 to 8 exercises to do together in class, mixed: fill the gap (mark it ＿＿), say it in Chinese, answer a question about yourself, put words in order, a short role-play prompt. Build some around what is known about this student. Every exercise has an answer or a model answer.",
+    "- Whatever the student struggled with before gets worked in again.",
+    "- homework: something small that follows from this class.",
+    "", "THE RUNNING ORDER (plan)",
+    "- Steps she can glance at mid-class. Start with a quick warm-up that reuses words from earlier classes. Say what to do, not why.",
+    "- Fit a class of about an hour unless she said otherwise.",
+    "", RULES, "",
+    "Reply with only one JSON object in exactly this shape:", PREP_SHAPE
+  ].filter(x => x !== "").join("\n");
+}
+async function prep(sid){
+  const s = docs[sid]; if (!s) return;
+  if (!sample) { S.err = NOAI; render(); return; }
+  const topic = S.prepTopic.trim(), ctl = new AbortController(); S.busy = { prep: sid, ctl }; S.err = ""; render();
+  try {
+    const out = await sample.json(prepPrompt(s, topic), { signal: ctl.signal, cache: false, onText: prog }) || {};
+    const l = { id: newId("l"), kind: "lesson", prep: true, studentId: s.id, date: today(), rawNotes: topic,
+      review: normReview(out), plan: strList(out.plan), check: strList(out.check), nextIdeas: [], created: Date.now() };
+    if (!l.review.title) l.review.title = topic.slice(0, 40) || "Next class";
+    if (s.example) l.example = true;
+    docs[l.id] = l; save(l.id);
+    S.prepTopic = ""; S.lessonId = l.id; S.view = "lesson"; S.tryIt = false;
+  } catch (e) { fail(e); }
+  S.busy = null; render(); if (S.view === "lesson") window.scrollTo(0, 0);
+}
 function revisePrompt(lesson, student, ask){
   return [
-    "A private Mandarin tutor is editing the review sheet she gives a student after class. Change the sheet as she asks and return the whole sheet.",
+    (lesson.prep ? "A private Mandarin tutor is editing the handout she prepared for her next class with a student." : "A private Mandarin tutor is editing the review sheet she gives a student after class.") + " Change the sheet as she asks and return the whole sheet.",
     "", tutorBlock(), "", "LEVELS", Object.keys(LEVELS).map(k => k + ": " + LEVELS[k][1]).join("\n"), "",
     "THE STUDENT", student.name ? studentLine(student, 300) : "Level " + student.level + ", " + student.script + " characters.", "",
-    "HER NOTES FROM CLASS", '"""', lesson.rawNotes || "(none)", '"""', "",
+    lesson.prep ? "WHAT SHE WANTED TO COVER" : "HER NOTES FROM CLASS", '"""', lesson.rawNotes || "(none)", '"""', "",
     "THE SHEET NOW (JSON)", JSON.stringify(lesson.review), "",
     "WHAT SHE WANTS CHANGED", '"""', ask, '"""', "",
     "Change only what she asked for. Keep everything else word for word.", "", RULES, "",
@@ -685,9 +737,9 @@ async function redo(lesson, ask){
   if (!sample) { S.err = NOAI; render(); return; }
   const s = studentOf(lesson), ctl = new AbortController(); S.busy = { id: lesson.id, ctl }; S.err = ""; render();
   try {
-    const out = await sample.json(ask ? revisePrompt(lesson, s, ask) : capturePrompt(lesson.rawNotes, s.id ? s : null, false), { signal: ctl.signal, cache: false, onText: prog });
+    const out = await sample.json(ask ? revisePrompt(lesson, s, ask) : lesson.prep && s.id ? prepPrompt(s, lesson.rawNotes) : capturePrompt(lesson.rawNotes, s.id ? s : null, false), { signal: ctl.signal, cache: false, onText: prog });
     const title = lesson.review.title; lesson.review = normReview(out); if (!lesson.review.title) lesson.review.title = title;
-    if (ask) S.revise = ""; else { lesson.check = strList(out && out.check); lesson.nextIdeas = strList(out && out.nextIdeas); }
+    if (ask) S.revise = ""; else { lesson.check = strList(out && out.check); if (lesson.prep) lesson.plan = strList(out && out.plan); else lesson.nextIdeas = strList(out && out.nextIdeas); }
     save(lesson.id);
   } catch (e) { fail(e); }
   S.busy = null; render();
@@ -1116,7 +1168,7 @@ const SCRIPTS = { simplified: "Simplified 简体", traditional: "Traditional 繁
 const working = label => `<div class="working"><span class="dot"></span><span class="grow"><span id="ilabel">${esc(label)}</span> <span id="prog" class="hint"></span></span><button class="btn sm" data-act="stop">Stop</button></div>`;
 const hue = n => { let h = 7; for (const c of String(n || "")) h = (h * 31 + c.codePointAt(0)) % 360; return h; };
 const ini = s => `<span class="ini" style="--h:${hue(s.name)}" aria-hidden="true">${esc([...(s.name || "?")][0].toUpperCase())}</span>`;
-const lessonRow = l => `<div class="trow"><button class="tmain" data-act="lesson" data-id="${l.id}"><b>${esc(l.review.title || "Untitled")}${l.example ? `<span class="tag pen">Sample</span>` : ""}${l.imported ? `<span class="tag">Imported</span>` : ""}</b><span>${esc(studentOf(l).name || "No student yet")}</span><span>${fmtDate(l.date)}</span><span class="c4">${l.review.vocab.length}</span></button><div class="tend">${l.example ? "" : delBtn(l.id, "del-lesson")}</div></div>`;
+const lessonRow = l => `<div class="trow"><button class="tmain" data-act="lesson" data-id="${l.id}"><b>${esc(l.review.title || "Untitled")}${l.example ? `<span class="tag pen">Sample</span>` : ""}${l.imported ? `<span class="tag">Imported</span>` : ""}${l.prep ? `<span class="tag">For class</span>` : ""}</b><span>${esc(studentOf(l).name || "No student yet")}</span><span>${fmtDate(l.date)}</span><span class="c4">${l.review.vocab.length}</span></button><div class="tend">${l.example ? "" : delBtn(l.id, "del-lesson")}</div></div>`;
 const sheetTable = (ls, empty) => `<div class="tbl">${ls.length ? `<div class="thead"><span>Sheet</span><span>Student</span><span>Class date</span><span>Words</span></div>${ls.map(lessonRow).join("")}` : `<div class="empty">${empty}</div>`}</div>`;
 
 function shell(main){
@@ -1168,7 +1220,7 @@ function viewLesson(){
   const s = studentOf(l), busy = S.busy && S.busy.id === l.id, ss = students().filter(x => !x.example && !isTutor(x.name));
   const sel = (f, map) => `<select class="mini" id="ls-${f}" data-sbind="${f}" data-sid="${s.id}" aria-label="${f}">${opts(map, s[f])}</select>`;
   return `<div class="topbar"><button class="btn sm quiet" data-act="nav" data-id="sheets" aria-label="Back to sheets">${ico("back")}<span class="lbl">Sheets</span></button>
-      ${s.id ? `<button class="name" data-act="student" data-id="${s.id}">${esc(s.name)}</button>${l.example ? `<span class="tag pen">Sample, not saved</span>` : ""}<div class="tmeta">${l.example ? "" : `<button class="btn sm quiet" data-act="unassign">Change student</button>`}${sel("level", LEVELS)}${sel("script", SCRIPTS)}${sel("pinyin", PINYIN)}<input class="mini" id="f-date" type="date" data-lbind="date" value="${esc(l.date)}" aria-label="Class date"></div>`
+      ${s.id ? `<button class="name" data-act="student" data-id="${s.id}">${esc(s.name)}</button>${l.example ? `<span class="tag pen">Sample, not saved</span>` : ""}${l.prep ? `<span class="tag">For class</span>` : ""}<div class="tmeta">${l.example ? "" : `<button class="btn sm quiet" data-act="unassign">Change student</button>`}${sel("level", LEVELS)}${sel("script", SCRIPTS)}${sel("pinyin", PINYIN)}<input class="mini" id="f-date" type="date" data-lbind="date" value="${esc(l.date)}" aria-label="Class date"></div>`
         : `<span class="hint">Who was this class with?</span>${ss.map(x => `<button class="pick" data-act="assign" data-id="${x.id}">${esc(x.name)}</button>`).join("")}<input class="mini" id="newname" placeholder="New student's name" aria-label="New student's name"><button class="btn sm" data-act="assign-new">Add</button>`}
       <span class="grow"></span>
       <div class="seg"><button data-act="try" data-id="edit" aria-pressed="${!S.tryIt}">Edit</button><button data-act="try" data-id="view" aria-pressed="${S.tryIt}">Student view</button></div>
@@ -1180,17 +1232,18 @@ function viewLesson(){
         <p class="hint">${S.tryIt ? "This is exactly what your student gets. The buttons work." : "Click any text to change it. Add a word and its pinyin and meaning fill in on their own."}</p></div>
       <aside class="rail" aria-label="Only you see this">
         ${(l.check && l.check.length) ? `<div class="card check"><h2>Check before sending</h2><ul>${l.check.map(c => `<li>${esc(c)}</li>`).join("")}</ul><div><button class="btn sm" data-act="clear-check">Done checking</button></div></div>` : ""}
+        ${(l.prep && l.plan && l.plan.length) ? `<div class="card"><h2>Running order</h2><ol>${l.plan.map(c => `<li>${esc(c)}</li>`).join("")}</ol></div>` : ""}
         <div class="card"><h2>Change the sheet</h2>${busy ? working("Rewriting…") : `<div class="chips">${Object.keys(QUICK).map(k => `<button class="pick" data-act="quick" data-id="${k}">${k}</button>`).join("")}</div>
           <textarea id="rv" rows="2" data-revise placeholder="Or say it: drop the grammar part, add three gap-fill questions" aria-label="What to change">${esc(S.revise)}</textarea>
           <div><button class="btn sm" data-act="revise">Change it</button></div>${S.err ? `<p class="err">${esc(S.err)}</p>` : ""}`}</div>
         ${(l.nextIdeas && l.nextIdeas.length) ? `<div class="card"><h2>Ideas for next class</h2><ul>${l.nextIdeas.map(c => `<li>${esc(c)}</li>`).join("")}</ul></div>` : ""}
-        <div class="card"><details><summary>Your notes from this class</summary><div style="display:flex;flex-direction:column;gap:8px;margin-top:8px"><textarea id="f-raw" data-lbind="rawNotes" rows="7" aria-label="Class notes">${esc(l.rawNotes)}</textarea>
+        <div class="card"><details><summary>${l.prep ? "What you asked for" : "Your notes from this class"}</summary><div style="display:flex;flex-direction:column;gap:8px;margin-top:8px"><textarea id="f-raw" data-lbind="rawNotes" rows="7" aria-label="${l.prep ? "What you asked for" : "Class notes"}">${esc(l.rawNotes)}</textarea>
           <div><button class="btn sm" data-act="rebuild"${busy ? " disabled" : ""}>Write the sheet again</button></div></div></details></div>
         <p class="hint">Nothing in this column goes to your student.</p></aside></div>`;
 }
 function viewStudent(){
   const s = docs[S.studentId]; if (!s) return viewStudents();
-  const ls = lessonsOf(s.id), bank = knownWords(s.id, null);
+  const ls = lessonsOf(s.id), bank = knownWords(s.id, null), ideas = ((ls.find(l => !l.prep) || {}).nextIdeas || []).slice(0, 3);
   const b = f => `id="s-${f}" data-sbind="${f}" data-sid="${s.id}"`;
   return `<div class="page narrow"><div><button class="btn sm quiet" data-act="nav" data-id="students">${ico("back")}Students</button></div>
     ${S.justAdded === s.id ? `<div class="banner"><p>${esc(s.name)} is added. This is what was understood. Change anything that's off.</p></div>` : ""}
@@ -1203,6 +1256,11 @@ function viewStudent(){
       <label class="f">Notes about them<textarea ${b("about")} rows="2" placeholder="Why they're learning, what they like to talk about.">${esc(s.about)}</textarea></label>
       ${s.memory.length ? `<div class="f">Picked up from your class notes<ul class="mem">${s.memory.map((m, i) => `<li><span>${esc(m)}</span><button class="x" data-act="forget" data-id="${i}" aria-label="Forget this">×</button></li>`).join("")}</ul></div>` : ""}
       <p class="hint">Changes save as you type.</p></div>
+    <div class="card"><h2>Next class</h2>${S.busy && S.busy.prep === s.id ? working("Putting the class together…") : `
+      ${ideas.length ? `<div class="chips">${ideas.map((x, i) => `<button class="pick idea" data-act="prep-idea" data-id="${i}">${esc(x)}</button>`).join("")}</div>` : ""}
+      <textarea id="pt" data-prep rows="2" placeholder="A topic: at the pharmacy, review of 了" aria-label="What to cover next class">${esc(S.prepTopic)}</textarea>
+      <div class="actions"><button class="btn primary" data-act="prep" data-id="${s.id}">Make class materials</button></div>
+      <p class="hint">You get a handout to work from in class and a running order for yourself. Leave the box empty to follow on from the last class.</p>${S.err ? `<p class="err">${esc(S.err)}</p>` : ""}`}</div>
     <div class="sec"><div class="sh"><h2>Sheets</h2></div>${sheetTable(ls, `<p>No sheets for ${esc(s.name)} yet.</p>`)}</div>
     ${bank.length ? `<div class="sec"><div class="sh"><h2>Words taught</h2><span class="tag">${bank.length}</span></div><div class="bank">${bank.map(w => `<span>${esc(w)}</span>`).join("")}</div></div>` : ""}
     ${s.example ? "" : `<div class="actions">${delBtn(s.id, "del-student", "Delete this student and their sheets")}</div>`}</div>`;
@@ -1279,6 +1337,8 @@ const ACT = {
   "del-file"(i){ S.imp.files.splice(+i, 1); },
   ifor(id){ S.imp.forId = id || null; },
   "quick-add"(){ addStudent(); return "norender"; },
+  prep(id){ prep(id); return "norender"; },
+  "prep-idea"(i){ const s = docs[S.studentId], l = s && lessonsOf(s.id).find(x => !x.prep), x = l && (l.nextIdeas || [])[+i]; if (x) S.prepTopic = x; },
   "sheet-for"(id){ S.forId = id; S.view = "new"; S.justAdded = null; S.focusBox = true; },
   "import-for"(id){ S.imp.forId = docs[id] && docs[id].example ? null : id; S.view = "import"; S.justAdded = null; },
   student(id){ S.studentId = id; S.view = "student"; window.scrollTo(0, 0); },
@@ -1363,6 +1423,7 @@ document.addEventListener("input", ev => {
   if (el.hasAttribute("data-ibox")) { S.imp.text = el.value; return; }
   if (el.hasAttribute("data-q") || el.hasAttribute("data-fs")) { if (el.hasAttribute("data-q")) S.q = el.value; else S.fStudent = el.value; const box = $("#sheetrows"); if (box) box.innerHTML = sheetRows(); return; }
   if (el.hasAttribute("data-revise")) { S.revise = el.value; return; }
+  if (el.hasAttribute("data-prep")) { S.prepTopic = el.value; return; }
   if (el.hasAttribute("data-set")) { settings()[el.getAttribute("data-set")] = el.value; save("settings"); return; }
   if (el.hasAttribute("data-sbind")) {
     const s = docs[el.getAttribute("data-sid")]; if (!s) return;
