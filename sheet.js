@@ -2,7 +2,7 @@
 // Used by the tutor's app, by the students' page, and copied into exported web pages.
 // Reading Chinese aloud. Phones ship several Chinese voices and the default is not always the clearest one,
 // so this picks the best that is installed (premium and enhanced voices first, novelty voices never),
-// waits for the voice list to load, and slows down for single words.
+// waits for the voice list to load, and reads single words a touch slower than sentences.
 var kewaiSayMaker = function () {
   var synth = window.speechSynthesis, voices = [], best = {};
   function load() { try { voices = synth.getVoices() || []; best = {}; } catch (e) { voices = []; } }
@@ -36,7 +36,7 @@ var kewaiSayMaker = function () {
       if (!/[。！？.!?]$/.test(t)) t += "。";                                       // a full stop keeps a lone word from being clipped
       var u = new SpeechSynthesisUtterance(t), v = pick(lang);
       if (v) { u.voice = v; u.lang = v.lang; } else u.lang = lang;
-      u.rate = short ? 0.7 : 0.82; u.pitch = 1; u.volume = 1;
+      u.rate = short ? 0.88 : 0.95; u.pitch = 1; u.volume = 1;
       var busy = synth.speaking || synth.pending;
       synth.cancel();
       if (busy) setTimeout(function () { synth.speak(u); }, 80); else synth.speak(u);     // some phones drop a word spoken straight after a cancel
