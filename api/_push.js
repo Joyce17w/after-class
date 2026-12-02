@@ -41,9 +41,10 @@ async function notify(pool, who, title, body) {
       const hosts = Object.keys(KEYS).filter(has); let r = { status: 0 }, bad = 0;
       for (const host of hosts) { r = await post(host, token, payload); if (r.status === 200) break; if (r.status === 410 || (r.status === 400 && r.reason === "BadDeviceToken")) bad++; else break; }
       if (r.status !== 200 && bad === Object.keys(KEYS).length) await pool.query("delete from push_tokens where token = $1", [token]);
+      console.log("push", who === "tutor" ? "tutor" : "student", r.status, r.reason || "", hosts.length);   // no names, addresses or text
       return r;
     }));
-  })().catch(() => {});
+  })().catch((e) => { console.log("push failed", String((e && e.code) || (e && e.message) || e).slice(0, 120)); });
   return Promise.race([work, new Promise((r) => setTimeout(r, 6000))]);
 }
 module.exports = { notify, ready };
