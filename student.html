@@ -10,10 +10,12 @@
 <meta name="apple-mobile-web-app-title" content="kewai">
 <link rel="apple-touch-icon" href="icons/icon-180.png?v=4">
 <link rel="icon" href="icons/icon-192.png?v=4">
+<script src="accent.js"></script>
 <title>kewai 课外</title>
 <style>
 :root{--paper:#FBF7EE;--surface:#FFFDF8;--ink:#1A1915;--mut:#6B665B;--line:#E4DCCB;--red:#DC4733;--green:#1B7560;--soft:#F3EDDF;
   --kai:"Kaiti SC","Kaiti TC","STKaiti","KaiTi","BiauKai","DFKai-SB","Songti SC","SimSun",serif}
+:root[data-accent]{--red:var(--acc)}
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 "Avenir Next","Segoe UI","Helvetica Neue",Arial,"PingFang SC","PingFang TC","Microsoft YaHei",sans-serif}
@@ -120,6 +122,8 @@ h2{font-size:17px;font-weight:600}
 .shr .btn{flex:none;font-size:14px;padding:6px 12px;min-height:40px}
 #pv .note{white-space:pre-line;overflow-wrap:anywhere}
 #pv .note a{color:inherit}
+.sw{width:44px;height:44px;border-radius:50%;border:3px solid var(--surface);background:var(--c);box-shadow:0 0 0 1.5px var(--line)}
+.sw[aria-pressed="true"]{box-shadow:0 0 0 3px var(--ink)}
 /* forms */
 label.f{display:flex;flex-direction:column;gap:4px;font-size:14px;color:var(--mut);flex:1 1 140px}
 input,textarea,select{border:1.5px solid var(--line);border-radius:10px;padding:10px 12px;background:#fff;color:var(--ink);font-size:16px;width:100%}
@@ -276,7 +280,7 @@ function nextBack(cs) {
   return n <= 1 ? "tomorrow" : "in " + n + " days";
 }
 const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
-function say(t) { try { const u = new SpeechSynthesisUtterance(t); u.lang = trad ? "zh-TW" : "zh-CN"; u.rate = 0.8; speechSynthesis.cancel(); speechSynthesis.speak(u); } catch (e) {} }
+function say(t) { kewaiSay(t, trad ? "zh-TW" : "zh-CN"); }
 const canSay = "speechSynthesis" in window && "SpeechSynthesisUtterance" in window;
 
 /* ---------- the sheet, as the tutor sent it ---------- */
@@ -491,6 +495,8 @@ function vMine() {
   h += `<div class="box"><h2>For class</h2><p class="mut small">Something you want to ask, or go over next time? Jot it here whenever it comes up. There's no need to.</p>
     <textarea id="n-q" rows="3" aria-label="A note for your tutor"></textarea><div><button class="btn plain" data-act="note" data-id="q:">Send to my tutor</button></div>
     ${ns.length ? `<div>${ns.map((n) => `<div class="note"><span class="grow"><span class="small mut">${n.kind === "hw" ? "Answer for " + esc(n.title || "class") : "Question"}, ${esc(nice(n.date))}</span><p>${esc(n.text)}</p></span><button class="x" data-act="note-del" data-id="${esc(n.id)}" aria-label="Remove this note">×</button></div>`).join("")}</div>` : ""}</div>`;
+  if (!D.admin && window.kewaiAccent) h += `<div class="box"><h2>My colour</h2><p class="mut small">Pick the colour for your page and its icon. If you've added the page to your home screen, add it again to change the icon there.</p>
+    <div class="row">${kewaiAccent.list.map((a) => `<button class="sw" data-act="accent" data-id="${a[0]}" aria-pressed="${kewaiAccent.get() === a[0]}" aria-label="${a[1]}" title="${a[1]}" style="--c:${a[2]}"></button>`).join("")}</div></div>`;
   h += `</div>${D.admin ? "" : `<p style="margin-top:18px"><button class="back" data-act="signout">Sign out on this device</button></p>`}`;
   return h;
 }
@@ -579,6 +585,7 @@ function duoSend(method, body, done) {
 const ACT = {
   reload() { location.reload(); },
   code() { useCode(); return false; },
+  accent(id) { kewaiAccent.set(id); },
   signout() { call("DELETE", "api/student", {}).then(() => location.replace("./"), () => toast("Couldn't sign out. Check your connection.")); return false; },
   share(id) {
     const on = D.sheets.some((x) => x.id === id), from = on ? D.sheets : D.hidden, to = on ? D.hidden : D.sheets, sh = from.find((x) => x.id === id);

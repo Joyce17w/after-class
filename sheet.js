@@ -1,9 +1,56 @@
 // The review sheet's look and its buttons (listen, hide pinyin, flashcards).
 // Used by the tutor's app, by the students' page, and copied into exported web pages.
+// Reading Chinese aloud. Phones ship several Chinese voices and the default is not always the clearest one,
+// so this picks the best that is installed (premium and enhanced voices first, novelty voices never),
+// waits for the voice list to load, and slows down for single words.
+var kewaiSayMaker = function () {
+  var synth = window.speechSynthesis, voices = [], best = {};
+  function load() { try { voices = synth.getVoices() || []; best = {}; } catch (e) { voices = []; } }
+  if (synth) { load(); try { synth.addEventListener("voiceschanged", load); } catch (e) { synth.onvoiceschanged = load; } }
+  function score(v, lang) {
+    var n = (v.name || "") + " " + (v.voiceURI || ""), l = String(v.lang || "").replace("_", "-").toLowerCase(), want = lang.toLowerCase();
+    if (l.slice(0, 2) !== "zh" || /hk|yue|wuu/.test(l)) return -1;                 // Mandarin only, never Cantonese
+    var s = l === want ? 100 : 40;
+    if (/premium/i.test(n)) s += 30; else if (/enhanced/i.test(n)) s += 20;
+    if (/natural|neural|online/i.test(n)) s += 25;
+    if (/google/i.test(n)) s += 15;
+    if (/ting-?ting|li-?li|yu-?shu|mei-?jia|lilian|bin-?bin|li-?mu|han\b|xiaoxiao|yunxi/i.test(n)) s += 12;
+    if (/compact/i.test(n)) s -= 8;
+    if (/eloquence|eddy|flo\b|grandma|grandpa|reed|rocko|sandy|shelley/i.test(n)) s -= 80;   // synthetic novelty voices
+    return s;
+  }
+  function pick(lang) {
+    if (best[lang] !== undefined) return best[lang];
+    if (!voices.length) load();
+    var top = null, ts = 0;
+    voices.forEach(function (v) { var sc = score(v, lang); if (sc > ts) { ts = sc; top = v; } });
+    if (voices.length) best[lang] = top;
+    return top;
+  }
+  function say(text, lang) {
+    if (!synth || !window.SpeechSynthesisUtterance) return;
+    lang = lang || "zh-CN";
+    try {
+      var t = String(text || "").trim(); if (!t) return;
+      var short = Array.from(t).length <= 2;
+      if (!/[。！？.!?]$/.test(t)) t += "。";                                       // a full stop keeps a lone word from being clipped
+      var u = new SpeechSynthesisUtterance(t), v = pick(lang);
+      if (v) { u.voice = v; u.lang = v.lang; } else u.lang = lang;
+      u.rate = short ? 0.7 : 0.82; u.pitch = 1; u.volume = 1;
+      var busy = synth.speaking || synth.pending;
+      synth.cancel();
+      if (busy) setTimeout(function () { synth.speak(u); }, 80); else synth.speak(u);     // some phones drop a word spoken straight after a cancel
+    } catch (e) {}
+  }
+  say.ok = !!(synth && window.SpeechSynthesisUtterance);
+  return say;
+};
+var kewaiSay = kewaiSayMaker();
+kewaiSay.src = "(" + kewaiSayMaker.toString() + ")()";
 function handoutRuntime(root){
   var sheet = root.querySelector(".sheet"); if (!sheet) return;
   var lang = sheet.getAttribute("data-voice") || "zh-CN", synth = window.speechSynthesis;
-  function say(t){ try { synth.cancel(); var u = new SpeechSynthesisUtterance(t); u.lang = lang; u.rate = 0.8; synth.speak(u); } catch (e) {} }
+  function say(t){ kewaiSay(t, lang); }
   if (synth && window.SpeechSynthesisUtterance) {
     sheet.querySelectorAll("[data-say]").forEach(function(el){
       var b = document.createElement("button"); b.type = "button"; b.className = "say"; b.setAttribute("aria-label", "Listen");

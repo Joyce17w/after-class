@@ -10,6 +10,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png?v=4">
 <link rel="apple-touch-icon" href="icons/icon-180.png?v=4">
+<script src="accent.js"></script>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="kewai">
@@ -89,6 +90,12 @@ svg.i{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-widt
 .btn[disabled]{opacity:.5;cursor:default}
 .btn.sm{padding:4px 10px;font-size:13.5px;border-radius:7px}
 .logo-img{width:28px;height:28px;border-radius:7px;flex:none;display:block}
+/* the colour each person picks for the app */
+:root[data-accent]{--seal:var(--acc);--pen:var(--acc);--pen-soft:color-mix(in oklab,var(--acc) 9%,var(--surface))}
+@media (prefers-color-scheme: dark){ :root[data-accent]:not([data-theme="light"]){--pen:color-mix(in oklab,var(--acc) 55%,#fff);--pen-soft:color-mix(in oklab,var(--acc) 22%,var(--surface))} }
+:root[data-accent][data-theme="dark"]{--pen:color-mix(in oklab,var(--acc) 55%,#fff);--pen-soft:color-mix(in oklab,var(--acc) 22%,var(--surface))}
+.asw{width:34px;height:34px;border-radius:50%;border:3px solid var(--surface);background:var(--c);box-shadow:0 0 0 1.5px var(--line)}
+.asw[aria-pressed="true"]{box-shadow:0 0 0 2.5px var(--ink)}
 button.brand{border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer;width:100%;border-radius:8px}
 button.brand:hover b{text-decoration:underline;text-underline-offset:3px}
 a.btn{text-decoration:none;color:inherit}
@@ -1111,7 +1118,7 @@ function handoutFile(lesson, student){
   const h = handout(lesson, student, false);
   return '<!doctype html><html lang="' + h.lang + '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + esc(h.title) +
     '</title><style>body{margin:0;background:#f1f1ec}@media print{body{background:#fff}}' + SHEET_CSS + '</style></head><body>' + h.body +
-    '<script>(' + handoutRuntime.toString() + ')(document)</' + 'script></body></html>';
+    '<script>var kewaiSay = ' + kewaiSay.src + ';(' + handoutRuntime.toString() + ')(document)</' + 'script></body></html>';
 }
 function handoutText(lesson, student){
   const st = settings(), r = lesson.review, trad = student.script === "traditional", wordPy = student.pinyin !== "none", linePy = student.pinyin === "all";
@@ -1275,7 +1282,7 @@ const sheetTable = (ls, empty) => `<div class="tbl">${ls.length ? `<div class="t
 function shell(main){
   const v = S.view, cur = k => k === v || (k === "sheets" && v === "lesson") || (k === "students" && v === "student"), due = S.ready ? toWrite().length : 0;
   const nav = (k, label, icon, n) => `<button class="navi" data-act="nav" data-id="${k}"${cur(k) ? ' aria-current="page"' : ""}>${ico(icon)}<span>${label}</span>${n ? `<span class="n">${n}</span>` : ""}</button>`;
-  return `<div class="app"><aside class="side"><button class="brand" data-act="nav" data-id="today" aria-label="kewai, go to Today"><img class="logo-img" src="icons/icon-192.png?v=4" alt="" width="28" height="28"><div><b>kewai</b><small>课外 · review sheets</small></div></button>
+  return `<div class="app"><aside class="side"><button class="brand" data-act="nav" data-id="today" aria-label="kewai, go to Today"><img class="logo-img" data-logo src="${window.kewaiAccent ? kewaiAccent.icon(192) : "icons/icon-192.png?v=4"}" alt="" width="28" height="28"><div><b>kewai</b><small>课外 · review sheets</small></div></button>
       <button class="newbtn" data-act="nav" data-id="new">${ico("plus")}<span>New sheet</span><kbd>N</kbd></button>
       <nav class="nav" aria-label="Main">${nav("today", "Today", "today", due)}${nav("sheets", "Sheets", "sheets", allLessons().filter(l => !l.example).length)}${nav("students", "Students", "students", students().filter(s => !s.example).length)}${nav("import", "Import", "import")}</nav>
       <div class="foot">${nav("style", "My style", "style")}<span id="inst" class="inst"></span><span class="saved" id="saved">${esc(savedText)}</span></div></aside>
@@ -1534,6 +1541,9 @@ function viewStyle(){
   const st = settings();
   const f = (k, label, ph) => `<label class="f">${label}<input id="st-${k}" data-set="${k}" value="${esc(st[k])}" placeholder="${esc(ph)}"></label>`;
   return `<div class="page narrow"><div class="ph"><div><h1>My style</h1><p>What goes on every sheet, and how drafts should sound. All optional: without it, drafts copy the tone of sheets you've already edited.</p></div></div>
+    ${window.kewaiAccent ? `<div class="card"><h2>How the app looks</h2><p class="hint">Your colour for the app. The logo and the home-screen icon follow it; add the app to your home screen again to change the icon there. Students pick their own on their side.</p>
+      <div class="actions">${kewaiAccent.list.map(a => `<button class="asw" data-act="app-accent" data-id="${a[0]}" aria-pressed="${kewaiAccent.get() === a[0]}" aria-label="${a[1]}" title="${a[1]}" style="--c:${a[2]}"></button>`).join("")}</div>
+      <div class="actions">${[["auto", "Match my device"], ["light", "Light"], ["dark", "Dark"]].map(t => `<button class="pick" data-act="app-theme" data-id="${t[0]}" aria-pressed="${kewaiAccent.theme() === t[0]}">${t[1]}</button>`).join("")}</div></div>` : ""}
     <div class="card"><div class="row">${f("tutorName", "Your name", "Joyce")}${f("brand", "Line above the title on sheets", "Mandarin with Joyce")}${f("lang", "Usually explain in", "English")}</div>
       <label class="f">Sign-off at the bottom of sheets<textarea id="st-signoff" data-set="signoff" rows="2" placeholder="下次见！&#10;Joyce">${esc(st.signoff)}</textarea></label>
       <div class="f">Colour on sheets<div class="swatches">${Object.keys(ACCENTS).map(k => `<button class="sw" data-act="accent" data-id="${k}" aria-pressed="${st.accent === k}" aria-label="${k}" style="background:${ACCENTS[k]}"></button>`).join("")}</div></div></div>
@@ -1652,6 +1662,8 @@ const ACT = {
   "slug-save"(){ const sid = S.studentId, P = portal(), v = ($("#slug-in").value || "").trim().toLowerCase(); if (!P) return "norender";
     P.rename(sid, v).then(r => { S.portal[sid].slug = r.slug; S.slugEdit = ""; toast("Address changed. The old one no longer works."); },
       e => toast(e && e.code === "taken" ? "Another student already has that address." : e && e.code === "bad_slug" ? "Use small letters, numbers and dashes, at least two characters." : "Couldn't change it. Check your connection.")).then(render); return "norender"; },
+  "app-accent"(id){ kewaiAccent.set(id); },
+  "app-theme"(id){ kewaiAccent.setTheme(id); },
   "send-pick"(){ S.sendPick = !S.sendPick; },
   "send-to"(sid){ S.sendPick = false; S.studentId = sid; S.view = "student"; setTimeout(() => { const el = $("#send"); if (el) el.scrollIntoView({ block: "start" }); const t = $("#sx-text"); if (t) t.focus({ preventScroll: true }); }, 0); },
   "send-note"(){
