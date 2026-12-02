@@ -295,7 +295,8 @@
           .then(function (r) { if (r.status === 401) return expired(); return r.json().then(function (j) { if (!r.ok) throw { code: j.error || "failed" }; return j; }); });
       },
       address: function (slug) { return location.host + "/" + slug; },
-      link: function (token) { return location.origin + "/s#k=" + token; }
+      // The student's link: their own address followed by the key. The key sits after a # so it is never sent to the server or kept in its logs.
+      link: function (token, slug) { return location.origin + (slug ? "/" + slug + "#" + token : "/s#k=" + token); }
     },
     hasKey: function () { return cloud || !!getKey(); },
     card: function () {

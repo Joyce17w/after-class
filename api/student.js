@@ -18,10 +18,10 @@ module.exports = async (req, res) => {
       const code = String((req.body && req.body.code) || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
       if (token) {
         if (token.length < 20 || token.length > 100) return send(res, 401, { error: "bad_link" });
-        const { rows } = await pool.query("select student_id from student_links where token = $1", [token]);
+        const { rows } = await pool.query("select student_id, slug from student_links where token = $1", [token]);
         if (!rows[0]) return send(res, 401, { error: "bad_link" });
         setStudent(req, res, rows[0].student_id, token);
-        return send(res, 200, { ok: true });
+        return send(res, 200, { ok: true, slug: rows[0].slug || "" });
       }
       // A typed code is short, so wrong tries are counted.
       const r = await attempt(pool, "student", ipOf(req), 12, async (client) => {

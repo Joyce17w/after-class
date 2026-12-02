@@ -113,7 +113,7 @@ h2{font-size:17px;font-weight:600}
 .bank{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
 .chip{border:1.5px solid var(--ink);background:var(--surface);border-radius:10px;padding:6px 12px;font:400 26px/1.3 var(--kai);min-height:48px;min-width:48px;color:var(--ink)}
 .chip.used{visibility:hidden}
-.admin{position:sticky;top:0;z-index:6;background:var(--ink);color:#fff;font-size:14.5px;padding:10px 16px;display:flex;gap:12px;align-items:center;justify-content:center;flex-wrap:wrap}
+.admin{position:sticky;top:0;z-index:6;background:var(--ink);color:#fff;font-size:14.5px;padding:8px 16px;padding-top:calc(8px + env(safe-area-inset-top));display:flex;gap:6px 16px;align-items:center;justify-content:space-between;flex-wrap:wrap}
 .admin[hidden]{display:none}
 .admin a{color:#fff;font-weight:600;text-underline-offset:3px}
 .note{border-top:1px solid var(--line);padding:10px 0;display:flex;gap:10px;align-items:flex-start}
@@ -218,6 +218,8 @@ const zhDate = (s) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s || ""); ret
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const nice = (s) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s || ""); return m ? (+m[3]) + " " + MON[+m[2] - 1] + (m[1] !== String(new Date().getFullYear()) ? " " + m[1] : "") : (s || ""); };
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+// A title that starts with its own date ("Tue, Nov 10: 比, 更") is shown without it wherever the date already sits beside it.
+const bare = (t) => { const s = String(t || ""), r = s.replace(/^\s*(?:(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*\.?,?\s+)?(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{1,2}(?:st|nd|rd|th)?|\d{1,2}(?:st|nd|rd|th)?\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?|\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[/.]\d{1,2}(?:[/.]\d{2,4})?|\d{1,2}月\d{1,2}[日号])(?:,?\s*\d{4})?\s*[:：\-–—|·,]\s*/i, "").trim(); return r || s.trim(); };
 const ACCENTS = { ink: "#1F3A5F", red: "#A8322A", jade: "#1E6B57", plum: "#6B2F5B" };
 const accentOf = (k) => (typeof k === "string" && Object.prototype.hasOwnProperty.call(ACCENTS, k) ? ACCENTS[k] : ACCENTS.ink);
 const GAP = [0, 1, 3, 7, 16, 35];          // days until a word comes back, by how well it's known
@@ -264,9 +266,11 @@ function push(doc, leaving) {
 const flush = (doc) => { const e = saves[doc]; if (e && e.dirty) { clearTimeout(e.t); e.t = 0; push(doc); } };
 window.addEventListener("pagehide", () => { if (D) Object.keys(saves).forEach((doc) => { if (saves[doc].dirty) push(doc, true); }); });
 async function start() {
-  const k = /[#&]k=([\w-]+)/.exec(location.hash || "");
+  // The key arrives after the # in the link: kewai.app/dan#<key>, or the older kewai.app/s#k=<key>.
+  const k = /[#&]k=([\w-]+)/.exec(location.hash || "") || (SLUG ? /^#([\w-]{20,100})$/.exec(location.hash || "") : null);
   try {
-    if (k && !AS) { const r = await call("POST", "api/student", { token: k[1] }); if (!r.ok && r.status !== 401) throw 0; }
+    if (k && !AS) { const r = await call("POST", "api/student", { token: k[1] }); if (!r.ok && r.status !== 401) throw 0;
+      if (r.ok && SLUG) { const j = await r.json().catch(() => ({})); if (j.slug && j.slug !== SLUG) { location.replace("/" + j.slug + location.hash); return; } } }   // the address was changed since the link was sent
     const r = await call("GET", ME);
     if (r.status === 401) return gate();
     if (r.status === 404 && AS) { $("#app").innerHTML = `<h1>That student isn't here any more</h1><p class="sub"><a href="./">Back to my side</a></p>`; return; }
@@ -466,7 +470,7 @@ function vToday() {
   }
   C.week = h; h = "";
   if (last) {
-    h += `<div class="box"><p class="small mut">${last.extra ? "New from your tutor" : "Latest class"}, ${esc(nice(last.date))}</p><h2>${esc(last.review.title || "Class review")}</h2>`;
+    h += `<div class="box"><p class="small mut">${last.extra ? "New from your tutor" : "Latest class"}, ${esc(nice(last.date))}</p><h2>${esc(bare(last.review.title) || "Class review")}</h2>`;
     if (last.extra && last.review.note) h += `<p class="pre">${esc(String(last.review.note).slice(0, 160))}${String(last.review.note).length > 160 ? "…" : ""}</p>`;
     if (last.review.homework) h += `<p class="small mut" style="margin-top:6px">Before next class</p><p class="pre">${esc(last.review.homework)}</p>`;
     if (last.review.homework) { const sent = D.own.notes.items.filter((n) => n.kind === "hw" && n.sheet === last.id);
@@ -506,7 +510,7 @@ function vSheets() {
   }
   let h = `<h1>Class sheets</h1>`;
   const row = (sh, on) => { const n = ((sh.review.vocab) || []).filter((v) => v.hanzi).length;
-    const b = `<button class="item" data-act="sheet" data-id="${esc(sh.id)}"><span class="d">${esc(nice(sh.date))}</span><span><b>${esc(sh.review.title || "Class review")}</b><span>${n ? n + (n === 1 ? " word" : " words") : ""}</span></span></button>`;
+    const b = `<button class="item" data-act="sheet" data-id="${esc(sh.id)}"><span class="d">${esc(nice(sh.date))}</span><span><b>${esc(bare(sh.review.title) || "Class review")}</b><span>${n ? n + (n === 1 ? " word" : " words") : ""}</span></span></button>`;
     return D.admin ? `<div class="shr">${b}<button class="btn plain" data-act="share" data-id="${esc(sh.id)}">${on ? "Remove" : "Put on their side"}</button></div>` : b; };
   if (!D.sheets.length) h += `<p class="sub">${D.admin ? "Nothing is on their side yet." : "Your review sheets will appear here after class."}</p>`;
   else h += `<div class="list">${D.sheets.map((sh) => row(sh, true)).join("")}</div>`;
@@ -563,7 +567,7 @@ function vPractice() {
     h += `<div><h2>Or practise one way</h2>`;
     if (cs.length) {
       const o = (v, t) => `<option value="${esc(v)}"${S.src === v ? " selected" : ""}>${esc(t)}</option>`, from = D.sheets.filter((sh) => sheetWords(sh.id).length);
-      h += `<label class="f" style="flex:none;margin-top:10px">With these words<select id="src">${ready.length ? o("due", "Ready for review (" + ready.length + ")") : ""}${o("all", "All my words (" + cs.length + ")")}${mine ? o("mine", "Words I added (" + mine + ")") : ""}${from.length ? `<optgroup label="From one class">${from.map((sh) => o("s:" + sh.id, nice(sh.date) + ": " + (sh.review.title || "Class review"))).join("")}</optgroup>` : ""}</select></label>
+      h += `<label class="f" style="flex:none;margin-top:10px">With these words<select id="src">${ready.length ? o("due", "Ready for review (" + ready.length + ")") : ""}${o("all", "All my words (" + cs.length + ")")}${mine ? o("mine", "Words I added (" + mine + ")") : ""}${from.length ? `<optgroup label="From one class">${from.map((sh) => o("s:" + sh.id, nice(sh.date) + ": " + (bare(sh.review.title) || "Class review"))).join("")}</optgroup>` : ""}</select></label>
         <p class="small mut" style="margin-top:6px">"Ready for review" means new words, and words whose rest is over. A word you get right rests longer each time: a day, then three, then a week, and so on.</p>`;
     }
     h += `<div class="tiles">${MODES.filter((m) => canDo(m.id, pl)).map((m) => `<button class="tile" data-act="begin" data-id="${m.id}" title="${m.d}">${icon(m.id)}<b>${m.t}</b></button>`).join("")}</div></div>`;
@@ -682,7 +686,7 @@ function draw() {
   $("#app").innerHTML = (D.tutor.brand && !inSession ? `<p class="brand">${esc(D.tutor.brand)}</p>` : "") + VIEWS[S.view]();
   $("#app").classList.toggle("wide", S.view === "today" && !S.custom);
   const bar = $("#admin"); bar.hidden = !D.admin;
-  if (D.admin) bar.innerHTML = `<span>You're seeing what ${esc(D.student.name || "this student")} sees.${D.live ? " Changes you make here show up for them." : " They can't open it yet: they need a link or code from you."}</span><a href="./?student=${encodeURIComponent(AS)}">Back to my side</a>`;
+  if (D.admin) bar.innerHTML = `<span>${esc(D.student.name || "This student")}'s view${D.live ? "" : " (they have no link yet)"}</span><a href="./?student=${encodeURIComponent(AS)}">Back to my side</a>`;
   const nav = $("#tabs"); nav.hidden = inSession;
   nav.innerHTML = `<div>${Object.keys(en).map((k) => `<button data-act="tab" data-id="${k}"${S.view === k ? ' aria-current="page"' : ""}><span class="zh" lang="zh">${zh[k]}</span>${en[k]}</button>`).join("")}</div>`;
   const pv = $("#pv");

@@ -497,6 +497,8 @@ const LEVELS = {
 };
 const PINYIN = { all: "Pinyin on everything", words: "Pinyin on new words only", none: "No pinyin" };
 const PY_DEFAULT = { new: "all", hsk1: "all", hsk2: "all", hsk3: "words", hsk4: "words", hsk5: "none", heritage: "all" };
+// A title that starts with its own date ("Tue, Nov 10: 比, 更") is shown without it wherever the date already sits beside it.
+const bare = (t) => { const s = String(t || ""), r = s.replace(/^\s*(?:(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*\.?,?\s+)?(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{1,2}(?:st|nd|rd|th)?|\d{1,2}(?:st|nd|rd|th)?\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?|\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[/.]\d{1,2}(?:[/.]\d{2,4})?|\d{1,2}月\d{1,2}[日号])(?:,?\s*\d{4})?\s*[:：\-–—|·,]\s*/i, "").trim(); return r || s.trim(); };
 const ACCENTS = { ink: "#1F3A5F", red: "#A8322A", jade: "#1E6B57", plum: "#6B2F5B" };
 const accentOf = (k) => (typeof k === "string" && Object.prototype.hasOwnProperty.call(ACCENTS, k) ? ACCENTS[k] : ACCENTS.ink);
 const QUICK = { "Shorter": "Make the whole sheet shorter. Keep every word she taught, but cut explanations and sentences down.",
@@ -1292,7 +1294,7 @@ const SCRIPTS = { simplified: "Simplified 简体", traditional: "Traditional 繁
 const working = label => `<div class="working"><span class="dot"></span><span class="grow"><span id="ilabel">${esc(label)}</span> <span id="prog" class="hint"></span></span><button class="btn sm" data-act="stop">Stop</button></div>`;
 const hue = n => { let h = 7; for (const c of String(n || "")) h = (h * 31 + c.codePointAt(0)) % 360; return h; };
 const ini = s => `<span class="ini" style="--h:${hue(s.name)}" aria-hidden="true">${esc([...(s.name || "?")][0].toUpperCase())}</span>`;
-const lessonRow = l => `<div class="trow"><button class="tmain" data-act="lesson" data-id="${l.id}"><b>${esc(l.review.title || "Untitled")}${l.example ? `<span class="tag pen">Sample</span>` : ""}${l.imported ? `<span class="tag">Imported</span>` : ""}${l.prep ? `<span class="tag">Class plan</span>` : ""}</b><span>${esc(studentOf(l).name || "No student yet")}</span><span>${fmtDate(l.date)}</span><span class="c4">${l.review.vocab.length}</span></button><div class="tend">${delBtn(l.id, l.example ? "del-sample" : "del-lesson")}</div></div>`;
+const lessonRow = l => `<div class="trow"><button class="tmain" data-act="lesson" data-id="${l.id}"><b>${esc(bare(l.review.title) || "Untitled")}${l.example ? `<span class="tag pen">Sample</span>` : ""}${l.imported ? `<span class="tag">Imported</span>` : ""}${l.prep ? `<span class="tag">Class plan</span>` : ""}</b><span>${esc(studentOf(l).name || "No student yet")}</span><span>${fmtDate(l.date)}</span><span class="c4">${l.review.vocab.length}</span></button><div class="tend">${delBtn(l.id, l.example ? "del-sample" : "del-lesson")}</div></div>`;
 const sheetTable = (ls, empty) => `<div class="tbl">${ls.length ? `<div class="thead"><span>Sheet</span><span>Student</span><span>Class date</span><span>Words</span></div>${ls.map(lessonRow).join("")}` : `<div class="empty">${empty}</div>`}</div>`;
 
 function shell(main){
@@ -1325,7 +1327,7 @@ function sheetRows(){
   const row = l => { const x = D(l), n = l.review.vocab.length, name = studentOf(l).name;
     const when = !x ? "No date" : by === "date" ? WD[new Date(x.y, x.mo, x.d).getDay()] + " " + x.d : x.d + " " + MONTHS[x.mo] + (x.y !== yr ? " " + String(x.y).slice(2) : "");
     const sub = [by === "date" ? esc(name || "No student yet") : "", n ? n + (n === 1 ? " word" : " words") : ""].filter(Boolean).join(", ");
-    return `<button class="srow" data-act="lesson" data-id="${l.id}"><span class="d">${when}</span><span class="m"><b>${esc(l.review.title || "Untitled")}</b><span>${sub}${l.prep ? `<span class="tag">Class plan</span>` : ""}${l.example ? `<span class="tag pen">Sample</span>` : ""}${l.imported ? `<span class="tag">Imported</span>` : ""}</span></span></button>`; };
+    return `<button class="srow" data-act="lesson" data-id="${l.id}"><span class="d">${when}</span><span class="m"><b>${esc(bare(l.review.title) || "Untitled")}</b><span>${sub}${l.prep ? `<span class="tag">Class plan</span>` : ""}${l.example ? `<span class="tag pen">Sample</span>` : ""}${l.imported ? `<span class="tag">Imported</span>` : ""}</span></span></button>`; };
   const groups = new Map(), put = (k, l) => { if (!groups.has(k)) groups.set(k, []); groups.get(k).push(l); };
   if (by === "date") { ls.forEach(l => { const x = D(l); put(x ? MONTHS_LONG[x.mo] + " " + x.y : "No date", l); });
     return [...groups].map(([k, g]) => `<section class="grp"><div class="gh"><h2>${k}</h2><span class="gmeta">${g.length}</span></div><div class="tbl">${g.map(row).join("")}</div></section>`).join(""); }
@@ -1427,9 +1429,9 @@ function sendCard(s, ls){
     <label class="f">Title<input id="sx-title" placeholder="Extra reading, a video, words for the trip" autocomplete="off"></label>
     <textarea id="sx-text" rows="4" aria-label="What to send" placeholder="Write a note or paste a link. Words go one per line: 苹果, píngguǒ, apple"></textarea>
     <div class="actions"><button class="btn primary" data-act="send-note">Send it</button>${S.sent === s.id && st.token ? `<button class="btn" data-act="send-msg">Copy a message for ${name}</button>` : ""}</div>
-    ${sheets.length ? `<h2 style="margin-top:8px">More practice from a past sheet</h2><div class="slot"><select id="sx-from" aria-label="Which sheet">${sheets.map(l => `<option value="${l.id}">${esc(fmtDate(l.date))}: ${esc(l.review.title || "Class review")}</option>`).join("")}</select><button class="btn sm" data-act="send-more">Make a practice set</button></div>
+    ${sheets.length ? `<h2 style="margin-top:8px">More practice from a past sheet</h2><div class="slot"><select id="sx-from" aria-label="Which sheet">${sheets.map(l => `<option value="${l.id}">${esc(fmtDate(l.date))}: ${esc(bare(l.review.title) || "Class review")}</option>`).join("")}</select><button class="btn sm" data-act="send-more">Make a practice set</button></div>
       <p class="hint">Starts a copy of that sheet for you to change. Nothing is sent until you tick it onto their side.</p>` : ""}
-    ${unsent.length ? `<h2 style="margin-top:8px">Not on their side yet</h2><div class="needs">${unsent.map(l => `<div class="need"><span><b>${esc(l.review.title || "Class review")}</b>, ${esc(fmtDate(l.date))}</span><span class="acts"><button class="btn sm" data-act="lesson" data-id="${l.id}">Open</button><button class="btn sm" data-act="send-share" data-id="${l.id}">Send</button></span></div>`).join("")}</div>` : ""}</div>`;
+    ${unsent.length ? `<h2 style="margin-top:8px">Not on their side yet</h2><div class="needs">${unsent.map(l => `<div class="need"><span><b>${esc(bare(l.review.title) || "Class review")}</b>, ${esc(fmtDate(l.date))}</span><span class="acts"><button class="btn sm" data-act="lesson" data-id="${l.id}">Open</button><button class="btn sm" data-act="send-share" data-id="${l.id}">Send</button></span></div>`).join("")}</div>` : ""}</div>`;
 }
 function viewStudents(){
   const ss = students();
@@ -1530,7 +1532,7 @@ function portalCardInner(s, ls){
   const codeTxt = st.code ? esc(String(st.code).slice(0, 4)) + "-" + esc(String(st.code).slice(4)) : "";
   h += `<h2 style="margin-top:8px">How ${name} gets in</h2>
     <div class="way"><b>Send them a link</b><span class="hint">The easy way. One tap opens their side, with nothing to type.</span>
-      <input id="plink" readonly value="${esc(portal().link(st.token))}" onfocus="this.select()" aria-label="Their link">
+      <input id="plink" readonly value="${esc(portal().link(st.token, st.slug))}" onfocus="this.select()" aria-label="Their link">
       <div class="actions"><button class="btn sm primary" data-act="portal-copy">Copy link</button></div></div>
     ${st.slug && st.code ? `<div class="way"><b>Or tell them an address and a code</b><span class="hint">For saying out loud or writing on paper. They type the code once and the page remembers them.</span>
       ${S.slugEdit === s.id ? `<div class="slot"><label class="f">Address: ${esc(location.host)}/<input id="slug-in" value="${esc(st.slug)}" autocapitalize="off" autocomplete="off" spellcheck="false" style="width:12em"></label><button class="btn sm primary" data-act="slug-save">Save</button><button class="btn sm quiet" data-act="slug-edit">Never mind</button></div><span class="hint">Small letters, numbers and dashes, at least two characters.</span>`
@@ -1750,8 +1752,8 @@ const ACT = {
     const was = l.shared; if (!was) { l.shared = true; save(l.id); }
     const lead = was ? "" : `It's on ${s.name}'s side now. `;
     const copy = info => { if (!info || !info.token) { toast(lead + `They have no link yet: open ${s.name} under Students to create one.`); return; }
-      const url = info.slug ? "https://" + P.address(info.slug) : P.link(info.token), shown = info.slug ? P.address(info.slug) : "their link";
-      (navigator.clipboard ? navigator.clipboard.writeText(url) : Promise.reject()).then(() => toast(lead + `Copied ${shown}. Paste it wherever you message them.`), () => toast(lead + `Their address is ${shown}.`)); };
+      const url = P.link(info.token, info.slug), shown = "their link";
+      (navigator.clipboard ? navigator.clipboard.writeText(url) : Promise.reject()).then(() => toast(lead + `Copied ${shown}. Paste it wherever you message them.`), () => toast(lead + `Copy their link from ${s.name}'s page under Students.`)); };
     const st = S.portal[s.id];
     if (st && st.token !== undefined && !st.err) copy(st);
     else P.get(s.id).then(r => { S.portal[s.id] = { token: r.token, code: r.code, slug: r.slug, own: tidyOwn(r.own) }; copy(S.portal[s.id]); }, () => toast(lead + "Their link couldn't be fetched just now."));
@@ -1776,7 +1778,7 @@ const ACT = {
   },
   "send-share"(id){ const l = docs[id]; if (!l) return; l.shared = true; save(id); S.sent = l.studentId; toast("Sent. It's on their side now."); },
   "send-msg"(){ const st = S.portal[S.studentId] || {}, P = portal(); if (!P || !st.token) return "norender";
-    const t = "I've put something new on your page: " + P.link(st.token);
+    const t = "I've put something new on your page: " + P.link(st.token, st.slug);
     (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => toast("Message copied. Paste it wherever you text them."), () => toast("Couldn't copy the message.")); return "norender"; },
   "class-skip"(key){ const [sid, date, xid] = key.split("|"), s = docs[sid]; if (!s) return;
     if (xid) { s.extras = (s.extras || []).filter(x => x.id !== xid); save(sid); toast("One-off class removed."); return; } const k = s.skips || [], i = k.indexOf(date); if (i < 0) k.push(date); else k.splice(i, 1); const old = isoDay(new Date(Date.now() - 30 * 864e5)); s.skips = k.filter(d => d >= old); save(sid); },
