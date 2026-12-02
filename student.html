@@ -82,10 +82,6 @@ h2{font-size:17px;font-weight:600}
 .fig b{font-size:26px;line-height:1.15;font-weight:600}
 .fig span{color:var(--mut);font-size:14px}
 /* exercises */
-.modes{display:flex;flex-direction:column;gap:10px}
-.mode{display:flex;flex-direction:column;align-items:flex-start;text-align:left;gap:2px;border:1.5px solid var(--ink);background:var(--surface);border-radius:12px;padding:13px 16px;min-height:64px;width:100%}
-.mode b{font-size:17px;font-weight:600}
-.mode span{color:var(--mut);font-size:14.5px}
 .q{margin-top:16px;text-align:center;border:1.5px solid var(--ink);border-radius:16px;background:var(--surface);padding:24px 18px;display:flex;flex-direction:column;align-items:center;gap:8px}
 .q .h{font:400 64px/1.1 var(--kai)}
 .q .h.long{font-size:40px}
@@ -174,6 +170,11 @@ h2{font-size:17px;font-weight:600}
 .words.mine:not(.all):not(.finding) .word:nth-child(n+7){display:none}
 .words.mine.all,.words.mine.finding{max-height:340px;overflow-y:auto;border-bottom:1px solid var(--line);padding-right:4px}
 .word[hidden]{display:none}
+.vh{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;clip-path:inset(50%);pointer-events:none}
+.pickf{display:inline-flex;align-items:center;cursor:pointer;position:relative}
+.pickf:focus-within{outline:3px solid var(--green);outline-offset:2px}
+.drop{display:flex;flex-direction:column;align-items:flex-start;gap:8px;border:1.5px dashed var(--line);border-radius:12px;padding:14px;margin:8px 0;background:var(--surface)}
+.drop.over{border-color:var(--ink);background:var(--soft)}
 /* forms */
 label.f{display:flex;flex-direction:column;gap:4px;font-size:14px;color:var(--mut);flex:1 1 140px}
 input,textarea,select{border:1.5px solid var(--line);border-radius:10px;padding:10px 12px;background:#fff;color:var(--ink);font-size:16px;width:100%}
@@ -247,32 +248,45 @@ const saves = {};
 let lastSave = 0, loadedAt = 0;
 function keep(doc, now) {
   if (D.admin && doc === "progress") return;      // the tutor trying an exercise doesn't count as the student's practice
-  const e = saves[doc] || (saves[doc] = { tries: 0 });
+  const e = saves[doc] || (saves[doc] = { fails: 0, t: 0 });
   e.dirty = true; lastSave = Date.now(); clearTimeout(e.t);
-  e.t = setTimeout(() => push(doc), now ? 150 : 700);
+  e.t = setTimeout(() => { e.t = 0; push(doc); }, now ? 150 : 700);
 }
 function push(doc, leaving) {
   const e = saves[doc]; if (!e || !e.dirty || !D) return;
-  if (e.busy && !leaving) return;                  // the save in flight will send the newest state when it lands
-  clearTimeout(e.t); e.dirty = false; e.busy = true;
-  const body = { data: D.own[doc] }, small = JSON.stringify(body).length < 60000;
-  const again = () => { e.dirty = true; if (e.tries++ < 2) e.t = setTimeout(() => push(doc), 2500); else { e.tries = 0; toast("Couldn't save. Check your connection."); } };
-  call("PUT", "api/student?doc=" + doc, body, leaving && small).then((r) => {
+  if (e.busy && !leaving) return;                  // the save in flight sends the newest state when it lands
+  clearTimeout(e.t); e.t = 0; e.dirty = false; e.busy = true;
+  const body = { data: D.own[doc], base: D.ver[doc] }; let failed = false, small = false;
+  try { small = new Blob([JSON.stringify(body)]).size < 50000; } catch (x) {}
+  call("PUT", "api/student?doc=" + doc, body, leaving && small).then(async (r) => {
     if (r.status === 413) toast("That's more than can be saved. Remove something and try again.");
     else if (r.status === 401) { D = null; gate(); }
-    else if (!r.ok) again(); else e.tries = 0;
-  }, again).then(() => { e.busy = false; if (e.dirty && !e.t) push(doc); else if (e.dirty) { clearTimeout(e.t); e.t = setTimeout(() => push(doc), 150); } });
+    else if (r.status === 409) { toast("This was changed on another device, so the newest version is showing. Make your change again."); loadedAt = 0; lastSave = 0; refresh(true); }
+    else if (!r.ok) failed = true;
+    else { e.fails = 0; const j = await r.json().catch(() => ({})); if (j.ver && D) D.ver[doc] = j.ver; }
+  }, () => { failed = true; }).then(() => {
+    e.busy = false; if (!D) return;
+    if (!failed) { if (e.dirty && !e.t) e.t = setTimeout(() => { e.t = 0; push(doc); }, 150); return; }   // something changed while it was on its way
+    e.dirty = true; e.fails++;
+    if (e.fails === 3) toast("Couldn't save. It will keep trying while this page is open.");
+    clearTimeout(e.t); e.t = setTimeout(() => { e.t = 0; push(doc); }, Math.min(60000, 2000 * Math.pow(2, e.fails - 1)));   // wait longer after each failure
+  });
 }
 const flush = (doc) => { const e = saves[doc]; if (e && e.dirty) { clearTimeout(e.t); e.t = 0; push(doc); } };
+const unsaved = () => Object.keys(saves).some((k) => saves[k].dirty || saves[k].busy);
 window.addEventListener("pagehide", () => { if (D) Object.keys(saves).forEach((doc) => { if (saves[doc].dirty) push(doc, true); }); });
+window.addEventListener("online", () => { if (D) Object.keys(saves).forEach((doc) => { if (saves[doc].dirty) { saves[doc].fails = 0; flush(doc); } }); });
 async function start() {
   // The key arrives after the # in the link: kewai.app/dan#<key>, or the older kewai.app/s#k=<key>.
   const k = /[#&]k=([\w-]+)/.exec(location.hash || "") || (SLUG ? /^#([\w-]{20,100})$/.exec(location.hash || "") : null);
   try {
+    let oldLink = false;
     if (k && !AS) { const r = await call("POST", "api/student", { token: k[1] }); if (!r.ok && r.status !== 401) throw 0;
-      if (r.ok && SLUG) { const j = await r.json().catch(() => ({})); if (j.slug && j.slug !== SLUG) { location.replace("/" + j.slug + location.hash); return; } } }   // the address was changed since the link was sent
+      oldLink = r.status === 401;
+      if (r.ok && SLUG) { const j = await r.json().catch(() => ({})); if (j.slug && j.slug !== SLUG) { location.replace("/" + j.slug + location.hash); return; } }   // the address was changed since the link was sent
+      if (r.ok) { try { history.replaceState(null, "", location.pathname + location.search); } catch (e) {} } }     // the key is not left in the address bar or the history
     const r = await call("GET", ME);
-    if (r.status === 401) return gate();
+    if (r.status === 401) return gate(oldLink ? "This link has been replaced. Ask your tutor for the new one, or type your code." : "");
     if (r.status === 404 && AS) { $("#app").innerHTML = `<h1>That student isn't here any more</h1><p class="sub"><a href="./">Back to my side</a></p>`; return; }
     if (!r.ok) throw 0;
     take(await r.json());
@@ -286,10 +300,11 @@ async function start() {
   document.title = D.tutor.brand || "kewai 课外";
   render();
   const dl = D.own.duolink;      // bring a connected Duolingo profile up to date, quietly
-  if (dl && Date.now() - (dl.at || 0) > 3 * 3600e3) call("POST", "api/duolingo", {}).then((r) => (r.ok ? r.json() : null)).then((j) => { if (j && j.duo) { D.own.duolink = j.duo; if (S.view === "today") render(); } }, () => {});
+  if (dl && Date.now() - (dl.at || 0) > 3 * 3600e3) call("POST", "api/duolingo", {}).then((r) => (r.ok ? r.json() : null)).then((j) => { if (j && j.duo && D) { D.own.duolink = j.duo; if (S.view === "today") render(true); } }, () => {});
 }
 function take(j) {
-  D = j; loadedAt = Date.now();
+  D = j; loadedAt = Date.now(); EX = null;
+  D.ver = j.ver && typeof j.ver === "object" ? j.ver : {};
   D.hidden = D.hidden || [];
   D.own = D.own || {};
   const obj = (x) => !!x && typeof x === "object" && !Array.isArray(x), arr = (v) => (Array.isArray(v) ? v.filter(obj) : []);
@@ -308,15 +323,20 @@ function take(j) {
   trad = D.student.script === "traditional";
 }
 // Coming back to the page picks up anything the tutor changed in the meantime.
-async function refresh() {
-  const P = S.P;
-  if (!D || Date.now() - loadedAt < 15000 || Date.now() - lastSave < 5000 || Object.keys(saves).some((k) => saves[k].dirty || saves[k].busy) || (S.view === "practice" && P && P.i < P.queue.length)) return;
-  if (/INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || "")) return;
-  try { const r = await call("GET", ME); if (r.status === 401) { D = null; return gate(); } if (!r.ok) return; take(await r.json()); render(); } catch (e) {}
+async function refresh(force) {
+  const P = S.P, typing = () => /INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || "") && !force;
+  const busy = () => unsaved() || (S.view === "practice" && S.P && S.P.i < S.P.queue.length) || !!S.imp;
+  if (!D || (!force && (Date.now() - loadedAt < 15000 || Date.now() - lastSave < 5000)) || busy() || typing()) return;
+  const t0 = Date.now();
+  try { const r = await call("GET", ME); if (r.status === 401) { D = null; return gate(); } if (!r.ok) return;
+    const j = await r.json();
+    if (!D || lastSave > t0 || busy() || typing()) return;       // something changed here while the answer was on its way: keep what is on screen
+    take(j); render(true); } catch (e) {}
 }
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
 function gate(msg) {
-  $("#tabs").hidden = true;
+  S.P = null; S.imp = null; S.custom = false;
+  $("#tabs").hidden = true; $("#admin").hidden = true;
   if (AS) { location.replace("./"); return; }
   $("#app").innerHTML = `<h1><span class="zh">你好</span></h1><p class="sub">Type the code your tutor gave you, or open the link they sent.</p>
     <div class="stack"><label class="f" style="flex:none">Your code<input id="code" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" style="font-size:22px;letter-spacing:.12em;text-transform:uppercase" maxlength="12"></label>
@@ -426,20 +446,23 @@ function pool() {
   if (S.src.slice(0, 2) === "s:") return sheetWords(S.src.slice(2));
   return cs;
 }
-const fit = (mode, cs) => (mode === "type" ? cs.filter((c) => c.p) : mode === "choose" || mode === "match" ? cs.filter((c) => c.m) : cs);
+const hasVoice = () => canSay && kewaiSay.zh() !== false;          // there is a Mandarin voice to listen to (unknown counts as yes)
+const fit = (mode, cs) => (mode === "type" ? cs.filter((c) => plain(c.p)) : mode === "choose" || mode === "match" ? cs.filter((c) => c.m) : cs);
 function canDo(mode, cs) {
   if (mode === "build") return sentences().length > 0;
   const n = fit(mode, cs).length, all = deck();
   if (!n) return false;
   if (mode === "choose") return all.filter((c) => c.m).length >= 4;
-  if (mode === "listen") return canSay && all.length >= 4;
+  if (mode === "listen") return hasVoice() && all.length >= 4;
   if (mode === "match") return n >= 3;
   return true;
 }
 function options(c, f) {
   const P = S.P; if (P.optsI === P.i) return P.opts;
-  const seen = {}, o = [c]; seen[c[f]] = 1;
-  shuffle(deck().filter((x) => x.key !== c.key && x[f])).some((x) => { if (seen[x[f]]) return false; seen[x[f]] = 1; o.push(x); return o.length === 4; });
+  const listen = P.queue[P.i] && P.queue[P.i].kind === "listen", seen = {}, o = [c]; seen[c[f]] = 1;
+  // A wrong choice must be tellable from the right one: no word that sounds the same when listening, none that means the same when picking characters.
+  const clash = (x) => (listen && plain(x.p) && plain(x.p) === plain(c.p)) || (f === "h" && c.m && x.m && x.m.trim().toLowerCase() === c.m.trim().toLowerCase());
+  shuffle(deck().filter((x) => x.key !== c.key && x[f] && !clash(x))).some((x) => { if (seen[x[f]]) return false; seen[x[f]] = 1; o.push(x); return o.length === 4; });
   P.opts = shuffle(o); P.optsI = P.i; return P.opts;
 }
 const plain = (t) => String(t || "").toLowerCase().normalize("NFD").replace(/ü/g, "v").replace(/[̀-ͯ]/g, "").replace(/v/g, "u").replace(/[^a-z]/g, "");
@@ -475,7 +498,7 @@ function vToday() {
     if (last.review.homework) h += `<p class="small mut" style="margin-top:6px">Before next class</p><p class="pre">${esc(last.review.homework)}</p>`;
     if (last.review.homework) { const sent = D.own.notes.items.filter((n) => n.kind === "hw" && n.sheet === last.id);
       h += `${sent.map((n) => `<div class="note"><span class="grow"><span class="small mut">You sent, ${esc(nice(n.date))}</span><p>${esc(n.text)}</p>${replyHtml(n)}</span></div>`).join("")}
-        <details><summary>${sent.length ? "Send something more" : "Want to send your answer? Only if you like"}</summary><textarea id="n-hw" rows="3" aria-label="Your answer"></textarea><div style="margin-top:8px"><button class="btn plain" data-act="note" data-id="hw:${esc(last.id)}">Send to my tutor</button></div></details>`; }
+        ${D.admin ? "" : `<details><summary>${sent.length ? "Send something more" : "Want to send your answer? Only if you like"}</summary><textarea id="n-hw" rows="3" aria-label="Your answer"></textarea><div style="margin-top:8px"><button class="btn plain" data-act="note" data-id="hw:${esc(last.id)}">Send to my tutor</button></div></details>`}`; }
     h += `<div class="row"><button class="btn" data-act="sheet" data-id="${esc(last.id)}">Open the sheet</button>${sheetWords(last.id).length ? `<button class="btn plain" data-act="sheet-practice" data-id="${esc(last.id)}">Practise its words</button>` : ""}</div></div>`;
   } else h += `<div class="box"><h2>No class sheets yet</h2><p class="mut">Your review sheets will appear here after class.</p></div>`;
   C.latest = h; h = "";
@@ -529,12 +552,13 @@ const ICON = {
 };
 const icon = (k) => `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[k]}</svg>`;
 // A sentence from class that uses the word, so a card shows the word at work and not only on its own.
-let EX = null;
+let EX = null; const CJKRE = /[\u3400-\u9fff\uf900-\ufaff]/;
 function exampleFor(h) {
   if (!EX) { EX = []; const seen = {}, arr = (x) => (Array.isArray(x) ? x : []), add = (e) => { const t = String((e && e.hanzi) || "").trim(); if (t && !seen[t] && [...t].length <= 30) { seen[t] = 1; EX.push({ h: t, m: String(e.meaning || "") }); } };
     D.sheets.forEach((sh) => { arr(sh.review.sentences).forEach(add); arr(sh.review.grammar).forEach((g) => arr(g && g.examples).forEach(add)); }); }
+  if (!h || !CJKRE.test(h)) return "";
   const e = EX.find((x) => x.h !== h && x.h.indexOf(h) >= 0);
-  return e ? `<span class="ex"><span class="zh" lang="zh">${esc(e.h).split(esc(h)).join(`<mark>${esc(h)}</mark>`)}</span>${e.m ? `<span>${esc(e.m)}</span>` : ""}</span>` : "";
+  return e ? `<span class="ex"><span class="zh" lang="zh">${e.h.split(h).map(esc).join(`<mark>${esc(h)}</mark>`)}</span>${e.m ? `<span>${esc(e.m)}</span>` : ""}</span>` : "";
 }
 const after = (c, right, py) => `<div class="fb ${right ? "ok" : "no"}" role="status"><b>${right ? "Right" : "Not quite"}</b><span><span class="zh" lang="zh">${esc(c.h)}</span>${py !== false && c.p ? ` <span class="p">${esc(c.p)}</span>` : ""}</span><span>${esc(c.m)}</span>${c.tiles ? "" : exampleFor(c.h)}</div><button class="btn go next" id="next" data-act="next">Continue</button>`;
 // Today's session: a few words at a time, the shakiest first, each asked in the way that suits how well it is known.
@@ -545,9 +569,9 @@ function todaysWords() {
   return cs.filter(isDue).map((c, i) => ({ c, i, r: rank(c), d: (box[c.key] || {}).due || 0 })).sort((a, b) => a.r - b.r || a.d - b.d || a.i - b.i).map((x) => x.c);
 }
 function kindFor(c, seenOnce) {
-  const b = D.own.progress.box[c.key], all = deck(), canChoose = c.m && all.filter((x) => x.m).length >= 4, canListen = canSay && all.length >= 4;
+  const b = D.own.progress.box[c.key], all = deck(), canChoose = c.m && all.filter((x) => x.m).length >= 4, canListen = hasVoice() && all.length >= 4;
   if (!b && !seenOnce) return "learn";
-  if (b && b.b >= 3 && c.p) return "type";
+  if (b && b.b >= 3 && plain(c.p)) return "type";
   if (b && b.b >= 2 && canListen) return "listen";
   return canChoose ? "choose" : "cards";
 }
@@ -579,11 +603,11 @@ function vPractice() {
     const w = P.mode === "build" ? "sentence" : "word", st = streak(), miss = P.mode === "match" || P.mode === "build" ? [] : Object.keys(P.missed).map((k) => deck().find((c) => c.key === k)).filter(Boolean).slice(0, 8), left = todaysWords().length;
     return `<h1>${P.mode === "mix" ? "That's today's session" : "Done"}</h1><div class="stack">
       <div class="box"><div class="fig"><div><b>${P.seen}</b><span>${P.seen === 1 ? w : w + "s"} practised</span></div><div><b>${P.ok}</b><span>right first time</span></div>${st && !D.admin ? `<div><b>${st}</b><span>${st === 1 ? "day" : "days"} in a row</span></div>` : ""}</div></div>
-      ${miss.length ? `<div class="box"><h2>Worth another look</h2><p class="mut small">These come back tomorrow.</p><div class="words">${miss.map((c) => `<div class="word"><span class="h">${esc(c.h)}</span><span class="grow"><span class="p">${esc(c.p)}</span> ${esc(c.m)}</span>${canSay ? `<button class="say" data-act="say-word" data-id="${esc(c.h)}" aria-label="Listen to ${esc(c.h)}">${ICON.speaker}</button>` : ""}</div>`).join("")}</div></div>` : ""}
+      ${miss.length ? `<div class="box"><h2>Worth another look</h2><p class="mut small">These will come round again soon.</p><div class="words">${miss.map((c) => `<div class="word"><span class="h">${esc(c.h)}</span><span class="grow"><span class="p">${esc(c.p)}</span> ${esc(c.m)}</span>${canSay ? `<button class="say" data-act="say-word" data-id="${esc(c.h)}" aria-label="Listen to ${esc(c.h)}">${ICON.speaker}</button>` : ""}</div>`).join("")}</div></div>` : ""}
       <div class="row"><button class="btn go" data-act="tab" data-id="today">Finish</button>${P.mode === "mix" ? (left ? `<button class="btn plain" data-act="round">${Math.min(TODAY, left)} more</button>` : "") : `<button class="btn plain" data-act="round">Another round</button>`}<button class="btn plain" data-act="tab" data-id="practice">Something else</button></div></div>`;
   }
   const M = P.m, it = P.mode === "match" ? null : P.queue[P.i], kind = it ? it.kind : "match", c = it ? it.c : null, a = P.a, at = P.mode === "match" ? P.i + Object.keys(M.doneL).length : P.i, total = P.queue.length;
-  let h = `<div class="row"><button class="back" data-act="stop">‹ Stop</button><span class="grow"></span><span class="mut small">${Math.min(at + 1, total)} of ${total}</span></div>`;
+  let h = `<div class="row"><button class="back" data-act="stop">‹ Stop</button><span class="grow"></span><span class="mut small">${total - at} to go</span></div>`;
   h += total <= 30 && P.mode !== "match" ? `<div class="ticks" aria-hidden="true">${P.queue.map((x, n) => `<i class="${n < P.log.length ? (P.log[n] ? "ok" : "no") : n === P.i ? "now" : ""}"></i>`).join("")}</div>`
     : `<div class="meter" aria-hidden="true"><i style="width:${Math.round(100 * at / total)}%"></i></div>`;
   const listenBtn = (label) => (canSay ? `<button class="say" data-act="say" aria-label="${label || "Listen"}">${ICON.speaker}<span>Listen</span></button>` : "");
@@ -592,7 +616,7 @@ function vPractice() {
   if (kind === "cards") {
     const front = S.front === "h" ? hz(c) : `<span class="front-m">${esc(c.m || c.h)}</span>`;
     const backSide = S.front === "h" ? `<span class="p">${esc(c.p)}</span><span class="m">${esc(c.m)}</span>` : `${hz(c)}<span class="p">${esc(c.p)}</span>`;
-    return h + `<button class="fc${P.open ? " open" : ""}" data-act="flip" aria-label="${P.open ? "Card, answer showing" : "Card, tap to see the answer"}">${front}${P.open ? backSide + exampleFor(c.h) : `<span class="tap">Tap to turn over</span>`}</button>
+    return h + `<button class="fc${P.open ? " open" : ""}" data-act="flip" aria-expanded="${P.open}">${front}${P.open ? backSide + exampleFor(c.h) : `<span class="tap">Tap to turn over</span>`}</button>
       <div class="row" style="margin-top:14px;justify-content:center">${P.open || S.front === "h" ? listenBtn() : ""}</div>
       ${P.open ? `<div class="ans"><button class="btn" data-act="again">Not yet</button><button class="btn ok" data-act="got">Knew it</button></div>` : ""}`;
   }
@@ -610,12 +634,12 @@ function vPractice() {
     return h + (a.right ? "" : `<p class="mut" style="margin-top:12px;text-align:center">You typed: ${esc(a.typed)}</p>`) + after(c, a.right);
   }
   if (kind === "match") {
-    const t = (side, i, c2, done) => `<button class="opt${side === "L" ? " zh" : ""}${done ? " done" : ""}${M.sel === side + i ? " sel" : ""}${M.bad && M.bad[side === "L" ? 0 : 1] === i ? " wrong" : ""}" data-act="tile" data-id="${side}${i}"${side === "L" ? ' lang="zh"' : ""}${done ? ' tabindex="-1" aria-hidden="true"' : ""}>${esc(side === "L" ? c2.h : c2.m)}</button>`;
+    const t = (side, i, c2, done) => `<button class="opt${side === "L" ? " zh" : ""}${done ? " done" : ""}${M.sel === side + i ? " sel" : ""}${M.bad && M.bad[side === "L" ? 0 : 1] === i ? " wrong" : ""}" aria-pressed="${M.sel === side + i}" data-act="tile" data-id="${side}${i}"${side === "L" ? ' lang="zh"' : ""}${done ? ' tabindex="-1" aria-hidden="true"' : ""}>${esc(side === "L" ? c2.h : c2.m)}</button>`;
     return h + `<p class="sub" style="margin-top:14px">Tap a word, then its meaning.</p><div class="pairs"><div>${M.cards.map((x, i) => t("L", i, x, M.doneL[i])).join("")}</div><div>${M.right.map((x, i) => t("R", i, x, M.doneR[i])).join("")}</div></div>`;
   }
   const B = P.b;                                                               // build the sentence
   h += `<div class="q"><span class="front-m">${esc(c.m)}</span><span class="ask">Tap the words in order.</span></div>
-    <div class="line" aria-label="Your sentence">${B.picked.map((ti, k) => `<button class="chip" data-act="unpick" data-id="${k}" lang="zh">${esc(c.tiles[ti])}</button>`).join("")}</div>`;
+    <div class="line" role="group" aria-label="Your sentence">${B.picked.map((ti, k) => `<button class="chip" data-act="unpick" data-id="${k}" lang="zh">${esc(c.tiles[ti])}</button>`).join("")}</div>`;
   if (B.res == null) return h + `<div class="bank">${B.order.map((ti) => { const used = B.picked.indexOf(ti) >= 0; return `<button class="chip${used ? " used" : ""}" data-act="chip" data-id="${ti}" lang="zh"${used ? ' tabindex="-1" aria-hidden="true"' : ""}>${esc(c.tiles[ti])}</button>`; }).join("")}</div>
     <button class="btn go next" data-act="check-build"${B.picked.length < c.tiles.length ? " disabled" : ""}>Check</button>`;
   return h + `<div class="row" style="margin-top:12px;justify-content:center">${listenBtn()}</div>` + after(c, B.res, D.student.pinyin === "all");
@@ -625,20 +649,22 @@ function vMine() {
   let h = `<h1>On my own</h1><div class="stack"><div class="box"><h2>My words</h2><p class="mut small">Words you want to remember. They join your practice.</p>
     <div class="row"><label class="f">Characters<input class="zh" id="c-h" autocomplete="off" autocapitalize="off" lang="zh"></label><label class="f">Pinyin<input id="c-p" autocomplete="off" autocapitalize="off"></label><label class="f">Meaning<input id="c-m" autocomplete="off"></label></div>
     <div><button class="btn" data-act="card-add">Add word</button></div>
-    ${S.imp ? (() => { const I = S.imp, F = I.fill, busy = F && !F.over, n = I.rows.length;
-      return `<div class="fb" aria-live="polite">${busy ? `<b>Filling in the pinyin and meanings that were missing</b><div class="bar" style="margin:8px 0"><i style="width:${Math.round(100 * F.done / F.total)}%"></i></div><span class="mut small">${F.done} of ${F.total} checked. Lines that aren't words are being left out.</span>`
+    ${S.imp ? (() => { const I = S.imp, F = I.fill, busy = F && !F.over, n = I.rows.length, L = I.left || [];
+      return `<div class="fb" aria-live="polite">${busy ? `<b>Filling in the pinyin and meanings that were missing</b><div class="bar" style="margin:8px 0"><i style="width:${Math.round(100 * F.done / Math.max(1, F.total))}%"></i></div><span class="mut small">${F.done} of ${F.total} checked.</span>`
         : `<b>${WORDS(n)} ready to add</b>
-          ${F && F.ok ? `<span class="mut small">Missing pinyin and meanings were filled in${F.left ? ", and " + F.left + (F.left === 1 ? " line that wasn't a word was" : " lines that weren't words were") + " left out" : ""}. Have a look before adding.</span>`
+          ${F && F.ok && F.filled ? `<span class="mut small">Missing pinyin and meanings were filled in. Have a look before adding.</span>`
           : F && F.why === "limit" ? `<span class="mut small">That's more than can be filled in for you in one day, so some are shown as they were read. You can add them now and fix them later, or come back tomorrow.</span>`
-          : F && F.why ? `<span class="mut small">The missing pinyin and meanings couldn't be filled in just now, so these are shown as they were read.</span>`
-          : I.skipped ? `<span class="mut small">${I.skipped} ${I.skipped === 1 ? "line" : "lines"} with no Chinese ${I.skipped === 1 ? "was" : "were"} left out.</span>` : ""}`}
+          : F && F.why ? `<span class="mut small">The missing pinyin and meanings couldn't be filled in just now, so these are shown as they were read.</span>` : ""}
+          ${I.skipped ? `<span class="mut small">${I.skipped} ${I.skipped === 1 ? "line" : "lines"} with no Chinese ${I.skipped === 1 ? "was" : "were"} left out.</span>` : ""}
+          ${I.over ? `<span class="mut small">A list holds 800 words, so the last ${I.over} didn't fit.</span>` : ""}`}
         <div class="words">${I.rows.slice(0, 8).map((c) => `<div class="word"><span class="h">${esc(c.h)}</span><span class="grow"><span class="p">${esc(c.p)}</span> ${esc(c.m)}</span></div>`).join("")}</div>
         ${n > 8 ? `<span class="mut small">and ${n - 8} more</span>` : ""}
+        ${!busy && L.length ? `<div class="note" style="flex-direction:column;gap:6px"><span class="mut small">${L.length} ${L.length === 1 ? "line didn't look like a word and was" : "lines didn't look like words and were"} left out: ${esc(L.slice(0, 6).map((c) => c.h).join("、"))}${L.length > 6 ? "…" : ""}</span><div><button class="btn plain" data-act="imp-keep">Add ${L.length === 1 ? "it" : "them"} anyway</button></div></div>` : ""}
         <div class="row" style="margin-top:8px">${busy ? "" : `<button class="btn go" data-act="imp-add">Add ${n === 1 ? "it" : "all " + n}</button>`}<button class="btn plain" data-act="imp-cancel">Cancel</button></div></div>`; })()
     : `<details${S.impOpen ? " open" : ""}><summary>Bring in flashcards you already have</summary>
       <p class="mut small">From Anki, Quizlet, Pleco, a spreadsheet, a document or your notes. You'll see what was found before anything is added.</p>
-      <label class="f" style="margin:8px 0">A file: PDF, Word, Excel, CSV or text<input id="c-file" type="file" accept=".pdf,.docx,.xlsx,.txt,.csv,.tsv,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/plain,text/csv,text/tab-separated-values"></label>
-      <p class="mut small">On a phone, the file chooser also shows Google Drive and iCloud if you use them.</p>
+      <div class="drop" id="c-drop"><label class="btn pickf">Choose a file<input class="vh" id="c-file" type="file" accept=".pdf,.docx,.xlsx,.txt,.csv,.tsv,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/plain,text/csv,text/tab-separated-values"></label>
+        <span class="mut small">PDF, Word, Excel, CSV or text. On a computer you can also drop the file here; on a phone the chooser shows Google Drive and iCloud too.</span></div>
       <div class="row" style="align-items:flex-end;margin:8px 0"><label class="f">Or a Google Docs or Sheets link<input id="c-link" inputmode="url" autocapitalize="off" autocomplete="off" placeholder="https://docs.google.com/…"></label><button class="btn plain" data-act="card-link"${S.busy === "imp" ? " disabled" : ""}>${S.busy === "imp" ? "Reading…" : "Read it"}</button></div>
       <p class="mut small">The Google file has to be shared as "Anyone with the link".</p>
       <textarea id="c-list" rows="5" aria-label="Or paste your flashcards" placeholder="Or paste them here, one card per line:&#10;苹果, píngguǒ, apple"></textarea><div style="margin-top:8px"><button class="btn plain" data-act="card-list">Look through these</button></div></details>`}
@@ -656,12 +682,12 @@ function vMine() {
     <div><button class="btn" data-act="duo-connect"${busy ? " disabled" : ""}>${busy ? "Looking…" : "Connect"}</button></div>`;
   h += `<details${es.length && !dl ? " open" : ""} style="margin-top:4px"><summary>${dl ? "Check-ins logged by hand" : "Log it by hand instead"}</summary>
     <div class="row"><label class="f">Streak, in days<input id="d-streak" type="number" inputmode="numeric" min="0"></label><label class="f">Total XP (optional)<input id="d-xp" type="number" inputmode="numeric" min="0"></label></div>
-    <label class="f" style="margin-top:8px">Screenshot (optional)<input id="d-img" type="file" accept="image/*"></label>
+    <div class="row" style="margin-top:10px"><label class="btn plain pickf">Add a screenshot<input class="vh" id="d-img" type="file" accept="image/*"></label><span class="mut small" id="d-img-name">Optional</span></div>
     <div style="margin-top:10px"><button class="btn plain" data-act="duo-add">Save check-in</button></div>
     ${es.length ? `<div style="margin-top:10px">${es.map((e) => `<div class="duo">${/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(e.img || "") ? `<button class="x" style="padding:0;margin:0" data-act="img" data-id="${esc(e.id)}" aria-label="Open screenshot"><img src="${esc(e.img)}" alt=""></button>` : ""}<span class="grow"><b>${esc(String(e.streak))}-day streak</b>${e.xp ? ", " + esc(String(e.xp)) + " XP" : ""}<br><span class="mut small">${esc(nice(e.date))}</span></span><button class="x" data-act="duo-del" data-id="${esc(e.id)}" aria-label="Remove this check-in">×</button></div>`).join("")}</div>` : ""}</details></div>`;
   const ns = D.own.notes.items;
-  h += `<div class="box"><h2>For class</h2><p class="mut small">Something you want to ask, or go over next time? Jot it here whenever it comes up. There's no need to.</p>
-    <textarea id="n-q" rows="3" aria-label="A note for your tutor"></textarea><div><button class="btn plain" data-act="note" data-id="q:">Send to my tutor</button></div>
+  h += `<div class="box"><h2>For class</h2>${D.admin ? `<p class="mut small">Notes ${esc(D.student.name || "they")} sent you. Reply from their page on your side.</p>` : `<p class="mut small">Something you want to ask, or go over next time? Jot it here whenever it comes up. There's no need to.</p>
+    <textarea id="n-q" rows="3" aria-label="A note for your tutor"></textarea><div><button class="btn plain" data-act="note" data-id="q:">Send to my tutor</button></div>`}
     ${ns.length ? `<div>${ns.map((n) => `<div class="note"><span class="grow"><span class="small mut">${n.kind === "hw" ? "Answer for " + esc(n.title || "class") : "Question"}, ${esc(nice(n.date))}</span><p>${esc(n.text)}</p>${replyHtml(n)}</span><button class="x" data-act="note-del" data-id="${esc(n.id)}" aria-label="Remove this note">×</button></div>`).join("")}</div>` : ""}</div>`;
   if (!D.admin && window.kewaiAccent) h += `<div class="box"><h2>My colour</h2><p class="mut small">Pick the colour for your page and its icon. If you've added the page to your home screen, add it again to change the icon there.</p>
     <div class="row">${kewaiAccent.list.map((a) => `<button class="sw" data-act="accent" data-id="${a[0]}" aria-pressed="${kewaiAccent.get() === a[0]}" aria-label="${a[1]}" title="${a[1]}" style="--c:${a[2]}"></button>`).join("")}</div></div>`;
@@ -671,7 +697,27 @@ function vMine() {
 const VIEWS = { today: vToday, sheets: vSheets, practice: vPractice, mine: vMine };
 // Drawing is guarded: if one screen ever fails, the student lands back on Home with their work intact,
 // and never on a blank page.
-function render() { try { draw(); } catch (e) { try { console.error(e); } catch (x) {} crash(); } }
+// `passive` is for updates the student did not ask for (a save landing, fresh data arriving): whatever they are
+// typing, and any section they opened, stays as it was. After every draw the keyboard focus goes back to the same control.
+function render(passive) {
+  const ae = document.activeElement, kept = {}, opened = [];
+  const key = ae && ae !== document.body ? (ae.id ? "#" + ae.id : ae.dataset && ae.dataset.act ? ae.dataset.act + "|" + (ae.dataset.id || "") : "") : "";
+  let sel = null;
+  if (passive) {
+    [].forEach.call(document.querySelectorAll("#app input[id]:not([type=file]), #app textarea[id]"), (el) => { if (el.value) kept[el.id] = el.value; });
+    [].forEach.call(document.querySelectorAll("#app details"), (d) => opened.push(d.open));
+    try { if (ae && ae.id && ae.selectionStart != null) sel = [ae.selectionStart, ae.selectionEnd]; } catch (e) {}
+  }
+  try { draw(); } catch (e) { try { console.error(e); } catch (x) {} return crash(); }
+  if (passive) {
+    Object.keys(kept).forEach((id) => { const el = document.getElementById(id); if (el && !el.value) el.value = kept[id]; });
+    const ds = document.querySelectorAll("#app details"); if (ds.length === opened.length) [].forEach.call(ds, (d, n) => { if (opened[n]) d.open = true; });
+  }
+  if (key && (!document.activeElement || document.activeElement === document.body)) {
+    const el = key[0] === "#" ? document.getElementById(key.slice(1)) : [].find.call(document.querySelectorAll("[data-act]"), (x) => x.dataset.act + "|" + (x.dataset.id || "") === key);
+    if (el && el.offsetParent !== null) { try { el.focus({ preventScroll: true }); if (sel && el.setSelectionRange) el.setSelectionRange(sel[0], sel[1]); } catch (e) {} }
+  }
+}
 function crash() {
   const was = S.view;
   S.P = null; S.custom = false; S.sheet = null; S.imp = null; S.wipeAsk = false; S.view = "today";
@@ -731,10 +777,10 @@ function grade(c, right) {                    // record one answer against the w
   const P = S.P, pr = D.own.progress, first = !P.missed[c.key];
   if (first) { P.seen++; if (right) P.ok++; bump(); }
   const cur = pr.box[c.key] || { b: 0, due: 0 };
-  if (!right) { P.missed[c.key] = 1; pr.box[c.key] = { b: 0, due: Date.now() }; }
+  if (!right) { P.missed[c.key] = 1; pr.box[c.key] = { b: 0, due: Date.now(), t: Date.now() }; }
   else if (!P.free || !pr.box[c.key] || cur.due <= Date.now()) {
     const b = first ? Math.min(cur.b + 1, GAP.length - 1) : 1;      // missed today: see it again tomorrow
-    pr.box[c.key] = { b, due: startOfDay() + GAP[b] * 864e5 };
+    pr.box[c.key] = { b, due: startOfDay() + GAP[b] * 864e5, t: Date.now() };
   }
 }
 function next(right) {                        // move on; a missed word comes round again, as a straight question
@@ -746,8 +792,8 @@ function next(right) {                        // move on; a missed word comes ro
 }
 // A right answer moves on by itself after a moment; a wrong one waits for the student to read the correction.
 function answered(right) {
-  const P = S.P, turn = P.turn; P.log[P.i] = right;
-  if (right) setTimeout(() => { if (S.P === P && P.turn === turn && P.a && S.view === "practice") { next(true); render(); } }, 900);
+  const P = S.P, turn = P.turn, c = P.queue[P.i].c; P.log[P.i] = right;
+  if (right) setTimeout(() => { if (S.P === P && P.turn === turn && P.a && S.view === "practice") { next(true); render(); } }, !c.tiles && exampleFor(c.h) ? 1900 : 900);   // longer when there is an example to read
 }
 // Reads flashcards exported or copied from other apps: one card per line, in columns split by tabs, commas or semicolons.
 // Works out which column is the characters, which is pinyin and which is the meaning, whatever order they come in.
@@ -766,20 +812,29 @@ function parseCards(text) {
       return !!ok[w.length]; });
   };
   const strip = (x) => String(x || "").replace(/\[sound:[^\]]*\]/g, " ").replace(/<[^>]*>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
-  const split = (l) => { const out = []; let cur = "", q = false; l = l.replace(/\s[-–—=:]\s|[：|]/g, ",");
+  const split = (l) => { const out = []; let cur = "", q = false; l = l.replace(/\s[-–—=:]\s|[|]/g, ",");
     for (let i = 0; i < l.length; i++) { const ch = l[i];
       if (ch === '"') { if (q && l[i + 1] === '"') { cur += '"'; i++; } else q = !q; }
-      else if (!q && /[,;，；]/.test(ch)) { out.push(cur); cur = ""; } else cur += ch; }
-    out.push(cur); return out; };
+      else if (!q && /[,;]/.test(ch)) { out.push(cur); cur = ""; } else cur += ch; }
+    out.push(cur);
+    // Chinese commas and colons separate cells only when nothing else does and what follows is not more Chinese (a sentence keeps its commas).
+    if (out.length === 1) { const z = l.split(/[，；：]/); if (z.length > 1 && z.slice(1).every((x) => x.trim() && !CJK.test(x))) return z; }
+    return out; };
   // Long lines and huge files are cut down first, so no pasted or uploaded text can make the page hang.
-  const lines = String(text || "").slice(0, 2e6).replace(/^﻿/, "").split(/\r?\n/).filter((l) => l.trim() && !/^#/.test(l)).slice(0, 5000).map((l) => l.slice(0, 1000));
-  const cells = (l) => (l.indexOf("\t") >= 0 ? l.split("\t") : split(l)).map(strip);       // each line is read by its own separator
+  // Left out before reading: comment lines (# and //) and lesson headings such as 第三课.
+  const lines = String(text || "").slice(0, 2e6).replace(/^﻿/, "").split(/\r?\n/).filter((l) => l.trim() && !/^\s*(#|\/\/)/.test(l) && !/^\s*第[一二三四五六七八九十百\d]+[课課章单單元节節篇]/.test(l)).slice(0, 5000).map((l) => l.slice(0, 1000));
+  const cells = (l) => { let c = l.indexOf("\t") >= 0 ? l.split("\t") : split(l);                 // each line is read by its own separator
+    if (c.length === 2 && l.indexOf("\t") >= 0 && !CJK.test(c[1])) { const z = c[1].split(/\s[-–—=:]\s/); if (z.length === 2) c = [c[0], z[0], z[1]]; }   // "你好 ⇥ nǐ hǎo - hello"
+    return c.map(strip); };
+  // Clutter around the characters: list numbering, bullets, and the other script in brackets (你好[你好]).
+  const tidyH = (h) => h.replace(/^\s*(?:\d{1,4}\s*[.)、．]|[•·\-–—*])\s*/, "").replace(/[\[【(（][㐀-鿿豈-﫿·\s]+[\]】)）]/g, "").trim() || h;
   // A heading row ("characters, pinyin, meaning" in any order) settles which column is which.
   let map = null;
   if (lines.length > 1 && !CJK.test(lines[0])) {
     const hd = cells(lines[0]).map((c) => c.toLowerCase()), find = (re) => hd.findIndex((c) => re.test(c));
-    const h = find(/character|hanzi|chinese|simplified|traditional|term|word|front|headword/), p = find(/pinyin|pronunc|reading|romani/), m = find(/meaning|definition|english|translation|gloss|back/);
-    if (h >= 0 && (p >= 0 || m >= 0)) map = { h, p, m };
+    const tr = find(/traditional/), si = find(/simplified/), both = tr >= 0 && si >= 0;
+    const h = both ? (trad ? tr : si) : find(/character|hanzi|chinese|simplified|traditional|term|word|front|headword/), p = find(/pinyin|pronunc|reading|romani/), m = find(/meaning|definition|english|translation|gloss|back/);
+    if (h >= 0 && (p >= 0 || m >= 0) && hd.length <= 8 && hd.every((c) => c.length <= 30)) map = { h, p, m, skip: both ? (trad ? si : tr) : -1 };
   }
   const rows = []; let skipped = 0, open = null, taken = 0;
   lines.forEach((l, n) => {
@@ -796,9 +851,10 @@ function parseCards(text) {
       let h0 = all[map.h], p0 = map.p >= 0 ? all[map.p] || "" : "";
       const o = /^([\u3400-\u9fff\uf900-\ufaff·\s]+?)\s*[(（\[]\s*([^)）\]]+?)\s*[)）\]]$/.exec(h0);
       if (!p0 && o && (TONE.test(o[2]) || isPy(o[2]))) { h0 = o[1].trim(); p0 = o[2].trim(); }
-      rows.push({ h: h0, p: p0, m: all.filter((c, i) => c && i !== map.h && i !== map.p).join("; ") }); return; }
+      rows.push({ h: tidyH(h0), p: p0, m: all.filter((c, i) => c && i !== map.h && i !== map.p && i !== map.skip).join("; ") }); return; }
     const cols = all.filter(Boolean), hi = cols.findIndex((c) => CJK.test(c));
     if (hi < 0) { skipped++; return; }
+    if (cols.every((c) => /^(汉字|漢字|中文|生词|生詞|词语|詞語|单词|單詞|拼音|意思|英文|解释|解釋|翻译|翻譯|pinyin|english|meaning)$/i.test(c))) { skipped++; return; }   // a heading row written in Chinese
     let h = cols[hi], p = ""; const rest = cols.filter((c, i) => i !== hi);
     const br = /^([㐀-鿿豈-﫿·\s]+?)\s*[(（\[]\s*([^)）\]]{1,60})\s*[)）\]]\s*(.*)$/.exec(h);      // "苹果 (píngguǒ) apple" in one cell
     if (br && (TONE.test(br[2]) || isPy(br[2]))) { h = br[1].trim(); p = br[2].trim(); if (br[3]) rest.unshift(br[3].replace(/^[-–—:=]\s*/, "")); }
@@ -812,7 +868,7 @@ function parseCards(text) {
       if (pi < 0 && rest.length >= 2) pi = rest.findIndex(isPy);                                    // pinyin typed without tones
       if (pi >= 0) p = rest.splice(pi, 1)[0];
     }
-    const made = { h, p, m: rest.join("; ") }; rows.push(made);
+    const made = { h: tidyH(h), p, m: rest.join("; ") }; rows.push(made);
     if (!made.p || !made.m) { open = made; taken = 0; }                // the next line or two may fill it in
   });
   return { rows, skipped };
@@ -820,33 +876,40 @@ function parseCards(text) {
 function lookThrough(text) {
   const got = parseCards(text);
   if (!got.rows.length) { toast(String(text || "").trim() ? "No Chinese characters were found in that. Each card needs the characters." : "Choose a file or paste your cards first."); return false; }
-  const seen = {}; got.rows = got.rows.filter((r) => (seen[r.h] ? false : (seen[r.h] = 1)));
-  S.imp = got;
+  const have = {}; D.own.cards.items.forEach((c) => { have[c.h] = 1; });
+  const seen = {}; got.rows = got.rows.filter((r) => (seen[r.h] || have[r.h] ? false : (seen[r.h] = 1)));
+  if (!got.rows.length) { toast("Those words are already in your list."); return false; }
+  const room = Math.max(0, 800 - D.own.cards.items.length);
+  if (got.rows.length > room) { got.over = got.rows.length - room; got.rows = got.rows.slice(0, room); }
+  if (!got.rows.length) { toast("Your list is full at 800 words. Remove some to add more."); return false; }
+  S.imp = got; got.left = [];
   if (got.rows.some((r) => !r.p || !r.m)) fillIn(got);          // something is missing: have it filled in and the list tidied
 }
-// Sends the list to be tidied, a hundred rows at a time, three lots at once. The preview updates as each lot comes back.
-// If it can't be done (no connection, the daily allowance is used up), the rows are kept exactly as they were read.
+// Rows that lack pinyin or a meaning are sent to be completed, a hundred at a time, three lots at once. Complete rows are
+// never sent. Each row comes back under its own number, so none can go missing; a row judged not to be a word is set
+// aside in `left`, where the student can still add it. If it can't be done, the rows stay exactly as they were read.
 function fillIn(imp) {
-  const lots = []; for (let i = 0; i < imp.rows.length; i += 100) lots.push(imp.rows.slice(i, i + 100));
-  imp.fill = { done: 0, total: imp.rows.length, out: new Array(lots.length), left: 0, why: "" };
+  const todo = imp.rows.filter((r) => !r.p || !r.m), lots = [];
+  for (let i = 0; i < todo.length; i += 100) lots.push(todo.slice(i, i + 100));
+  imp.fill = { done: 0, total: todo.length, why: "", filled: 0 };
   let nextLot = 0;
-  const show = () => { if (S.imp === imp && S.view === "mine") render(); };
+  const show = () => { if (S.imp === imp && S.view === "mine") render(true); };
   const run = async () => {
     while (nextLot < lots.length && S.imp === imp && !imp.fill.why) {
-      const n = nextLot++, lot = lots[n];
+      const lot = lots[nextLot++];
       try {
         const r = await call("POST", "api/tidy", { rows: lot.map((c) => [c.h, c.p, c.m]) }), j = await r.json().catch(() => ({}));
         if (!r.ok) { imp.fill.why = j.error === "daily_limit" ? "limit" : "failed"; break; }
-        imp.fill.out[n] = j.rows || []; imp.fill.left += j.dropped || 0;
+        (j.rows || []).forEach((x) => { const c = lot[x.n]; if (!c) return; c.h = String(x.h || c.h); c.p = String(x.p || c.p); c.m = String(x.m || c.m); imp.fill.filled++; });
+        (j.dropped || []).forEach((n) => { const c = lot[n]; if (c) { c.out = true; imp.left.push(c); } });
       } catch (e) { imp.fill.why = "failed"; break; }
       imp.fill.done += lot.length; show();
     }
   };
   Promise.all([run(), run(), run()]).then(() => {
     if (S.imp !== imp) return;
-    if (!imp.fill.why) { imp.rows = [].concat.apply([], imp.fill.out.map((x) => x || [])); imp.fill.ok = true; }
-    else imp.rows = [].concat.apply([], lots.map((lot, n) => imp.fill.out[n] || lot));       // keep what was tidied, and the rest as read
-    imp.fill.over = true; show();
+    const seen = {}; imp.rows = imp.rows.filter((c) => !c.out && (seen[c.h] ? false : (seen[c.h] = 1)));
+    imp.fill.ok = !imp.fill.why; imp.fill.over = true; show();
   });
 }
 function addCards(list) {
@@ -873,8 +936,8 @@ function duoSend(method, body, done) {
     const j = await r.json().catch(() => ({})); S.busy = "";
     if (r.ok) { if (j.duo) D.own.duolink = j.duo; else delete D.own.duolink; toast(done); }
     else toast(WHY[j.error] || "Couldn't reach Duolingo just now. Try again later.");
-    if (S.view === "mine") render();
-  }, () => { S.busy = ""; toast("Couldn't connect. Check your connection."); if (S.view === "mine") render(); });
+    if (S.view === "mine") render(true);
+  }, () => { S.busy = ""; toast("Couldn't connect. Check your connection."); if (S.view === "mine") render(true); });
 }
 const ACT = {
   reload() { location.reload(); },
@@ -884,7 +947,7 @@ const ACT = {
   "words-toggle"() { S.wordsOpen = !S.wordsOpen; },
   "words-wipe-ask"() { S.wipeAsk = !S.wipeAsk; },
   "words-wipe"() { const n = D.own.cards.items.length; D.own.cards.items = []; S.wipeAsk = false; S.wordsOpen = false; keep("cards", true); toast("Removed " + WORDS(n) + "."); },
-  "replies-seen"() { D.own.prefs.replySeen = Date.now(); const P = homePrefs(); D.own.prefs.order = P.order; D.own.prefs.hidden = P.hidden; keep("prefs", true); },
+  "replies-seen"() { D.own.prefs.replySeen = Math.max(Date.now(), ...Object.keys(D.replies).map((k) => Number(D.replies[k].at) || 0)); const P = homePrefs(); D.own.prefs.order = P.order; D.own.prefs.hidden = P.hidden; keep("prefs", true); },
   "home-hide"(id) { const P = homePrefs(), n = P.hidden.indexOf(id); if (n < 0) P.hidden.push(id); else P.hidden.splice(n, 1);
     D.own.prefs.order = P.order; D.own.prefs.hidden = P.hidden; keep("prefs", true); },
   "say-word"(id) { say(id); return false; },
@@ -967,10 +1030,11 @@ const ACT = {
     const WHY = { not_google: "That isn't a Google Docs or Sheets link.", private: "That file isn't shared by link. In Google, press Share and choose \"Anyone with the link\", or download it and choose the file here.", too_big: "That file is too big to read." };
     call("GET", "api/gdoc?url=" + encodeURIComponent(url)).then(async (r) => { const j = await r.json().catch(() => ({})); S.busy = "";
       if (!r.ok) toast(WHY[j.error] || "Couldn't reach Google just now. Try again, or download the file and choose it here."); else lookThrough(j.text || "");
-      if (S.view === "mine") render(); }, () => { S.busy = ""; toast("Couldn't connect. Check your connection."); if (S.view === "mine") render(); });
+      if (S.view === "mine") render(true); }, () => { S.busy = ""; toast("Couldn't connect. Check your connection."); if (S.view === "mine") render(true); });
   },
   "imp-add"() { const n = addCards(S.imp.rows); S.imp = null; S.impOpen = false; toast(n ? "Added " + n + (n === 1 ? " word." : " words.") + " They're in your practice now." : "You already had all of those."); },
   "imp-cancel"() { S.imp = null; S.impOpen = true; },
+  "imp-keep"() { const I = S.imp; if (!I) return false; I.left.forEach((c) => { c.out = false; I.rows.push(c); }); I.left = []; },
   "card-del"(id) { D.own.cards.items = D.own.cards.items.filter((c) => c.id !== id); keep("cards", true); },
   "duo-connect"() {
     const name = $("#du").value.trim(); S.duoName = name;
@@ -1108,9 +1172,8 @@ async function pdfText(buf) {
   }
   return lines.join("\n").normalize("NFKC");      // PDFs often store 女 and 儿 as look-alike radical symbols; this turns them back into the real characters
 }
-document.addEventListener("change", (ev) => {
-  if (ev.target.id !== "c-file" || !ev.target.files[0]) return;
-  const f = ev.target.files[0], name = f.name.toLowerCase(), kind = /\.pdf$/.test(name) || f.type === "application/pdf" ? "pdf" : /\.docx$/.test(name) ? "docx" : /\.xlsx$/.test(name) ? "xlsx" : /\.(doc|xls|pages|numbers|key|pptx?)$/.test(name) ? "old" : "text";
+function readFile(f) {
+  const name = f.name.toLowerCase(), kind = /\.pdf$/.test(name) || f.type === "application/pdf" ? "pdf" : /\.docx$/.test(name) ? "docx" : /\.xlsx$/.test(name) ? "xlsx" : /\.(doc|xls|pages|numbers|key|pptx?)$/.test(name) ? "old" : "text";
   if (kind === "old") { toast("That kind of file can't be read here. Save it as PDF, .docx or .xlsx first."); return; }
   if (f.size > (kind === "text" ? 2e6 : 15e6)) { toast("That file is too big to read here."); return; }
   toast("Reading " + f.name + "…");
@@ -1119,7 +1182,15 @@ document.addEventListener("change", (ev) => {
     if (kind === "pdf" && !String(t).trim()) { toast("That PDF is a picture of the page, so there is no text in it to read."); return; }
     if (lookThrough(t) !== false) render();
   }, () => toast(kind === "pdf" ? "Couldn't read that PDF. Check your connection and try again." : "Couldn't read that file."));
+}
+document.addEventListener("change", (ev) => {
+  if (ev.target.id === "c-file" && ev.target.files[0]) readFile(ev.target.files[0]);
+  if (ev.target.id === "d-img") { const el = $("#d-img-name"); if (el) el.textContent = ev.target.files[0] ? ev.target.files[0].name : "Optional"; }
 });
+// Dropping a file onto the import box does the same as choosing it.
+document.addEventListener("dragover", (ev) => { const z = ev.target.closest && ev.target.closest("#c-drop"); if (z) { ev.preventDefault(); z.classList.add("over"); } });
+document.addEventListener("dragleave", (ev) => { const z = ev.target.closest && ev.target.closest("#c-drop"); if (z && !z.contains(ev.relatedTarget)) z.classList.remove("over"); });
+document.addEventListener("drop", (ev) => { const z = ev.target.closest && ev.target.closest("#c-drop"); if (!z) return; ev.preventDefault(); z.classList.remove("over"); const f = ev.dataTransfer && ev.dataTransfer.files[0]; if (f) readFile(f); });
 // Finding a word in a long list: rows are filtered in place as you type.
 document.addEventListener("input", (ev) => {
   if (ev.target.id !== "c-q") return;
@@ -1133,8 +1204,9 @@ document.addEventListener("keydown", (ev) => {
   if (ev.key === "Enter" && /^c-[hpm]$/.test(id)) { ev.preventDefault(); if (ACT["card-add"]() !== false) { render(); $("#c-h").focus(); } return; }
   if (ev.key === "Enter" && id === "du") return run("duo-connect");
   if (ev.key === "Enter" && id === "code") { ev.preventDefault(); return useCode(); }
-  if (ev.key === "Enter" && id === "ty") return run("check");
+  if (ev.key === "Enter" && id === "ty") { if (ev.repeat) return ev.preventDefault(); return run("check"); }
   const P = S.P; if (!P || S.view !== "practice" || P.i >= P.queue.length || /INPUT|TEXTAREA|SELECT/.test(ev.target.tagName)) return;
+  if (ev.metaKey || ev.ctrlKey || ev.altKey || ev.repeat) return;        // browser shortcuts and a held key are not answers
   const kind = P.mode === "match" ? "match" : P.queue[P.i].kind;
   if (kind === "cards") {
     if (ev.key === " " && ev.target.tagName !== "BUTTON") run("flip");

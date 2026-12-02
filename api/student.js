@@ -7,7 +7,7 @@
 // and PUT ?doc=share {id, shared} to put a sheet on, or take it off, the student's side.
 // A student never receives the tutor's class notes, plans, or notes about them.
 const { db, send, acting, setStudent, studentOwner, ownRequest, stampOk, ipOf, attempt } = require("./_lib");
-const { SHAPE, LIMIT, KNOWN } = require("./_shape");
+const { SHAPE, LIMIT, KNOWN, mergeProgress } = require("./_shape");
 
 module.exports = async (req, res) => {
   if (!ownRequest(req)) return send(res, 403, { error: "forbidden" });
@@ -55,9 +55,9 @@ module.exports = async (req, res) => {
       const t = (set.rows[0] && set.rows[0].data) || {};
       const ls = await pool.query(
         "select id, data from docs where owner = 'tutor' and data->>'kind' = 'lesson' and data->>'studentId' = $1 and coalesce(data->>'prep', '') <> 'true' and coalesce(data->>'example', '') <> 'true'", [id]);
-      const own = await pool.query("select id, data from docs where owner = $1 and id = any($2)", [owner, KNOWN]);
-      const mine = Object.create(null);
-      own.rows.forEach((r) => { mine[r.id] = r.data; });
+      const own = await pool.query("select id, data, (extract(epoch from updated_at) * 1000)::bigint as ver from docs where owner = $1 and id = any($2)", [owner, KNOWN]);
+      const mine = Object.create(null), ver = Object.create(null);
+      own.rows.forEach((r) => { mine[r.id] = r.data; ver[r.id] = Number(r.ver); });
       const sheet = (r) => ({ id: r.id, date: r.data.date || "", extra: r.data.extra === true, review: r.data.review || {} });
       const byDate = (a, b) => (a.date < b.date ? 1 : -1);
       const out = {
@@ -65,9 +65,10 @@ module.exports = async (req, res) => {
         tutor: { brand: t.brand || "", signoff: t.signoff || "", accent: t.accent || "ink" },
         sheets: ls.rows.filter((r) => r.data.shared === true).map(sheet).sort(byDate),
         own: mine,
+        ver,                                                   // when each record last changed, so a stale copy is never saved over a newer one
         slug: (on.rows[0] && on.rows[0].slug) || "",
         replies: Object.fromEntries(Object.entries(s.replies && typeof s.replies === "object" && !Array.isArray(s.replies) ? s.replies : {}).slice(-80)
-          .filter(([, v]) => v && typeof v === "object").map(([k, v]) => [String(k).slice(0, 40), { text: String(v.text || "").slice(0, 1000), seen: v.seen === true, at: Number(v.at) || 0 }])),
+          .filter(([k, v]) => /^[A-Za-z0-9-]{1,40}$/.test(k) && v && typeof v === "object").map(([k, v]) => [String(k).slice(0, 40), { text: String(v.text || "").slice(0, 1000), seen: v.seen === true, at: Number(v.at) || 0 }])),
       };
       if (me.admin) { out.admin = true; out.live = !!on.rows[0]; out.hidden = ls.rows.filter((r) => r.data.shared !== true && r.data.review).map(sheet).sort(byDate); }
       return send(res, 200, out);
@@ -87,10 +88,15 @@ module.exports = async (req, res) => {
       const lists = { cards: ["items"], notes: ["items"], duo: ["entries"] }[doc] || [];
       const isMap = (v) => v && typeof v === "object" && !Array.isArray(v);
       if (lists.some((k) => !Array.isArray(data[k])) || (doc === "progress" && (!isMap(data.box) || !isMap(data.days)))) return send(res, 400, { error: "bad_request" });
-      const text = JSON.stringify(SHAPE[doc](data));          // rebuilt into the expected shape; anything else is dropped
+      let shaped = SHAPE[doc](data);                           // rebuilt into the expected shape; anything else is dropped
+      const cur = await pool.query("select data, (extract(epoch from updated_at) * 1000)::bigint as ver from docs where owner = $1 and id = $2", [owner, doc]);
+      const base = Number(req.body.base);
+      if (doc === "progress" && cur.rows[0]) shaped = mergeProgress(cur.rows[0].data, shaped);
+      else if (cur.rows[0] && Number.isFinite(base) && Number(cur.rows[0].ver) > base + 5) return send(res, 409, { error: "stale" });   // changed on another device since this copy was loaded
+      const text = JSON.stringify(shaped);
       if (Buffer.byteLength(text) > LIMIT[doc]) return send(res, 413, { error: "too_big" });
-      await pool.query("insert into docs (owner, id, data) values ($1, $2, $3) on conflict (owner, id) do update set data = excluded.data, updated_at = now()", [owner, doc, text]);
-      return send(res, 200, { ok: true });
+      const w = await pool.query("insert into docs (owner, id, data) values ($1, $2, $3) on conflict (owner, id) do update set data = excluded.data, updated_at = now() returning (extract(epoch from updated_at) * 1000)::bigint as ver", [owner, doc, text]);
+      return send(res, 200, { ok: true, ver: Number(w.rows[0].ver) });
     }
     return send(res, 405, { error: "method" });
   } catch (e) { return send(res, 500, { error: "failed" }); }

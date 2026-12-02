@@ -9,12 +9,12 @@ const HOME = ["due", "week", "latest", "word", "duo"];
 
 const SHAPE = {
   cards: (d) => ({ items: list(d.items, 800).map((c) => ({ id: str(c.id, 40), h: str(c.h, 40), p: str(c.p, 80), m: str(c.m, 160) })).filter((c) => c.h) }),
-  notes: (d) => ({ items: list(d.items, 60).map((n) => ({ id: str(n.id, 40), date: day(n.date), kind: n.kind === "hw" ? "hw" : "q", sheet: str(n.sheet, 200), title: str(n.title, 200), text: str(n.text, 2000) })).filter((n) => n.id && n.text) }),
+  notes: (d) => ({ items: list(d.items, 60).map((n) => ({ id: /^[A-Za-z0-9-]{1,40}$/.test(n.id) ? n.id : "", date: day(n.date), kind: n.kind === "hw" ? "hw" : "q", sheet: str(n.sheet, 200), title: str(n.title, 200), text: str(n.text, 2000) })).filter((n) => n.id && n.text) }),
   duo: (d) => ({ entries: list(d.entries, 40).map((e, i) => ({ id: str(e.id, 40), date: day(e.date), streak: int(e.streak, 100000), xp: int(e.xp, 100000000),
     img: i < 3 && typeof e.img === "string" && e.img.length <= 600000 && IMG.test(e.img) ? e.img : "" })).filter((e) => e.id) }),
   progress: (d) => {
     const box = {}, days = {}, b = d.box && typeof d.box === "object" && !Array.isArray(d.box) ? d.box : {}, dd = d.days && typeof d.days === "object" && !Array.isArray(d.days) ? d.days : {};
-    Object.keys(b).slice(0, 3000).forEach((k) => { const v = b[k]; if (k.length <= 60 && k.slice(0, 2) === "w:" && v && typeof v === "object") box[k] = { b: int(v.b, 5), due: int(v.due, 1e14) }; });
+    Object.keys(b).slice(0, 3000).forEach((k) => { const v = b[k]; if (k.length <= 120 && k.slice(0, 2) === "w:" && v && typeof v === "object") box[k] = { b: int(v.b, 5), due: int(v.due, 1e14), t: int(v.t, 1e14) }; });
     Object.keys(dd).filter(day).slice(-200).forEach((k) => { days[k] = int(dd[k], 100000); });
     return { box, days };
   },
@@ -27,4 +27,11 @@ const SHAPE = {
 const LIMIT = { cards: 300e3, progress: 400e3, duo: 2000e3, notes: 250e3, prefs: 2e3 };
 const KNOWN = Object.keys(LIMIT).concat("duolink");
 
-module.exports = { SHAPE, LIMIT, KNOWN };
+// Practice done on two devices is joined, not overwritten: for each word the more recent answer wins, and a day's count is the larger one.
+function mergeProgress(old, now) {
+  const box = Object.assign({}, old && old.box), days = Object.assign({}, old && old.days);
+  Object.keys(now.box).forEach((k) => { const a = box[k], b = now.box[k]; if (!a || (b.t || 0) >= (a.t || 0)) box[k] = b; });
+  Object.keys(now.days).forEach((k) => { days[k] = Math.max(days[k] || 0, now.days[k]); });
+  return SHAPE.progress({ box, days });
+}
+module.exports = { SHAPE, LIMIT, KNOWN, mergeProgress };

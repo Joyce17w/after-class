@@ -1,8 +1,8 @@
 // Keeps the app opening when the phone is offline. Online, files always come fresh
 // from the server; the saved copy is only the fallback. Drafting still needs a connection.
 // Bump CACHE when the list of files changes.
-const CACHE = 'after-class-v31';
-const ASSETS = ['./', 'index.html', 'platform.js', 'sheet.js', 'accent.js', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
+const CACHE = 'after-class-v32';
+const ASSETS = ['./', 'index.html', 'platform.js', 'student.html', 'sheet.js', 'accent.js', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));
@@ -25,7 +25,11 @@ self.addEventListener('fetch', (event) => {
         if (res.ok) cache.put(req, res.clone());
         return res;
       } catch (e) {
-        return (await cache.match(req, { ignoreSearch: true })) || cache.match('index.html');
+        const saved = await cache.match(req, { ignoreSearch: true });
+        if (saved) return saved;
+        if (req.mode !== 'navigate') return Response.error();        // a script or picture that can't be fetched is simply missing
+        const path = new URL(req.url).pathname;                       // offline: the tutor's page for the front door, the student page for everything else
+        return (await cache.match(/\/(index\.html)?$/.test(path) ? 'index.html' : 'student.html')) || Response.error();
       }
     })
   );

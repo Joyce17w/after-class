@@ -133,5 +133,20 @@ async function call(j, method, path, body, headers) {
     ok("the daily allowance holds against 30 requests at once", through <= 15 && many.every((x) => x.s === 200 || x.s === 429), { through, codes: [...new Set(many.map((x) => x.s))] });
     r = await call(S, "GET", "/api/student"); ok("the allowance record never reaches the student", !("usage" in r.j.own));
   }
+
+  // ---------- two devices: practice is joined, anything else is never saved over a newer copy ----------
+  {
+    const s1 = await call(S, "GET", "/api/student"), v0 = s1.j.ver || {};
+    r = await call(S, "PUT", "/api/student?doc=progress", { data: { box: { "w:甲": { b: 2, due: 5, t: 100 }, "w:乙": { b: 1, due: 5, t: 300 } }, days: { "2026-12-01": 4 } } }); ok("practice saved from the phone", r.s === 200 && r.j.ver > 0, r.j);
+    r = await call(S, "PUT", "/api/student?doc=progress", { base: 0, data: { box: { "w:甲": { b: 3, due: 9, t: 200 }, "w:乙": { b: 0, due: 1, t: 50 }, "w:丙": { b: 1, due: 2, t: 10 } }, days: { "2026-12-01": 2, "2026-12-02": 7 } } }); ok("practice saved from a stale laptop tab", r.s === 200, r.s);
+    r = await call(S, "GET", "/api/student"); const pr = r.j.own.progress;
+    ok("the two are joined: newest answer per word, larger day count", pr.box["w:甲"].b === 3 && pr.box["w:乙"].b === 1 && pr.box["w:丙"].b === 1 && pr.days["2026-12-01"] === 4 && pr.days["2026-12-02"] === 7, pr);
+    r = await call(S, "PUT", "/api/student?doc=cards", { base: r.j.ver.cards || 0, data: { items: [{ id: "a1", h: "外", p: "wài", m: "outside" }] } }); ok("words saved with the current version", r.s === 200, r.s);
+    const stale = (v0.cards || 0) - 100000;
+    r = await call(S, "PUT", "/api/student?doc=cards", { base: stale > 0 ? stale : 1, data: { items: [] } }); ok("an out-of-date copy can't wipe newer words", r.s === 409, r.s);
+    r = await call(S, "GET", "/api/student"); ok("...the words are still there", r.j.own.cards.items.length === 1, r.j.own.cards);
+    r = await call(S, "PUT", "/api/student?doc=notes", { data: { items: [{ id: "__proto__", text: "x" }, { id: "ok-1A", text: "fine" }, { id: "has space", text: "y" }] } });
+    r = await call(S, "GET", "/api/student"); ok("note ids are plain", r.j.own.notes.items.length === 1 && r.j.own.notes.items[0].id === "ok-1A", r.j.own.notes);
+  }
   console.log("\n" + pass + " passed, " + fail + " failed"); bad.forEach((b) => console.log("FAILED:", b));
 })().catch((e) => { console.error("battery crashed", e); process.exit(1); });

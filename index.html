@@ -1366,17 +1366,22 @@ function viewSheets(){
 // Notes students sent (answers, questions for class) that the tutor hasn't marked as read.
 const unreadNotes = sid => { const l = (S.inbox || {})[sid]; return (Array.isArray(l) ? l : []).filter(n => isObj(n) && (settings().seenNotes || []).indexOf(String(n.id).slice(0, 40)) < 0); };
 // What the tutor has said back to a student's note: a short reply, or just "seen".
-const replyOf = (s, n) => (isObj(s.replies) && isObj(s.replies[String(n.id).slice(0, 40)]) ? s.replies[String(n.id).slice(0, 40)] : null);
-function noteReplyUi(s, n, i){
-  const r = replyOf(s, n);
+const replyOf = (s, n) => { const k = String(n.id).slice(0, 40); return isObj(s.replies) && Object.prototype.hasOwnProperty.call(s.replies, k) && isObj(s.replies[k]) ? s.replies[k] : null; };
+// Each reply box is tied to its note by the note's place in one merged list (the notes loaded with the student's card,
+// plus any that arrived since), and to where it is drawn ("b" for the banner, "l" for the list), so two boxes never share an id.
+const notesOf = sid => { const p = S.portal[sid], a = p && p.own && p.own.notes ? p.own.notes.items : [], b = (S.inbox || {})[sid], seen = {}, out = [];
+  (Array.isArray(b) ? b : []).concat(Array.isArray(a) ? a : []).forEach(n => { if (isObj(n) && typeof n.id === "string" && n.id && !seen[n.id]) { seen[n.id] = 1; out.push(n); } });
+  return out.sort((x, y) => (String(x.date) < String(y.date) ? 1 : -1)); };
+function noteReplyUi(s, n, where){
+  const r = replyOf(s, n), i = notesOf(s.id).findIndex(x => x.id === n.id); if (i < 0) return "";
   return `${r && r.text ? `<p class="hint" style="white-space:pre-line">You replied: ${esc(r.text)}</p>` : r && r.seen ? `<p class="hint">You marked it seen.</p>` : ""}
-    <div class="slot" style="margin-top:4px"><input id="rp-${i}" placeholder="${r && r.text ? "Change your reply" : "Reply to " + esc(s.name || "them")}" aria-label="Reply" style="flex:1 1 180px" autocomplete="off"><button class="btn sm" data-act="note-reply" data-id="${i}">Send</button>${r ? "" : `<button class="btn sm quiet" data-act="note-seen" data-id="${i}">Seen</button>`}</div>`;
+    <div class="slot" style="margin-top:4px"><input id="rp-${where}-${i}" placeholder="${r && r.text ? "Change your reply" : "Reply to " + esc(s.name || "them")}" aria-label="Reply to this note" style="flex:1 1 180px" autocomplete="off"><button class="btn sm" data-act="note-reply" data-id="${where}-${i}">Send</button>${r ? "" : `<button class="btn sm quiet" data-act="note-seen" data-id="${where}-${i}">Seen</button>`}</div>`;
 }
-const notesOf = sid => { const p = S.portal[sid], l = p && p.own && p.own.notes ? p.own.notes.items : (S.inbox || {})[sid]; return (Array.isArray(l) ? l : []).filter(isObj); };
-function setReply(i, patchIt){
-  const s = docs[S.studentId], n = notesOf(S.studentId)[+i]; if (!s || !n) return false;
-  const k = String(n.id).slice(0, 40); s.replies = isObj(s.replies) ? s.replies : {};
-  s.replies[k] = Object.assign({ text: "", seen: false }, s.replies[k], patchIt, { at: Date.now() });
+function setReply(ref, patchIt){
+  const s = docs[S.studentId], n = notesOf(S.studentId)[+String(ref).split("-")[1]]; if (!s || !n) return false;
+  const k = String(n.id).slice(0, 40); if (!/^[A-Za-z0-9-]+$/.test(k)) return false;
+  s.replies = isObj(s.replies) ? s.replies : {};
+  s.replies[k] = Object.assign({ text: "", seen: false }, isObj(s.replies[k]) ? s.replies[k] : null, patchIt, { at: Date.now() });
   const keys = Object.keys(s.replies); keys.slice(0, Math.max(0, keys.length - 80)).forEach(x => { delete s.replies[x]; });
   const st = settings(); if ((st.seenNotes || []).indexOf(k) < 0) { st.seenNotes = (st.seenNotes || []).concat(k).slice(-400); save("settings"); }
   save(s.id); return true;
@@ -1554,7 +1559,7 @@ function portalCardInner(s, ls){
   const own = st.own || {}, pr = own.progress || {}, box = pr.box || {}, days = Object.keys(pr.days || {}).sort(), cards = (own.cards || {}).items || [], duo = ((own.duo || {}).entries || [])[0], dl = own.duolink;
   const dlDays = dl ? Object.keys(dl.days || {}).sort() : [], dlFrom = dlDays.find(d => d >= new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10));
   const dlGain = dl && dlFrom && dlFrom !== dlDays[dlDays.length - 1] ? Math.max(0, dl.xp - dl.days[dlFrom]) : null, n0 = x => Number(x || 0).toLocaleString("en");
-  const notes = (own.notes || {}).items || [];
+  const notes = notesOf(s.id);
   const keys = Object.keys(box), knownN = keys.filter(k => box[k] && box[k].b >= 3).length, last = days[days.length - 1];
   const gap = last ? Math.round((new Date(today() + "T00:00") - new Date(last + "T00:00")) / 864e5) : -1;
   const pic = duo && typeof duo.img === "string" && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(duo.img) ? duo.img : "";
@@ -1579,7 +1584,7 @@ function portalCardInner(s, ls){
       ${cards.length ? `<li><span>Added ${cards.length} of their own: ${cards.slice(0, 12).map(c => esc(c.h)).join("、")}${cards.length > 12 ? "…" : ""}</span></li>` : ""}
       ${dl ? `<li><span>Duolingo (${esc(String(dl.user))}): ${n0(dl.streak)}-day streak, ${dl.zh != null ? n0(dl.zh) + " XP in Chinese" : n0(dl.xp) + " XP in total"}${dlGain != null ? ", +" + n0(dlGain) + " this week" : ""}. Checked ${esc(new Date(dl.at || 0).toLocaleDateString("en", { day: "numeric", month: "short" }))}.</span></li>` : ""}
       ${duo ? `<li><span>Duolingo, logged by hand: ${esc(String(duo.streak))}-day streak${duo.xp ? ", " + esc(String(duo.xp)) + " XP" : ""} (${esc(String(duo.date))})</span></li>` : ""}
-    </ul>${notes.length ? `<h2 style="margin-top:6px">Notes from ${name}</h2><ul class="mem" style="display:block">${notes.slice(0, 8).map((n, i) => `<li style="display:block"><span><b>${n.kind === "hw" ? "Answer" + (n.title ? " for " + esc(n.title) : "") : "Question"}</b>, ${esc(String(n.date))}<br><span style="white-space:pre-line">${esc(String(n.text))}</span></span>${noteReplyUi(s, n, i)}</li>`).join("")}</ul>` : ""}${pic ? `<details><summary class="hint">Their latest Duolingo screenshot</summary><img src="${pic}" alt="Duolingo screenshot" style="max-width:100%;border-radius:8px;margin-top:8px"></details>` : ""}</div>`;
+    </ul>${notes.length ? `<h2 style="margin-top:6px">Notes from ${name}</h2><ul class="mem" style="display:block">${notes.slice(0, 8).map((n, i) => `<li style="display:block"><span><b>${n.kind === "hw" ? "Answer" + (n.title ? " for " + esc(n.title) : "") : "Question"}</b>, ${esc(String(n.date))}<br><span style="white-space:pre-line">${esc(String(n.text))}</span></span>${noteReplyUi(s, n, "l")}</li>`).join("")}</ul>` : ""}${pic ? `<details><summary class="hint">Their latest Duolingo screenshot</summary><img src="${pic}" alt="Duolingo screenshot" style="max-width:100%;border-radius:8px;margin-top:8px"></details>` : ""}</div>`;
   return h;
 }
 function viewStudent(){
@@ -1588,7 +1593,7 @@ function viewStudent(){
   const b = f => `id="s-${f}" data-sbind="${f}" data-sid="${s.id}"`;
   return `<div class="page narrow"><div><button class="btn sm quiet" data-act="nav" data-id="students">${ico("back")}Students</button></div>
     ${S.justAdded === s.id ? `<div class="banner"><p>${esc(s.name)} is added. This is what was understood. Change anything that's off.</p></div>` : ""}
-    ${unreadNotes(s.id).length ? `<div class="banner newnotes"><div><b>New from ${esc(s.name)}</b>${unreadNotes(s.id).map(n => `<div><p><span class="hint">${n.kind === "hw" ? "Answer" + (n.title ? " for " + esc(n.title) : "") : "Question for class"}, ${esc(fmtDate(n.date))}</span><br>${esc(String(n.text))}</p>${noteReplyUi(s, n, notesOf(s.id).findIndex(x => x.id === n.id))}</div>`).join("")}</div>
+    ${unreadNotes(s.id).length ? `<div class="banner newnotes"><div><b>New from ${esc(s.name)}</b>${unreadNotes(s.id).map(n => `<div><p><span class="hint">${n.kind === "hw" ? "Answer" + (n.title ? " for " + esc(n.title) : "") : "Question for class"}, ${esc(fmtDate(n.date))}</span><br>${esc(String(n.text))}</p>${noteReplyUi(s, n, "b")}</div>`).join("")}</div>
       <div class="actions"><button class="btn sm" data-act="notes-topic">Add to next class</button><button class="btn sm primary" data-act="notes-read">Mark as read</button></div></div>` : ""}
     <div class="ph"><div class="who grow">${ini(s)}<div><h1>${esc(s.name)}</h1><p>${esc(levelName(s))}${s.example ? ", sample student" : ""}</p></div></div>
       ${portal() && !s.example && s.id ? `<a class="btn" href="s?as=${encodeURIComponent(s.id)}">${ico("eye")}See what ${esc(s.name)} sees</a>` : ""}<button class="btn" data-act="profile-toggle" aria-expanded="${!!(S.profileOpen || S.justAdded === s.id)}">${S.profileOpen || S.justAdded === s.id ? "Close profile" : "Edit profile"}</button><button class="btn" data-act="import-for" data-id="${s.id}">Import past lessons</button><button class="btn primary" data-act="sheet-for" data-id="${s.id}">${ico("plus")}New sheet</button></div>
@@ -1763,7 +1768,7 @@ const ACT = {
   "cal-copy"(){ const t = "webcal://" + location.host + "/api/calendar?k=" + S.calKey;
     (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => toast("Address copied."), () => toast("Couldn't copy. Use the Subscribe button instead.")); return "norender"; },
   "inbox-open"(sid){ S.studentId = sid; S.view = "student"; window.scrollTo(0, 0); },
-  "note-reply"(i){ const el = $("#rp-" + i), text = ((el && el.value) || "").trim().slice(0, 1000); if (!text) { toast("Write your reply first."); return "norender"; }
+  "note-reply"(i){ const el = document.getElementById("rp-" + i), text = ((el && el.value) || "").trim().slice(0, 1000); if (!text) { toast("Write your reply first."); return "norender"; }
     if (setReply(i, { text, seen: true }) === false) return "norender"; toast("Reply sent. They'll see it on their side."); },
   "note-seen"(i){ if (setReply(i, { seen: true }) === false) return "norender"; toast("Marked as seen. They'll see that you read it."); },
   "notes-read"(){ const st = settings(), ids = unreadNotes(S.studentId).map(n => String(n.id).slice(0, 40));
@@ -1883,7 +1888,7 @@ document.addEventListener("keydown", ev => {
   if ((ev.key === "n" || ev.key === "N") && !ev.metaKey && !ev.ctrlKey && !ev.altKey && !/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || "") && !t.isContentEditable) { ev.preventDefault(); ACT.nav("new"); S.focusBox = true; render(); return; }
   if (ev.key === "Enter" && t.hasAttribute && t.hasAttribute("data-e") && !t.hasAttribute("data-multi")) { ev.preventDefault(); t.blur(); }
   if (ev.key === "Enter" && !ev.shiftKey && t.id === "rv") { ev.preventDefault(); ACT.revise(); }
-  if (ev.key === "Enter" && /^rp-\d+$/.test(t.id || "")) { ev.preventDefault(); if (ACT["note-reply"](t.id.slice(3)) !== "norender") render(); }
+  if (ev.key === "Enter" && /^rp-[bl]-\d+$/.test(t.id || "")) { ev.preventDefault(); if (ACT["note-reply"](t.id.slice(3)) !== "norender") render(); }
   if (ev.key === "Enter" && t.id === "qa-name") addStudent();
   if (ev.key === "Enter" && (ev.metaKey || ev.ctrlKey) && t.id === "box") make();
 });

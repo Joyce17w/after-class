@@ -102,5 +102,6 @@
       "destination": "https://kewai.app/$1",
       "permanent": false
     }
-  ]
+  ],
+  "trailingSlash": false
 }

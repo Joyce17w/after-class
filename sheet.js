@@ -43,6 +43,8 @@ var kewaiSayMaker = function () {
     } catch (e) {}
   }
   say.ok = !!(synth && window.SpeechSynthesisUtterance);
+  // Is there a Mandarin voice on this device? true, false, or null while the list of voices has not arrived yet.
+  say.zh = function () { if (!synth) return false; if (!voices.length) load(); return voices.length ? voices.some(function (v) { return score(v, "zh-CN") > 0; }) : null; };
   return say;
 };
 var kewaiSay = kewaiSayMaker();
