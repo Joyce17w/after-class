@@ -5,7 +5,7 @@ const int = (v, max) => { const n = Math.round(Number(v)); return Number.isFinit
 const list = (v, max) => (Array.isArray(v) ? v : []).filter((x) => x && typeof x === "object" && !Array.isArray(x)).slice(0, max);
 const day = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(v) ? v : "");
 const IMG = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
-const HOME = ["due", "week", "latest", "word", "duo"];
+const HOME = ["due", "class", "week", "latest", "word", "duo"];
 
 const SHAPE = {
   cards: (d) => ({ items: list(d.items, 800).map((c) => ({ id: str(c.id, 40), h: str(c.h, 40), p: str(c.p, 80), m: str(c.m, 160) })).filter((c) => c.h) }),

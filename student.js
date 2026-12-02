@@ -273,6 +273,12 @@ function vToday() {
   else if (due.length) h += `<div class="box due"><p class="small mut">Today's session</p><p class="big">${WORDS(Math.min(TODAY, due.length))}</p><p>About ${mins(Math.min(TODAY, due.length))} minutes.${due.length > TODAY ? ` ${due.length - TODAY} more are waiting after these, with no rush.` : ""}</p><div class="row"><button class="btn go" data-act="go">Start</button><button class="btn plain" data-act="tab" data-id="practice">Practise another way</button></div></div>`;
   else h += `<div class="box"><h2>All caught up</h2><p class="mut">Nothing to review today.${nextBack(cs) ? " The next words come back " + nextBack(cs) + "." : ""}</p><div><button class="btn plain" data-act="tab" data-id="practice">Practise anyway</button></div></div>`;
   C.due = h; h = "";
+  { const nc = nextClass();
+    if (nc) { const d = nc.at, same = iso(d) === today(), tom = iso(d) === iso(new Date(Date.now() + 864e5)), DAYN = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+      const time = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }), link = nc.where !== "person" && /^https:\/\/\S+$/.test(nc.place);
+      C.class = `<div class="box"><p class="small mut">Next class</p><h2>${same ? "Today" : tom ? "Tomorrow" : DAYN[d.getDay()] + " " + d.getDate() + " " + MON[d.getMonth()]} at ${esc(time)}</h2>
+        <p>${nc.where === "person" ? "In person" + (nc.place ? " at " + esc(nc.place) : "") : "Online"}, ${nc.mins} minutes${nc.other ? `<span class="mut small"> (shown in your local time)</span>` : ""}</p>
+        ${link ? `<div><a class="btn" href="${esc(nc.place)}" target="_blank" rel="noopener noreferrer">Join the class</a></div>` : nc.where === "person" && nc.place ? `<div><a class="btn plain" href="https://maps.apple.com/?q=${encodeURIComponent(nc.place)}" target="_blank" rel="noopener noreferrer">Open in Maps</a></div>` : ""}</div>`; } }
   if (cs.length) {
     const wk = [], DAY = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
     for (let i = 6; i >= 0; i--) { const d = new Date(); d.setDate(d.getDate() - i); wk.push(d); }
@@ -304,15 +310,43 @@ function vToday() {
     <div style="margin-top:16px"><button class="btn go" data-act="custom">Done</button></div>`;
   return head + (said ? `<div class="stack">${said}</div>` : "") + `<div class="stack home">${P.order.filter((k) => C[k] && P.hidden.indexOf(k) < 0).map((k) => C[k]).join("")}</div><p style="margin-top:14px"><button class="back" data-act="custom">Customise this page</button></p>`;
 }
+// The student's next class. The tutor types class times on her own clock, so each one is worked out in her time zone
+// and then shown in the student's.
+function wallToInstant(date, time, tz) {
+  const [y, mo, da] = date.split("-").map(Number), [h, mi] = time.split(":").map(Number), guess = Date.UTC(y, mo - 1, da, h, mi);
+  if (!tz) return new Date(y, mo - 1, da, h, mi);
+  try {
+    const f = new Intl.DateTimeFormat("en-US", { timeZone: tz, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric" });
+    const off = (t) => { const p = {}; f.formatToParts(new Date(t)).forEach((x) => { p[x.type] = +x.value; }); return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute) - t; };
+    let t = guess - off(guess); t = guess - off(t);
+    return new Date(t);
+  } catch (e) { return new Date(y, mo - 1, da, h, mi); }
+}
+function nextClass() {
+  const c = D.classes; if (!c || typeof c !== "object") return null;
+  const tz = c.tz || "", now = Date.now(), skips = Array.isArray(c.skips) ? c.skips : [], out = [];
+  let base = new Date();
+  try { if (tz) { const p = {}; new Intl.DateTimeFormat("en-US", { timeZone: tz, year: "numeric", month: "numeric", day: "numeric" }).formatToParts(base).forEach((x) => { p[x.type] = +x.value; }); base = new Date(p.year, p.month - 1, p.day); } } catch (e) {}
+  for (let n = 0; n < 60; n++) {
+    const d = new Date(base.getFullYear(), base.getMonth(), base.getDate() + n), date = iso(d);
+    (Array.isArray(c.slots) ? c.slots : []).forEach((x) => { if (x.day === d.getDay() && (!x.since || x.since <= date) && skips.indexOf(date) < 0) out.push(Object.assign({ date }, x)); });
+    (Array.isArray(c.extras) ? c.extras : []).forEach((x) => { if (x.date === date) out.push(x); });
+    if (out.length > 6) break;
+  }
+  let local = ""; try { local = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (e) {}
+  const all = out.map((x) => Object.assign({}, x, { at: wallToInstant(x.date, x.time, tz) })).filter((x) => +x.at + x.mins * 60000 > now).sort((a, b) => a.at - b.at);
+  return all[0] ? Object.assign(all[0], { other: !!(tz && local && tz !== local) }) : null;
+}
 // What the tutor said back to one of the student's notes.
 const replyHtml = (n) => { const r = D.replies[String(n.id).slice(0, 40)]; return !r ? "" : r.text ? `<p class="reply"><b>Your tutor:</b> ${esc(r.text)}</p>` : r.seen ? `<p class="reply mut small">Seen by your tutor</p>` : ""; };
 const newReplies = () => D.own.notes.items.filter((n) => { const r = D.replies[String(n.id).slice(0, 40)]; return r && r.text && r.at > (D.own.prefs.replySeen || 0); });
-const HOME = { due: "Today's session", week: "My week", latest: "Latest from class", word: "Word of the day", duo: "Duolingo" };
+const HOME = { due: "Today's session", class: "Next class", week: "My week", latest: "Latest from class", word: "Word of the day", duo: "Duolingo" };
 function homePrefs() {
   const p = D.own.prefs, keys = Object.keys(HOME);
   const has = (k) => typeof k === "string" && Object.prototype.hasOwnProperty.call(HOME, k);
   const order = (Array.isArray(p.order) ? p.order : []).filter((k, n, a) => has(k) && a.indexOf(k) === n);
-  keys.forEach((k) => { if (order.indexOf(k) < 0) order.push(k); });
+  // A card added to the app later slots in where it sits by default, not at the bottom of a saved order.
+  keys.forEach((k, n) => { if (order.indexOf(k) < 0) { const before = keys.slice(0, n).reverse().find((x) => order.indexOf(x) >= 0); order.splice(before ? order.indexOf(before) + 1 : 0, 0, k); } });
   return { order, hidden: (Array.isArray(p.hidden) ? p.hidden : []).filter(has) };
 }
 

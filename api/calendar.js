@@ -37,6 +37,7 @@ module.exports = async (req, res) => {
     const from = plus(new Date().toISOString().slice(0, 10), -1), BY = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
     const now = new Date().toISOString().replace(/[-:]/g, "").slice(0, 15) + "Z";
     const out = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//After-Class//EN", "CALSCALE:GREGORIAN", "X-WR-CALNAME:Mandarin classes", "REFRESH-INTERVAL;VALUE=DURATION:PT30M", "X-PUBLISHED-TTL:PT30M"];
+    const loc = (x) => { const p = String(x.place || "").replace(/[\r\n]+/g, " ").trim().slice(0, 300); return p ? ["LOCATION:" + E(p)].concat(x.where !== "person" && /^https:\/\/\S+$/.test(p) ? ["URL:" + p] : []) : (x.where === "person" ? [] : ["LOCATION:Online"]); };
     const ev = (uid, date, time, mins, name, extra) => out.push("BEGIN:VEVENT", "UID:" + uid + "@after-class", "DTSTAMP:" + now, "DTSTART:" + stampOf(date, time), "DTEND:" + stampOf(date, time, mins), ...extra,
       "SUMMARY:" + E("Mandarin with " + name), "BEGIN:VALARM", "ACTION:DISPLAY", "DESCRIPTION:" + E("Mandarin with " + name), "TRIGGER:-PT15M", "END:VALARM", "END:VEVENT");
     rows.forEach(({ data: s }) => {
@@ -46,10 +47,10 @@ module.exports = async (req, res) => {
         let d = okDate(x.since) && x.since > from ? x.since : from;
         for (let i = 0; i < 7 && dayOf(d) !== +x.day; i++) d = plus(d, 1);
         const ex = skips.filter((k) => k >= from && dayOf(k) === +x.day).map((k) => "EXDATE:" + stampOf(k, x.time));
-        ev(x.id, d, x.time, +x.mins || 60, name, ["RRULE:FREQ=WEEKLY;BYDAY=" + BY[+x.day]].concat(ex));
+        ev(x.id, d, x.time, +x.mins || 60, name, ["RRULE:FREQ=WEEKLY;BYDAY=" + BY[+x.day]].concat(ex, loc(x)));
       });
       (Array.isArray(s.extras) ? s.extras : []).filter((x) => x && okTime(x.time) && okDate(x.date) && x.date >= from)
-        .forEach((x) => ev(x.id, x.date, x.time, +x.mins || 60, name, []));
+        .forEach((x) => ev(x.id, x.date, x.time, +x.mins || 60, name, loc(x)));
     });
     out.push("END:VCALENDAR");
     res.statusCode = 200;

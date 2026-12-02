@@ -779,7 +779,7 @@ function classes(from, to){
     for (let n = from; n <= to; n++) {
       const d = new Date(n0.getFullYear(), n0.getMonth(), n0.getDate() + n), date = isoDay(d);
       const add = x => { if (!validTime(x.time)) return; const [h, m] = x.time.split(":").map(Number), mins = +x.mins || 60, start = new Date(d.getFullYear(), d.getMonth(), d.getDate(), h, m);
-        out.push({ s, n, d, date, start, end: new Date(+start + mins * 60000), mins, off: !x.date && (s.skips || []).includes(date), xid: x.date ? x.id : "", key: s.id + "|" + date + (x.date ? "|" + x.id : "") }); };
+        out.push({ s, n, d, date, start, end: new Date(+start + mins * 60000), mins, where: x.where === "person" ? "person" : "online", place: String(x.place || "").trim(), off: !x.date && (s.skips || []).includes(date), xid: x.date ? x.id : "", key: s.id + "|" + date + (x.date ? "|" + x.id : "") }); };
       (s.slots || []).filter(x => +x.day === d.getDay() && (!x.since || x.since <= date)).forEach(add);
       (s.extras || []).filter(x => x.date === date).forEach(add);
     }
@@ -894,6 +894,7 @@ function setReply(ref, patchIt){
   const st = settings(); if ((st.seenNotes || []).indexOf(k) < 0) { st.seenNotes = (st.seenNotes || []).concat(k).slice(-400); save("settings"); }
   save(s.id); return true;
 }
+function noteZone(){ try { const z = Intl.DateTimeFormat().resolvedOptions().timeZone, st = settings(); if (z && st.tz !== z) { st.tz = z; save("settings"); } } catch (e) {} }
 const unreadAll = () => students().reduce((n, s) => n + unreadNotes(s.id).length, 0);
 function loadInbox(){
   if (!portal()) return;
@@ -925,15 +926,16 @@ function viewToday(){
     const same = i > 0 && list[i - 1].date === c.date;
     return `<div class="ar${live ? " now" : ""}${c.off ? " off" : ""}${open ? " open" : ""}"><button class="arh" data-act="class-open" data-id="${c.key}" aria-expanded="${open}">
         <span class="chip${c.n === 0 ? " today" : ""}${same ? " same" : ""}" aria-hidden="${same}"><small>${DAYS[c.d.getDay()].slice(0, 3)}</small><b>${c.d.getDate()}</b></span>
-        <span class="m"><b>${esc(c.s.name)}</b><span>${c.n === 0 ? "Today, " : c.n === 1 ? "Tomorrow, " : c.n > 7 ? MONTHS[c.d.getMonth()] + ", " : ""}${fmtTime(c.start)}, ${LENGTHS[c.mins] || c.mins + " min"}${c.xid ? ", one-off" : ""}</span></span>
+        <span class="m"><b>${esc(c.s.name)}</b><span>${c.n === 0 ? "Today, " : c.n === 1 ? "Tomorrow, " : c.n > 7 ? MONTHS[c.d.getMonth()] + ", " : ""}${fmtTime(c.start)}, ${LENGTHS[c.mins] || c.mins + " min"}${c.where === "person" ? ", in person" : ""}${c.xid ? ", one-off" : ""}</span></span>
         ${state ? `<span class="tag${state === "To write up" || state === "On now" ? " pen" : ""}">${state}</span>` : ""}${ico("chev")}</button>
       ${open ? `<div class="ara">${acts(c)}<button class="btn sm quiet" data-act="student" data-id="${c.s.id}">${esc(c.s.name)}'s page</button></div>${S.move === c.key && !c.off && !(over && done) ? moveForm(c) : ""}` : ""}</div>`;
   };
   // The next class leads the page: who, when, and the one thing to do about it.
   const live = nx && nx.start <= now, nxPlan = nx ? openPlan(nx.s) : null, when = !nx ? "" : live ? "Until " + fmtTime(nx.end) : (nx.n === 0 ? "Today" : dayLabel(nx.d, nx.n)) + " at " + fmtTime(nx.start);
   const hero = !nx ? "" : `<div class="heroT${live ? " live" : ""}"><span class="lab">${live ? "On now" : "Next class"}</span>
-      <div class="hw">${ini(nx.s)}<div><b>${esc(nx.s.name)}</b><span>${when}${!live && inWords(nx.start - now) ? ", " + inWords(nx.start - now) : ""}</span></div></div>
+      <div class="hw">${ini(nx.s)}<div><b>${esc(nx.s.name)}</b><span>${when}${!live && inWords(nx.start - now) ? ", " + inWords(nx.start - now) : ""}</span><span>${nx.where === "person" ? "In person" + (nx.place ? " at " + esc(nx.place) : "") : "Online"}</span></div></div>
       <div class="actions">${live ? `<button class="btn primary" data-act="class-sheet" data-id="${nx.key}">Write the sheet</button>` : nxPlan ? `<button class="btn primary" data-act="lesson" data-id="${nxPlan.id}">Open the plan</button>` : `<button class="btn primary" data-act="class-plan" data-id="${nx.s.id}">Plan this class</button>`}
+        ${nx.where !== "person" && /^https:\/\/\S+$/.test(nx.place) ? `<a class="btn" href="${esc(nx.place)}" target="_blank" rel="noopener noreferrer">Join</a>` : nx.where === "person" && nx.place ? `<a class="btn" href="https://maps.apple.com/?q=${encodeURIComponent(nx.place)}" target="_blank" rel="noopener noreferrer">Map</a>` : ""}
         <button class="btn" data-act="class-move-hero" data-id="${nx.key}">Move</button><button class="btn quiet" data-act="student" data-id="${nx.s.id}">${esc(nx.s.name)}'s page</button></div>
       ${S.move === nx.key && S.moveAt === "hero" ? moveForm(nx) : ""}</div>`;
   const anyTimes = ss.some(hasSchedule), unset = ss.filter(s => !hasSchedule(s));
@@ -945,7 +947,7 @@ function viewToday(){
   ss.forEach(s => { const ns = unreadNotes(s.id); if (!ns.length) return;
     needs.push(`<div class="need"><span><b>${esc(s.name)} sent ${ns.length > 1 ? ns.length + " notes" : ns[0].kind === "hw" ? "an answer" : "a question"}</b>: ${esc(String(ns[0].text || "").slice(0, 90))}${String(ns[0].text || "").length > 90 ? "…" : ""}</span><span class="acts"><button class="btn sm primary" data-act="inbox-open" data-id="${s.id}">Read</button></span></div>`); });
   const week = all.map(row).join(""), far = classes(8, 90).filter(c => c.xid), later = far.map(row).join("");
-  const addForm = `<div class="addc"><div class="g"><label class="f">Student<select id="ac-who">${ss.map(s => `<option value="${s.id}">${esc(s.name)}</option>`).join("")}</select></label><label class="f">Length<select id="ac-mins">${opts(LENGTHS, "50")}</select></label><label class="f">Day<input type="date" id="ac-date" min="${today()}" value="${today()}"></label><label class="f">Time<input type="time" id="ac-time" value="16:00"></label></div>
+  const addForm = `<div class="addc"><div class="g"><label class="f">Student<select id="ac-who">${ss.map(s => `<option value="${s.id}">${esc(s.name)}</option>`).join("")}</select></label><label class="f">Length<select id="ac-mins">${opts(LENGTHS, "50")}</select></label><label class="f">How<select id="ac-where"><option value="online">Online</option><option value="person">In person</option></select></label><label class="f">Day<input type="date" id="ac-date" min="${today()}" value="${today()}"></label><label class="f">Time<input type="time" id="ac-time" value="16:00"></label></div>
     <div class="actions"><button class="btn sm primary" data-act="class-add-save">Add it</button><button class="btn sm quiet" data-act="class-add">Never mind</button></div></div>`;
   const host = location.host, feed = S.calKey ? "webcal://" + host + "/api/calendar?k=" + S.calKey : "";
   return `<div class="page narrow">${head}
@@ -1114,13 +1116,13 @@ function viewStudent(){
       <p class="hint">Changes save as you type.</p></div>`}
     ${s.example ? "" : `<div class="card" id="times"><h2>Class times</h2>
       ${(s.slots || []).map((x, i) => `<div class="slot"><select data-slot="slots" data-i="${i}" data-f="day" aria-label="Day">${DAYS.map((d, n) => `<option value="${n}"${+x.day === n ? " selected" : ""}>Every ${d}</option>`).join("")}</select>
-        <input type="time" data-slot="slots" data-i="${i}" data-f="time" value="${esc(x.time)}" aria-label="Start time"><select data-slot="slots" data-i="${i}" data-f="mins" aria-label="Length">${opts(LENGTHS, String(x.mins))}</select>
+        <input type="time" data-slot="slots" data-i="${i}" data-f="time" value="${esc(x.time)}" aria-label="Start time"><select data-slot="slots" data-i="${i}" data-f="mins" aria-label="Length">${opts(LENGTHS, String(x.mins))}</select><select data-slot="slots" data-i="${i}" data-f="where" aria-label="Online or in person"><option value="online"${x.where !== "person" ? " selected" : ""}>Online</option><option value="person"${x.where === "person" ? " selected" : ""}>In person</option></select><input data-slot="slots" data-i="${i}" data-f="place" value="${esc(x.place || "")}" placeholder="${x.where === "person" ? "Where you meet" : "Meeting link"}" aria-label="${x.where === "person" ? "Where you meet" : "Meeting link"}" autocomplete="off" style="flex:1 1 180px">
         <button class="x" data-act="slot-del" data-id="slots.${i}" aria-label="Remove this class time">×</button></div>`).join("")}
       ${(s.extras || []).map((x, i) => x.date < today() ? "" : `<div class="slot"><input type="date" data-slot="extras" data-i="${i}" data-f="date" value="${esc(x.date)}" aria-label="Date">
-        <input type="time" data-slot="extras" data-i="${i}" data-f="time" value="${esc(x.time)}" aria-label="Start time"><select data-slot="extras" data-i="${i}" data-f="mins" aria-label="Length">${opts(LENGTHS, String(x.mins))}</select>
+        <input type="time" data-slot="extras" data-i="${i}" data-f="time" value="${esc(x.time)}" aria-label="Start time"><select data-slot="extras" data-i="${i}" data-f="mins" aria-label="Length">${opts(LENGTHS, String(x.mins))}</select><select data-slot="extras" data-i="${i}" data-f="where" aria-label="Online or in person"><option value="online"${x.where !== "person" ? " selected" : ""}>Online</option><option value="person"${x.where === "person" ? " selected" : ""}>In person</option></select><input data-slot="extras" data-i="${i}" data-f="place" value="${esc(x.place || "")}" placeholder="${x.where === "person" ? "Where you meet" : "Meeting link"}" aria-label="${x.where === "person" ? "Where you meet" : "Meeting link"}" autocomplete="off" style="flex:1 1 180px">
         <button class="x" data-act="slot-del" data-id="extras.${i}" aria-label="Remove this class">×</button></div>`).join("")}
       <div class="actions"><button class="btn sm" data-act="slot-add" data-id="slots">Add a weekly time</button><button class="btn sm" data-act="slot-add" data-id="extras">Add a one-off class</button></div>
-      <p class="hint">These fill your Today page. A class you cancel there only skips that one day.</p></div>`}
+      <p class="hint">These fill your Today page. A class you cancel there only skips that one day. ${esc(s.name)} sees the next class on their side, with the link or the place.</p></div>`}
     ${portalCard(s, ls)}
     ${sendCard(s, ls)}
     <div class="card"><h2>Next class</h2>${S.busy && S.busy.prep === s.id ? working("Planning the class…") : `
@@ -1261,7 +1263,7 @@ const ACT = {
     else {
       const [y, m, d] = date.split("-").map(Number), slot = (s.slots || []).find(x => +x.day === new Date(y, m - 1, d).getDay() && validTime(x.time)) || {};
       if (!(s.skips = s.skips || []).includes(date)) s.skips.push(date);
-      (s.extras = s.extras || []).push({ id: newId("k"), date: nd, time: nt, mins: +slot.mins || 50, from: date });
+      (s.extras = s.extras || []).push({ id: newId("k"), date: nd, time: nt, mins: +slot.mins || 50, from: date, where: slot.where === "person" ? "person" : "online", place: slot.place || "" });
     }
     save(sid); S.move = ""; S.moveAt = ""; S.openRow = ""; const [y2, m2, d2] = nd.split("-").map(Number);
     toast(`Moved to ${DAYS[new Date(y2, m2 - 1, d2).getDay()]} ${d2} ${MONTHS[m2 - 1]}.`);
@@ -1270,7 +1272,8 @@ const ACT = {
   "class-add-save"(){
     const s = docs[($("#ac-who") || {}).value], nd = ($("#ac-date") || {}).value, nt = ($("#ac-time") || {}).value, mins = +($("#ac-mins") || {}).value || 50;
     if (!s || !/^\d{4}-\d{2}-\d{2}$/.test(nd || "") || !validTime(nt) || nd < today()) { toast("Pick the student, day and time."); return "norender"; }
-    (s.extras = s.extras || []).push({ id: newId("k"), date: nd, time: nt, mins }); save(s.id); S.addClass = false; toast("Class added.");
+    const wh = ($("#ac-where") || {}).value === "person" ? "person" : "online", last = (s.slots || []).concat(s.extras || []).filter(x => (x.where === "person" ? "person" : "online") === wh && x.place).slice(-1)[0];
+    (s.extras = s.extras || []).push({ id: newId("k"), date: nd, time: nt, mins, where: wh, place: last ? last.place : "" }); save(s.id); noteZone(); S.addClass = false; toast(wh === "person" && !last ? "Class added. Add where you meet on their page." : "Class added.");
   },
   "cal-reset"(){ fetch("api/calendar", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: "{}" }).then(r => (r.ok ? r.json() : Promise.reject())).then(j => { S.calKey = j.k; toast("New address made. The old one has stopped working, so subscribe again on your phone."); render(); }, () => toast("Couldn't reset it. Check your connection.")); return "norender"; },
   "cal-copy"(){ const t = "webcal://" + location.host + "/api/calendar?k=" + S.calKey;
@@ -1414,7 +1417,8 @@ document.addEventListener("input", ev => {
   if (el.hasAttribute("data-revise")) { S.revise = el.value; return; }
   if (el.hasAttribute("data-prep")) { S.prepTopic = el.value; return; }
   if (el.hasAttribute("data-slot")) { const s = docs[S.studentId], x = s && (s[el.getAttribute("data-slot")] || [])[+el.getAttribute("data-i")]; if (!x) return;
-    const f = el.getAttribute("data-f"); x[f] = f === "day" || f === "mins" ? +el.value : el.value; if (f === "day") x.since = today(); save(s.id); return; }
+    const f = el.getAttribute("data-f"); x[f] = f === "day" || f === "mins" ? +el.value : f === "place" ? el.value.slice(0, 300) : el.value; if (f === "day") x.since = today(); save(s.id); noteZone();
+    if (f === "where") render(); return; }
   if (el.hasAttribute("data-set")) { settings()[el.getAttribute("data-set")] = el.value; save("settings"); return; }
   if (el.hasAttribute("data-sbind")) {
     const s = docs[el.getAttribute("data-sid")]; if (!s) return;
