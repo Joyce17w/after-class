@@ -1,7 +1,48 @@
 {
-  "functions": { "api/draft.js": { "maxDuration": 300 } },
-  "rewrites": [{ "source": "/s", "destination": "/student.html" }],
+  "functions": {
+    "api/draft.js": {
+      "maxDuration": 300
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/s",
+      "destination": "/student.html"
+    }
+  ],
   "headers": [
-    { "source": "/sw.js", "headers": [{ "key": "Cache-Control", "value": "no-cache" }] }
+    {
+      "source": "/sw.js",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache"
+        }
+      ]
+    }
+  ],
+  "redirects": [
+    {
+      "source": "/((?!api/).*)",
+      "has": [
+        {
+          "type": "host",
+          "value": "after-class-sandy.vercel.app"
+        }
+      ],
+      "destination": "https://kewai.app/$1",
+      "permanent": false
+    },
+    {
+      "source": "/((?!api/).*)",
+      "has": [
+        {
+          "type": "host",
+          "value": "www.kewai.app"
+        }
+      ],
+      "destination": "https://kewai.app/$1",
+      "permanent": false
+    }
   ]
 }
