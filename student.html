@@ -642,7 +642,7 @@ function vMine() {
       <div class="row" style="align-items:flex-end;margin:8px 0"><label class="f">Or a Google Docs or Sheets link<input id="c-link" inputmode="url" autocapitalize="off" autocomplete="off" placeholder="https://docs.google.com/…"></label><button class="btn plain" data-act="card-link"${S.busy === "imp" ? " disabled" : ""}>${S.busy === "imp" ? "Reading…" : "Read it"}</button></div>
       <p class="mut small">The Google file has to be shared as "Anyone with the link".</p>
       <textarea id="c-list" rows="5" aria-label="Or paste your flashcards" placeholder="Or paste them here, one card per line:&#10;苹果, píngguǒ, apple"></textarea><div style="margin-top:8px"><button class="btn plain" data-act="card-list">Look through these</button></div></details>`}
-    ${items.length ? `<div class="row" style="margin-top:4px"><b class="grow">${WORDS(items.length)} added</b>${items.length > 6 ? `<input id="c-q" type="search" placeholder="Find a word" aria-label="Find a word" autocomplete="off" style="flex:0 1 220px">` : ""}</div>
+    ${items.length ? `<div class="row" style="margin-top:4px"><b style="flex:1 0 auto;white-space:nowrap">${WORDS(items.length)} added</b>${items.length > 6 ? `<input id="c-q" type="search" placeholder="Find a word" aria-label="Find a word" autocomplete="off" style="flex:1 1 180px;max-width:320px">` : ""}</div>
       <div class="words mine${S.wordsOpen ? " all" : ""}" id="wlist">${items.map((c) => `<div class="word"><span class="h">${esc(c.h)}</span><span class="grow"><span class="p">${esc(c.p)}</span> ${esc(c.m)}</span><button class="x" data-act="card-del" data-id="${esc(c.id)}" aria-label="Remove ${esc(c.h)}">×</button></div>`).join("")}</div>
       <div class="row">${items.length > 6 ? `<button class="btn plain" data-act="words-toggle">${S.wordsOpen ? "Show fewer" : "Show all " + items.length}</button>` : ""}<span class="grow"></span>
         ${items.length > 3 ? (S.wipeAsk ? `<span class="small">Remove all ${items.length}? This can't be undone.</span><button class="btn" data-act="words-wipe">Yes, remove them</button><button class="btn plain" data-act="words-wipe-ask">Keep them</button>` : `<button class="back" data-act="words-wipe-ask">Remove all</button>`) : ""}</div>` : ""}</div>`;
@@ -766,7 +766,7 @@ function parseCards(text) {
       return !!ok[w.length]; });
   };
   const strip = (x) => String(x || "").replace(/\[sound:[^\]]*\]/g, " ").replace(/<[^>]*>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
-  const split = (l) => { const out = []; let cur = "", q = false; l = l.replace(/\s[-–—=]\s/g, ",");
+  const split = (l) => { const out = []; let cur = "", q = false; l = l.replace(/\s[-–—=:]\s|[：|]/g, ",");
     for (let i = 0; i < l.length; i++) { const ch = l[i];
       if (ch === '"') { if (q && l[i + 1] === '"') { cur += '"'; i++; } else q = !q; }
       else if (!q && /[,;，；]/.test(ch)) { out.push(cur); cur = ""; } else cur += ch; }
@@ -781,9 +781,16 @@ function parseCards(text) {
     const h = find(/character|hanzi|chinese|simplified|traditional|term|word|front|headword/), p = find(/pinyin|pronunc|reading|romani/), m = find(/meaning|definition|english|translation|gloss|back/);
     if (h >= 0 && (p >= 0 || m >= 0)) map = { h, p, m };
   }
-  const rows = []; let skipped = 0;
+  const rows = []; let skipped = 0, open = null, taken = 0;
   lines.forEach((l, n) => {
     const all = cells(l);
+    // A line with no Chinese, straight after a line that was only characters, belongs to that word.
+    if (open && taken < 2 && !CJK.test(l) && l.trim().length <= 160) {
+      const t = strip(l);
+      if (!open.p && TONE.test(t) && isPy(t.replace(/[()（）\[\]]/g, ""))) { open.p = t.replace(/[()（）\[\]]/g, ""); taken++; return; }      // pinyin is told from a meaning by its tone marks
+      if (!open.m && t) { open.m = t; taken++; return; }
+    }
+    open = null; taken = 0;
     if (map && n === 0) return;
     if (map && CJK.test(all[map.h] || "")) {
       let h0 = all[map.h], p0 = map.p >= 0 ? all[map.p] || "" : "";
@@ -793,14 +800,20 @@ function parseCards(text) {
     const cols = all.filter(Boolean), hi = cols.findIndex((c) => CJK.test(c));
     if (hi < 0) { skipped++; return; }
     let h = cols[hi], p = ""; const rest = cols.filter((c, i) => i !== hi);
-    const one = /^([㐀-鿿豈-﫿·\s]+?)\s*[(（\[]?\s*([a-zāáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜü][a-zāáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜü:\s\d'’]*?)\s*[)）\]]?$/i.exec(h);
-    if (one && (TONE.test(one[2]) || isPy(one[2]))) { h = one[1].trim(); p = one[2].trim(); }      // "苹果 (píngguǒ)" in one column
+    const br = /^([㐀-鿿豈-﫿·\s]+?)\s*[(（\[]\s*([^)）\]]{1,60})\s*[)）\]]\s*(.*)$/.exec(h);      // "苹果 (píngguǒ) apple" in one cell
+    if (br && (TONE.test(br[2]) || isPy(br[2]))) { h = br[1].trim(); p = br[2].trim(); if (br[3]) rest.unshift(br[3].replace(/^[-–—:=]\s*/, "")); }
+    else { const sp = /^([㐀-鿿豈-﫿·]+)\s+(\S.*)$/.exec(h);                                          // "生活 shēnghuó life" in one cell
+      if (sp && !CJK.test(sp[2])) { const w = sp[2].split(/\s+/), bare1 = (x) => x.replace(/[()（）\[\],;.]/g, ""); let n = 0;
+        while (n < w.length && isPy(bare1(w[n])) && TONE.test(w[n])) n++;
+        if (!n && isPy(sp[2])) n = w.length;                                                                         // pinyin typed without tones, and nothing else
+        if (n) { h = sp[1]; p = w.slice(0, n).map(bare1).join(" "); if (w.length > n) rest.unshift(w.slice(n).join(" ").replace(/^[-–—:=]\s*/, "").replace(/^[(（\[](.*)[)）\]]$/, "$1")); } } }
     if (!p) {
       let pi = rest.findIndex((c) => isPy(c) && TONE.test(c));
       if (pi < 0 && rest.length >= 2) pi = rest.findIndex(isPy);                                    // pinyin typed without tones
       if (pi >= 0) p = rest.splice(pi, 1)[0];
     }
-    rows.push({ h, p, m: rest.join("; ") });
+    const made = { h, p, m: rest.join("; ") }; rows.push(made);
+    if (!made.p || !made.m) { open = made; taken = 0; }                // the next line or two may fill it in
   });
   return { rows, skipped };
 }

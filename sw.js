@@ -1,7 +1,7 @@
 // Keeps the app opening when the phone is offline. Online, files always come fresh
 // from the server; the saved copy is only the fallback. Drafting still needs a connection.
 // Bump CACHE when the list of files changes.
-const CACHE = 'after-class-v30';
+const CACHE = 'after-class-v31';
 const ASSETS = ['./', 'index.html', 'platform.js', 'sheet.js', 'accent.js', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', (event) => {

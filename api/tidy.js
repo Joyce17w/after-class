@@ -1,12 +1,13 @@
 // Tidies a vocabulary list a student is bringing in: fills in missing pinyin and meanings, and leaves out
 // lines that are not words (headings, page numbers and the like).
 // POST {rows: [[characters, pinyin, meaning], ...]}  ->  {rows: [{h, p, m}, ...], dropped}
-// The Anthropic key stays on the server. Each student can have a limited number of lines tidied per day.
+// The Anthropic key stays on the server. Each student can have a limited number of lines tidied per day,
+// and there is a ceiling for all students together, so the cost to the tutor is bounded whatever anyone does.
 const { db, send, currentStudent, ownRequest, studentOwner } = require("./_lib");
 const mod = require("@anthropic-ai/sdk");
 const Anthropic = mod.default || mod;
 
-const MODEL = "claude-opus-5-5", PER_CALL = 100, PER_DAY = 1500;
+const MODEL = "claude-opus-5-5", PER_CALL = 100, PER_DAY = 1500, ALL_DAY = 12000;      // lines per student, and for everyone together, each day
 const CJK = /[㐀-鿿豈-﫿]/;
 const cell = (v, max) => String(v == null ? "" : v).replace(/[\t\r\n]+/g, " ").trim().slice(0, max);
 
@@ -35,12 +36,18 @@ module.exports = async (req, res) => {
     const rows = raw.filter((r) => Array.isArray(r)).map((r) => [cell(r[0], 60), cell(r[1], 80), cell(r[2], 160)]).filter((r) => CJK.test(r[0]));
     if (!rows.length) return send(res, 200, { rows: [], dropped: raw.length });
 
-    // A daily allowance per student, counted on the server.
-    const owner = studentOwner(me.id), today = new Date().toISOString().slice(0, 10);
-    const used = await pool.query("select data from docs where owner = $1 and id = 'usage'", [owner]);
-    const u = used.rows[0] && used.rows[0].data && used.rows[0].data.day === today ? Number(used.rows[0].data.lines) || 0 : 0;
-    if (u + rows.length > PER_DAY) return send(res, 429, { error: "daily_limit" });
-    await pool.query("insert into docs (owner, id, data) values ($1, 'usage', $2) on conflict (owner, id) do update set data = excluded.data, updated_at = now()", [owner, JSON.stringify({ day: today, lines: u + rows.length })]);
+    // A daily allowance per student, and one across all students, counted on the server. Each count is taken and raised
+    // in a single statement, so requests sent at the same moment cannot slip past it together.
+    const today = new Date().toISOString().slice(0, 10);
+    const spend = async (owner, id, n) => (await pool.query(
+      `insert into docs (owner, id, data) values ($1, $2, jsonb_build_object('day', $3::text, 'lines', $4::int))
+       on conflict (owner, id) do update set updated_at = now(), data = jsonb_build_object('day', $3::text, 'lines',
+         case when docs.data->>'day' = $3::text then coalesce((docs.data->>'lines')::int, 0) + $4::int else $4::int end)
+       returning (data->>'lines')::int as lines`, [owner, id, today, n])).rows[0].lines;
+    const mine = await spend(studentOwner(me.id), "usage", rows.length);
+    if (mine > PER_DAY) { await spend(studentOwner(me.id), "usage", -rows.length); return send(res, 429, { error: "daily_limit" }); }
+    const all = await spend("sys", "tidy", rows.length);
+    if (all > ALL_DAY) { await spend("sys", "tidy", -rows.length); await spend(studentOwner(me.id), "usage", -rows.length); return send(res, 429, { error: "daily_limit" }); }
 
     const st = await pool.query("select data->>'lang' as lang from docs where owner = 'tutor' and id = $1", [me.id]);
     const lang = cell((st.rows[0] && st.rows[0].lang) || "English", 30).replace(/[^\p{L} ]/gu, "") || "English";

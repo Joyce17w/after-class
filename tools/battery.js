@@ -113,5 +113,25 @@ async function call(j, method, path, body, headers) {
   const oldK = r.j.k, k2 = (await call(T, "POST", "/api/calendar", {})).j.k;
   ok("resetting the calendar address retires the old one", k2 && k2 !== oldK && (await call(null, "GET", "/api/calendar?k=" + oldK)).s === 404 && (await call(null, "GET", "/api/calendar?k=" + k2)).s === 200);
   ok("a student can't reset the calendar address", (await call(S, "POST", "/api/calendar", {})).s === 401);
+
+  // ---------- newer features: replies, the tidy step, the link's address ----------
+  await call(T, "PUT", "/api/docs?id=sa", { data: { id: "sa", kind: "student", name: "Ana", level: "hsk1", lang: "English", memory: [], script: "simplified", pinyin: "all", about: "PRIVATE-ABOUT", replies: { n1: { text: "Sure <b>x</b>", seen: true, at: 5, secret: "LEAK" }, junk: "x" } } });
+  r = await call(S, "GET", "/api/student"); ok("student gets replies, cleaned", r.j.replies && r.j.replies.n1 && r.j.replies.n1.text === "Sure <b>x</b>" && !("secret" in r.j.replies.n1) && !r.j.replies.junk, r.j.replies);
+  ok("...and still nothing private", !/PRIVATE-ABOUT|LEAK/.test(r.t));
+  r = await call(S, "PUT", "/api/student?doc=replies", { data: { n1: { text: "forged" } } }); ok("a student can't write replies", r.s === 400, r.s);
+  r = await call(jar(), "POST", "/api/student", { token: la3.token }); ok("link sign-in reports the address", r.s === 200 && r.j.slug === la3.slug, r.j);
+  r = await call(anon, "POST", "/api/tidy", { rows: [["外", "", ""]] }); ok("anonymous can't use the tidy step", r.s === 401, r.s);
+  r = await call(S, "POST", "/api/tidy", { rows: "x" }); ok("tidy refuses a non-list", r.s === 400, r.s);
+  r = await call(S, "POST", "/api/tidy", { rows: Array.from({ length: 101 }, () => ["外", "", ""]) }); ok("tidy refuses over 100 rows", r.s === 400, r.s);
+  r = await call(S, "POST", "/api/tidy", { rows: [["外", "", ""]] }, { Origin: "https://evil.example" }); ok("tidy refuses another site", r.s === 403, r.s);
+  if (process.env.TIDY_FAKE === "1") {
+    r = await call(S, "POST", "/api/tidy", { rows: [["外", "", ""], ["第一课", "", ""], ["no chinese", "", ""], [null, 5, {}], ["苹果", "píngguǒ", "apple"]] });
+    ok("tidy fills blanks, keeps given meanings, drops non-words", r.s === 200 && r.j.rows.length === 2 && r.j.rows[1].m === "apple" && r.j.rows[0].p, r.j);
+    const lot = Array.from({ length: 100 }, (_, i) => [String.fromCharCode(0x4e00 + i), "", ""]);
+    const many = await Promise.all(Array.from({ length: 30 }, () => call(S, "POST", "/api/tidy", { rows: lot })));
+    const through = many.filter((x) => x.s === 200).length;
+    ok("the daily allowance holds against 30 requests at once", through <= 15 && many.every((x) => x.s === 200 || x.s === 429), { through, codes: [...new Set(many.map((x) => x.s))] });
+    r = await call(S, "GET", "/api/student"); ok("the allowance record never reaches the student", !("usage" in r.j.own));
+  }
   console.log("\n" + pass + " passed, " + fail + " failed"); bad.forEach((b) => console.log("FAILED:", b));
 })().catch((e) => { console.error("battery crashed", e); process.exit(1); });
