@@ -95,6 +95,9 @@ svg.i{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-widt
 @media (prefers-color-scheme: dark){ :root[data-accent]:not([data-theme="light"]){--pen:color-mix(in oklab,var(--acc) 55%,#fff);--pen-soft:color-mix(in oklab,var(--acc) 22%,var(--surface))} }
 :root[data-accent][data-theme="dark"]{--pen:color-mix(in oklab,var(--acc) 55%,#fff);--pen-soft:color-mix(in oklab,var(--acc) 22%,var(--surface))}
 .asw{width:34px;height:34px;border-radius:50%;border:3px solid var(--surface);background:var(--c);box-shadow:0 0 0 1.5px color-mix(in srgb,var(--ink) 40%,transparent)}
+.way{display:flex;flex-direction:column;gap:6px;padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:var(--soft)}
+.way>b{font-weight:600}
+.way .kv{display:flex;gap:12px;align-items:baseline}.way .kv span{color:var(--muted);width:64px;flex:none;font-size:13.5px}.way .kv b{font-size:17px;overflow-wrap:anywhere}
 .btn.see{flex:none;gap:6px}
 .btn.see span{white-space:nowrap}
 .asw[aria-pressed="true"]{box-shadow:0 0 0 2.5px var(--ink)}
@@ -1524,12 +1527,18 @@ function portalCardInner(s, ls){
   const keys = Object.keys(box), knownN = keys.filter(k => box[k] && box[k].b >= 3).length, last = days[days.length - 1];
   const gap = last ? Math.round((new Date(today() + "T00:00") - new Date(last + "T00:00")) / 864e5) : -1;
   const pic = duo && typeof duo.img === "string" && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(duo.img) ? duo.img : "";
-  h += `<label class="f">One-tap link (opens without the code)<input id="plink" readonly value="${esc(portal().link(st.token))}" onfocus="this.select()"></label>
-    ${st.slug ? (S.slugEdit === s.id ? `<div class="slot"><label class="f">Their address: ${esc(location.host)}/<input id="slug-in" value="${esc(st.slug)}" autocapitalize="off" autocomplete="off" spellcheck="false" style="width:12em"></label><button class="btn sm primary" data-act="slug-save">Save</button><button class="btn sm quiet" data-act="slug-edit">Never mind</button></div><p class="hint">Small letters, numbers and dashes, at least two characters.</p>`
-      : `<p>Their address: <b style="font-size:17px">${esc(portal().address(st.slug))}</b> <button class="btn sm" data-act="slug-copy">Copy</button> <button class="btn sm quiet" data-act="slug-edit">Change</button></p><p class="hint">Easy to say or type. It asks for their code the first time, then remembers them.</p>`) : ""}
-    ${st.code ? `<p>Their code for the front door: <b style="font-size:17px;letter-spacing:.08em">${esc(String(st.code).slice(0, 4))}-${esc(String(st.code).slice(4))}</b></p>` : ""}
-    <div class="actions"><button class="btn sm primary" data-act="portal-copy">Copy link</button><button class="btn sm" data-act="portal-make">Replace with a new link</button><button class="btn sm" data-act="portal-off">Turn off</button></div>
-    <p class="hint">Anyone with this link or code can open ${name}'s side, so send it only to them. A new link stops the old link and code working.</p>
+  const codeTxt = st.code ? esc(String(st.code).slice(0, 4)) + "-" + esc(String(st.code).slice(4)) : "";
+  h += `<h2 style="margin-top:8px">How ${name} gets in</h2>
+    <div class="way"><b>Send them a link</b><span class="hint">The easy way. One tap opens their side, with nothing to type.</span>
+      <input id="plink" readonly value="${esc(portal().link(st.token))}" onfocus="this.select()" aria-label="Their link">
+      <div class="actions"><button class="btn sm primary" data-act="portal-copy">Copy link</button></div></div>
+    ${st.slug && st.code ? `<div class="way"><b>Or tell them an address and a code</b><span class="hint">For saying out loud or writing on paper. They type the code once and the page remembers them.</span>
+      ${S.slugEdit === s.id ? `<div class="slot"><label class="f">Address: ${esc(location.host)}/<input id="slug-in" value="${esc(st.slug)}" autocapitalize="off" autocomplete="off" spellcheck="false" style="width:12em"></label><button class="btn sm primary" data-act="slug-save">Save</button><button class="btn sm quiet" data-act="slug-edit">Never mind</button></div><span class="hint">Small letters, numbers and dashes, at least two characters.</span>`
+      : `<p class="kv"><span>Address</span><b>${esc(portal().address(st.slug))}</b></p><p class="kv"><span>Code</span><b style="letter-spacing:.08em">${codeTxt}</b></p>
+        <div class="actions"><button class="btn sm" data-act="slug-copy">Copy address</button><button class="btn sm quiet" data-act="slug-edit">Change address</button></div>`}</div>` : ""}
+    <p class="hint">Both open the same page. Anyone who has the link, or the address and code, can open ${name}'s side, so send them only to ${name}.</p>
+    <div class="actions"><button class="btn sm" data-act="portal-make">Replace the link and code</button><button class="btn sm" data-act="portal-off">Turn off ${name}'s side</button></div>
+    <p class="hint">Replacing stops the old link and code working, on every device.</p>
     <p>${sheets.length ? `${on} of ${sheets.length} ${on === 1 ? "is" : "are"} on their side.` : "No sheets yet."} ${on < sheets.length ? `<button class="btn sm" data-act="portal-share-all">Share all ${sheets.length}</button>` : ""}</p>
     <p class="hint">Share one sheet at a time with the tick box beside the sheet. Class plans and your notes are never shown.</p>
     <h2 style="margin-top:6px">What ${name} has done</h2>
