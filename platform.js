@@ -56,7 +56,9 @@
   var cloud = false, cache = null;
   function api(path, o) { return fetch(path, Object.assign({ credentials: "same-origin", cache: "no-store" }, o)); }
   function send(method, path, body, signal) {
-    return api(path, { method: method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}), signal: signal });
+    var text = JSON.stringify(body || {});
+    // keepalive lets a small save finish even if the page is left straight afterwards
+    return api(path, { method: method, headers: { "Content-Type": "application/json" }, body: text, signal: signal, keepalive: !signal && text.length < 60000 });
   }
   function flag(on) { try { on ? localStorage.setItem(SIGNED, "1") : localStorage.removeItem(SIGNED); } catch (e) {} }
   function expired() { flag(false); location.reload(); return new Promise(function () {}); }

@@ -118,6 +118,8 @@ h2{font-size:17px;font-weight:600}
 .shr{display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--line)}
 .shr .item{border-bottom:0;flex:1;min-width:0}
 .shr .btn{flex:none;font-size:14px;padding:6px 12px;min-height:40px}
+#pv .note{white-space:pre-line;overflow-wrap:anywhere}
+#pv .note a{color:inherit}
 /* forms */
 label.f{display:flex;flex-direction:column;gap:4px;font-size:14px;color:var(--mut);flex:1 1 140px}
 input,textarea,select{border:1.5px solid var(--line);border-radius:10px;padding:10px 12px;background:#fff;color:var(--ink);font-size:16px;width:100%}
@@ -288,7 +290,7 @@ function sheetHtml(sh) {
   if (st.brand) b += `<p class="brand">${esc(st.brand)}</p>`;
   b += `<h1>${esc(r.title || "Class review")}</h1><p class="meta">${s.name ? `<span>${esc(s.name)}</span>` : ""}<span>${esc(zhDate(sh.date))}</span></p></header>`;
   b += `<div class="tools">${wordPy ? `<button type="button" data-t="py" data-label="pinyin">Hide pinyin</button>` : ""}<button type="button" data-t="en" data-label="meanings">Hide meanings</button>${vocab.length ? `<button type="button" data-t="cards">Flashcards</button>` : ""}</div>`;
-  if (r.note) b += `<p class="note">${esc(r.note)}</p>`;
+  if (r.note) b += `<p class="note">${esc(r.note).replace(/https?:\/\/[^\s<]+[^\s<.,;:!?)"']/g, (u) => `<a href="${u}" target="_blank" rel="noopener noreferrer">${u}</a>`)}</p>`;
   if (vocab.length) b += `<section>${h2(L.w, "New words")}<table>${vocab.map((v) => `<tr data-w="${esc(v.hanzi)}" data-p="${wordPy ? esc(v.pinyin) : ""}" data-m="${esc(v.meaning)}"><td class="w zh" data-say="${esc(v.hanzi)}">${esc(v.hanzi)}</td>${wordPy ? `<td class="p">${esc(v.pinyin)}</td>` : ""}<td class="m"><span>${esc(v.meaning)}</span>${v.note ? `<span class="wn">${esc(v.note)}</span>` : ""}</td></tr>`).join("")}</table></section>`;
   if (sents.length) b += `<section>${h2(L.s, "Sentences")}<div class="lines">${sents.map(ln).join("")}</div></section>`;
   if (gram.length) b += `<section>${h2(L.g, "Grammar")}${gram.map((g) => `<div class="g"><p class="pat">${esc(g.pattern)}</p><p class="ex">${esc(g.explanation)}</p><div class="lines">${arr(g.examples).filter((e) => e && e.hanzi).map(ln).join("")}</div></div>`).join("")}</section>`;
@@ -380,7 +382,8 @@ function vToday() {
       <div class="bar" aria-hidden="true"><i style="width:${Math.round(100 * kn / cs.length)}%"></i></div><p class="small mut">${kn} of ${cs.length} words known well</p></div>`;
   }
   if (last) {
-    h += `<div class="box"><p class="small mut">Latest class, ${esc(nice(last.date))}</p><h2>${esc(last.review.title || "Class review")}</h2>`;
+    h += `<div class="box"><p class="small mut">${last.extra ? "New from your tutor" : "Latest class"}, ${esc(nice(last.date))}</p><h2>${esc(last.review.title || "Class review")}</h2>`;
+    if (last.extra && last.review.note) h += `<p class="pre">${esc(String(last.review.note).slice(0, 160))}${String(last.review.note).length > 160 ? "…" : ""}</p>`;
     if (last.review.homework) h += `<p class="small mut" style="margin-top:6px">Before next class</p><p class="pre">${esc(last.review.homework)}</p>`;
     if (last.review.homework) { const sent = D.own.notes.items.filter((n) => n.kind === "hw" && n.sheet === last.id);
       h += `${sent.map((n) => `<div class="note"><span class="grow"><span class="small mut">You sent, ${esc(nice(n.date))}</span><p>${esc(n.text)}</p></span></div>`).join("")}

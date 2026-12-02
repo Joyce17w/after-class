@@ -56,7 +56,7 @@ module.exports = async (req, res) => {
       const own = await pool.query("select id, data from docs where owner = $1", [owner]);
       const mine = {};
       own.rows.forEach((r) => { mine[r.id] = r.data; });
-      const sheet = (r) => ({ id: r.id, date: r.data.date || "", review: r.data.review || {} });
+      const sheet = (r) => ({ id: r.id, date: r.data.date || "", extra: r.data.extra === true, review: r.data.review || {} });
       const byDate = (a, b) => (a.date < b.date ? 1 : -1);
       const out = {
         student: { name: s.name || "", script: s.script || "simplified", pinyin: s.pinyin || "all" },

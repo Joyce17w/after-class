@@ -360,6 +360,15 @@ label.f{font-size:12.5px}
 .agr.off .t,.agr.off .w{opacity:.5;text-decoration:line-through}
 .agd{font-size:12.5px;color:var(--muted);font-weight:500;padding:14px 0 0}
 .agd+.agr{border-top:0;padding-top:6px}
+.mv{display:flex;gap:8px 10px;align-items:flex-end;flex-wrap:wrap;padding:4px 0 14px}
+.mv input,.mv select{width:auto}
+.needs{display:flex;flex-direction:column}
+.need{display:flex;gap:6px 12px;align-items:center;flex-wrap:wrap;padding:10px 0;border-top:1px solid var(--rule)}
+.need:first-child{border-top:0;padding-top:0}.need:last-child{padding-bottom:0}
+.need>span:first-child{flex:1 1 220px;min-width:0;overflow-wrap:anywhere}
+.need .acts{display:flex;gap:6px;margin-left:auto}
+details.setup>summary{font-size:14px;font-weight:600;color:var(--ink)}
+details.setup[open]>summary{margin-bottom:10px}
 .ag>.agd:first-child{padding-top:0}
 .next{display:flex;flex-direction:column;gap:2px}
 .next b{font-size:19px;font-weight:600;letter-spacing:-.015em}
@@ -492,7 +501,7 @@ const EX_LESSON = { id: "ex-lesson", kind: "lesson", example: true, studentId: "
 
 /* ---------- state ---------- */
 const docs = {};
-const S = { portal: {}, ready: false, loadErr: false, mode: "", view: "today", forDate: "", q: "", fStudent: "", fKind: "", sheetBy: "", open: {}, studentId: null, lessonId: null, box: "", photos: [], forId: null,
+const S = { inbox: {}, calKey: "", move: "", addClass: false, sendPick: false, sent: "", portal: {}, ready: false, loadErr: false, mode: "", view: "today", forDate: "", q: "", fStudent: "", fKind: "", sheetBy: "", open: {}, studentId: null, lessonId: null, box: "", photos: [], forId: null,
   tryIt: false, imp: { text: "", files: [], forId: null, busy: null, result: null, err: "" }, adding: false, justAdded: null, confirm: null, busy: null, err: "", revise: "", prepTopic: "", textOut: "", focusPath: "" };
 const settings = () => docs.settings || (docs.settings = { kind: "settings", tutorName: "", brand: "", signoff: "", voice: "", lang: "English", accent: "ink" });
 const students = () => Object.values(docs).filter(d => d.kind === "student").sort((a, b) => a.name.localeCompare(b.name));
@@ -517,7 +526,10 @@ function save(id){
   const e = q[id] || (q[id] = {});
   setSaved("Saving…"); clearTimeout(e.t); e.t = setTimeout(() => flush(id), 700);
 }
+// Leaving the page (for a student's side, say) must not drop a save that was still waiting.
+window.addEventListener("pagehide", () => { for (const id in q) if (q[id].t) { clearTimeout(q[id].t); q[id].t = 0; flush(id); } });
 async function flush(id){
+  if (q[id]) q[id].t = 0;
   const e = q[id]; if (!docs[id]) return;
   if (e.writing) { e.again = true; return; }
   e.writing = true;
@@ -554,6 +566,10 @@ async function load(){
   if (back && docs[back] && docs[back].kind === "student") { S.studentId = back; S.view = "student"; }
   if (back) history.replaceState(null, "", location.pathname);
   S.ready = true; render();
+  if (portal()) {
+    const get = u => fetch(u, { credentials: "same-origin", cache: "no-store" }).then(r => (r.ok ? r.json() : null)).catch(() => null);
+    Promise.all([get("api/invite?student=_all"), get("api/calendar?link=1")]).then(([a, c]) => { if (a && a.notes) S.inbox = a.notes; if (c && c.k) S.calKey = c.k; if (S.view === "today") render(); });
+  }
 }
 
 /* ---------- drafting ---------- */
@@ -1196,15 +1212,15 @@ function classes(from, to){
     for (let n = from; n <= to; n++) {
       const d = new Date(n0.getFullYear(), n0.getMonth(), n0.getDate() + n), date = isoDay(d);
       const add = x => { if (!validTime(x.time)) return; const [h, m] = x.time.split(":").map(Number), mins = +x.mins || 60, start = new Date(d.getFullYear(), d.getMonth(), d.getDate(), h, m);
-        out.push({ s, n, d, date, start, end: new Date(+start + mins * 60000), mins, off: (s.skips || []).includes(date), key: s.id + "|" + date }); };
+        out.push({ s, n, d, date, start, end: new Date(+start + mins * 60000), mins, off: !x.date && (s.skips || []).includes(date), xid: x.date ? x.id : "", key: s.id + "|" + date + (x.date ? "|" + x.id : "") }); };
       (s.slots || []).filter(x => +x.day === d.getDay() && (!x.since || x.since <= date)).forEach(add);
       (s.extras || []).filter(x => x.date === date).forEach(add);
     }
   });
   return out.sort((a, b) => a.start - b.start);
 }
-const sheetFor = c => lessonsOf(c.s.id).some(l => !l.prep && l.date === c.date);
-const openPlan = s => { const l = lessonsOf(s.id)[0]; return l && l.prep ? l : null; };
+const sheetFor = c => lessonsOf(c.s.id).some(l => !l.prep && !l.extra && l.date === c.date);
+const openPlan = s => { const l = lessonsOf(s.id).find(x => !x.extra); return l && l.prep ? l : null; };
 const toWrite = () => classes(-7, 0).filter(c => !c.off && c.end < new Date() && !sheetFor(c));
 function inWords(ms){ const m = Math.round(ms / 60000), h = Math.round(m / 60); return m < 1 ? "now" : m < 60 ? "in " + m + " min" : h < 24 ? "in " + h + (h === 1 ? " hour" : " hours") : ""; }
 function icsText(){
@@ -1221,7 +1237,7 @@ function icsText(){
       const skips = (s.skips || []).filter(k => k >= today() && at(k, x.time).getDay() === +x.day).map(k => "EXDATE:" + dt(at(k, x.time)));
       ev(x.id, at(isoDay(d), x.time), +x.mins || 60, s.name, ["RRULE:FREQ=WEEKLY;BYDAY=" + BY[+x.day], ...skips]); n++;
     });
-    (s.extras || []).filter(x => validTime(x.time) && x.date >= today() && !(s.skips || []).includes(x.date)).forEach(x => { ev(x.id, at(x.date, x.time), +x.mins || 60, s.name, []); n++; });
+    (s.extras || []).filter(x => validTime(x.time) && x.date >= today()).forEach(x => { ev(x.id, at(x.date, x.time), +x.mins || 60, s.name, []); n++; });
   });
   out.push("END:VCALENDAR");
   return n ? out.join("\r\n") + "\r\n" : "";
@@ -1290,34 +1306,64 @@ function viewSheets(){
 }
 function viewToday(){
   const now = new Date(), ss = students().filter(s => !s.example), all = classes(0, 7), due = toWrite().filter(c => c.n < 0);
-  const head = `<div class="ph"><div class="grow"><h1>${DAYS[now.getDay()]}, ${now.getDate()} ${MONTHS[now.getMonth()]}</h1></div><button class="btn primary" data-act="nav" data-id="new">${ico("plus")}New sheet</button></div>`;
+  const head = `<div class="ph"><div class="grow"><h1>${DAYS[now.getDay()]}, ${now.getDate()} ${MONTHS[now.getMonth()]}</h1></div>${portal() && ss.length ? `<button class="btn" data-act="send-pick">Send something</button>` : ""}<button class="btn primary" data-act="nav" data-id="new">${ico("plus")}New sheet</button></div>`;
   if (!ss.length) return `<div class="page narrow">${head}<div class="card"><h2>Three steps to get going</h2>
-      <ol class="steps3"><li><span>Add your students. A name is enough.</span></li><li><span>Give each one their class time, and this page shows your week.</span></li><li><span>After a class, put in your notes and the review sheet is written for you.</span></li></ol>
+      <ol class="steps3"><li><span>Add your students. A name is enough.</span></li><li><span>Give each one their class time, and this page shows your week.</span></li><li><span>After a class, put in your notes and the review sheet is written for you to check.</span></li></ol>
       <div class="actions"><button class="btn primary" data-act="nav" data-id="students">Add a student</button><button class="btn" data-act="nav" data-id="import">Bring in a list</button></div></div></div>`;
-  const who = c => `<button class="w" data-act="student" data-id="${c.s.id}">${ini(c.s)}<span><b>${esc(c.s.name)}</b><span>${esc(levelName(c.s))}, ${LENGTHS[c.mins] || c.mins + " min"}</span></span></button>`;
+  const who = c => `<button class="w" data-act="student" data-id="${c.s.id}">${ini(c.s)}<span><b>${esc(c.s.name)}</b><span>${LENGTHS[c.mins] || c.mins + " min"}${c.xid ? ", one-off" : ""}</span></span></button>`;
   const planned = {}; all.filter(c => !c.off && c.end > now).forEach(c => { if (!(c.s.id in planned)) planned[c.s.id] = c.key; });
+  const moveForm = c => `<div class="mv"><label class="f">New day<input type="date" id="mv-date" min="${today()}" value="${c.date}"></label><label class="f">Time<input type="time" id="mv-time" value="${pad2(c.start.getHours())}:${pad2(c.start.getMinutes())}"></label>
+    <button class="btn sm primary" data-act="class-move-save" data-id="${c.key}">Move it</button><button class="btn sm quiet" data-act="class-move" data-id="">Never mind</button></div>`;
   const row = c => {
     const live = c.start <= now && c.end > now, over = c.end <= now, mine = planned[c.s.id] === c.key, p = mine ? openPlan(c.s) : null, done = sheetFor(c);
     const acts = c.off ? `<button class="btn sm quiet" data-act="class-skip" data-id="${c.key}">Put back</button>`
       : over ? (done ? `<span class="tag">Sheet written</span>` : `<button class="btn sm primary" data-act="class-sheet" data-id="${c.key}">Write the sheet</button>`)
-      : `${p ? `<button class="btn sm" data-act="lesson" data-id="${p.id}">Open the plan</button>` : mine ? `<button class="btn sm" data-act="class-plan" data-id="${c.s.id}">Plan it</button>` : ""}${live ? `<button class="btn sm primary" data-act="class-sheet" data-id="${c.key}">Write the sheet</button>` : `<button class="btn sm quiet" data-act="class-skip" data-id="${c.key}">Cancel</button>`}`;
-    return `<div class="agr${live ? " now" : ""}${c.off ? " off" : ""}"><div class="t">${fmtTime(c.start)}${live ? "<small>Now</small>" : !over && !c.off && c.n === 0 ? `<small>${inWords(c.start - now)}</small>` : ""}</div>${who(c)}<div class="acts">${acts}</div></div>`;
+      : `${p ? `<button class="btn sm" data-act="lesson" data-id="${p.id}">Open the plan</button>` : mine ? `<button class="btn sm quiet" data-act="class-plan" data-id="${c.s.id}">Plan it</button>` : ""}${live ? `<button class="btn sm primary" data-act="class-sheet" data-id="${c.key}">Write the sheet</button>` : `<button class="btn sm quiet" data-act="class-move" data-id="${c.key}">Move</button><button class="btn sm quiet" data-act="class-skip" data-id="${c.key}">Cancel</button>`}`;
+    return `<div class="agr${live ? " now" : ""}${c.off ? " off" : ""}"><div class="t">${fmtTime(c.start)}${live ? "<small>Now</small>" : !over && !c.off && c.n === 0 ? `<small>${inWords(c.start - now)}</small>` : ""}</div>${who(c)}<div class="acts">${acts}</div></div>${S.move === c.key && !c.off && !over ? moveForm(c) : ""}`;
   };
-  const todays = all.filter(c => c.n === 0), later = all.filter(c => c.n > 0), nx = all.find(c => !c.off && c.end > now);
-  const cap = t => t.charAt(0).toUpperCase() + t.slice(1);
+  const nx = all.find(c => !c.off && c.end > now), cap = t => t.charAt(0).toUpperCase() + t.slice(1);
   const nextLine = !nx ? "" : nx.start <= now ? `<b>${esc(nx.s.name)}'s class is on now</b><span>Until ${fmtTime(nx.end)}.</span>`
     : `<b>Next: ${esc(nx.s.name)}, ${nx.n === 0 ? "" : dayLabel(nx.d, nx.n).replace(/^To/, "to") + " at "}${fmtTime(nx.start)}</b><span>${[inWords(nx.start - now), openPlan(nx.s) ? "the plan is ready" : "no plan yet"].filter(Boolean).map(cap).join(". ")}.</span>`;
   const anyTimes = ss.some(hasSchedule), unset = ss.filter(s => !hasSchedule(s));
-  let days = ""; later.forEach((c, i) => { if (!i || later[i - 1].date !== c.date) days += `<div class="agd">${dayLabel(c.d, c.n)}</div>`; days += row(c); });
+  // What needs doing, one line each: classes to write up, a class within a day with no plan, notes students sent.
+  const seen = settings().seenNotes || [], needs = [];
+  due.forEach(c => needs.push(`<div class="need"><span><b>Write up ${esc(c.s.name)}'s class</b> from ${c.n === -1 ? "yesterday" : DAYS[c.d.getDay()] + " " + c.d.getDate() + " " + MONTHS[c.d.getMonth()]}</span><span class="acts"><button class="btn sm primary" data-act="class-sheet" data-id="${c.key}">Write the sheet</button><button class="btn sm quiet" data-act="class-skip" data-id="${c.key}">Skip</button></span></div>`));
+  all.filter(c => !c.off && c.end > now && c.start - now < 24 * 3600e3 && planned[c.s.id] === c.key && !openPlan(c.s)).forEach(c =>
+    needs.push(`<div class="need"><span><b>No plan yet for ${esc(c.s.name)}</b>, ${dayLabel(c.d, c.n).toLowerCase()} at ${fmtTime(c.start)}</span><span class="acts"><button class="btn sm" data-act="class-plan" data-id="${c.s.id}">Plan it</button></span></div>`));
+  ss.forEach(s => { const ns = ((S.inbox || {})[s.id] || []).filter(n => n && seen.indexOf(n.id) < 0); if (!ns.length) return;
+    needs.push(`<div class="need"><span><b>${esc(s.name)} sent ${ns.length > 1 ? ns.length + " notes" : ns[0].kind === "hw" ? "an answer" : "a question"}</b>: ${esc(String(ns[0].text || "").slice(0, 90))}${String(ns[0].text || "").length > 90 ? "…" : ""}</span><span class="acts"><button class="btn sm" data-act="inbox-open" data-id="${s.id}">Open</button></span></div>`); });
+  let week = ""; all.forEach((c, i) => { if (!i || all[i - 1].date !== c.date) week += `<div class="agd">${dayLabel(c.d, c.n)}</div>`; week += row(c); });
+  const far = classes(8, 90).filter(c => c.xid); let later = "";
+  far.forEach((c, i) => { if (!i || far[i - 1].date !== c.date) later += `<div class="agd">${dayLabel(c.d, c.n)}</div>`; later += row(c); });
+  const addForm = `<div class="mv"><label class="f">Student<select id="ac-who">${ss.map(s => `<option value="${s.id}">${esc(s.name)}</option>`).join("")}</select></label><label class="f">Day<input type="date" id="ac-date" min="${today()}" value="${today()}"></label><label class="f">Time<input type="time" id="ac-time" value="16:00"></label><label class="f">Length<select id="ac-mins">${opts(LENGTHS, "50")}</select></label>
+    <button class="btn sm primary" data-act="class-add-save">Add it</button><button class="btn sm quiet" data-act="class-add">Never mind</button></div>`;
+  const host = location.host, feed = S.calKey ? "webcal://" + host + "/api/calendar?k=" + S.calKey : "";
   return `<div class="page narrow">${head}
+    ${S.sendPick ? `<div class="card"><h2>Send something to</h2><div class="chips">${ss.map(s => `<button class="pick" data-act="send-to" data-id="${s.id}">${esc(s.name)}</button>`).join("")}</div></div>` : ""}
     ${nextLine ? `<div class="next">${nextLine}</div>` : ""}
-    ${due.length ? `<div class="card"><h2>Still to write up</h2><div class="ag">${due.map(c => `<div class="agr"><div class="t">${fmtTime(c.start)}<small>${c.n === -1 ? "Yesterday" : DAYS[c.d.getDay()].slice(0, 3) + " " + c.d.getDate() + " " + MONTHS[c.d.getMonth()]}</small></div>${who(c)}<div class="acts"><button class="btn sm primary" data-act="class-sheet" data-id="${c.key}">Write the sheet</button><button class="btn sm quiet" data-act="class-skip" data-id="${c.key}">Skip</button></div></div>`).join("")}</div></div>` : ""}
-    ${anyTimes ? `<div class="card"><h2>Today</h2>${todays.length ? `<div class="ag">${todays.map(row).join("")}</div>` : `<p class="hint">No classes today.</p>`}</div>
-    <div class="card"><h2>The next seven days</h2>${later.length ? `<div class="ag">${days}</div>` : `<p class="hint">Nothing booked.</p>`}</div>` : ""}
-    ${unset.length ? `<div class="card"><h2>${anyTimes ? "No class time yet" : "When do you teach them?"}</h2>${anyTimes ? "" : `<p class="hint">Give each student their usual time and this page shows your week: who is next, what is planned, and which classes still need a review sheet.</p>`}
-      <div class="chips">${unset.map(s => `<button class="pick" data-act="student-times" data-id="${s.id}">${esc(s.name)}</button>`).join("")}</div></div>` : ""}
-    ${anyTimes ? `<div class="card"><h2>Apple Calendar</h2><p class="hint">Puts every class into your calendar, repeating weekly, with an alert 15 minutes before. Do it again after you change a time.</p>
-      <div class="actions"><button class="btn" data-act="cal-export">Add my classes to Calendar</button></div></div>` : ""}</div>`;
+    ${needs.length ? `<div class="card"><h2>Needs you</h2><div class="needs">${needs.join("")}</div></div>` : anyTimes ? `<p class="hint">Nothing is waiting on you.</p>` : ""}
+    ${anyTimes ? `<div class="card"><h2>This week</h2>${week ? `<div class="ag">${week}</div>` : `<p class="hint">Nothing booked in the next seven days.</p>`}
+      ${later ? `<h2 style="margin-top:8px">Later</h2><div class="ag">${later}</div>` : ""}
+      ${S.addClass ? addForm : `<div class="actions"><button class="btn sm" data-act="class-add">Add a class</button></div>`}</div>` : ""}
+    ${!anyTimes ? `<div class="card"><h2>When do you teach them?</h2><p class="hint">Give each student their usual time and this page shows your week: who is next, what is planned, and which classes still need a review sheet.</p>
+      <div class="chips">${unset.map(s => `<button class="pick" data-act="student-times" data-id="${s.id}">${esc(s.name)}</button>`).join("")}</div></div>` : `<details class="card setup"><summary>Calendar and class times</summary>
+      ${feed ? `<p class="hint">Subscribe once and your phone's calendar follows this page on its own: moved classes, cancelled days and one-off classes included.</p>
+        <div class="actions"><a class="btn" href="${esc(feed)}">Subscribe in Apple Calendar</a><button class="btn quiet" data-act="cal-copy">Copy the address</button></div>
+        <p class="hint">When the phone asks, switch off Remove Alerts to keep the reminder 15 minutes before. The phone checks for changes on its own timer, so a change can take up to an hour or so to show. If you added classes from a file before, delete those from your calendar first or they will show twice.</p>`
+      : `<p class="hint">Puts every class into your calendar, repeating weekly, with an alert 15 minutes before. Do it again after you change a time.</p><div class="actions"><button class="btn" data-act="cal-export">Add my classes to Calendar</button></div>`}
+      ${unset.length ? `<p style="margin-top:6px">No class time yet:</p><div class="chips">${unset.map(s => `<button class="pick" data-act="student-times" data-id="${s.id}">${esc(s.name)}</button>`).join("")}</div>` : ""}</details>`}</div>`;
+}
+function sendCard(s, ls){
+  if (!portal() || s.example || !s.id) return "";
+  const name = esc(s.name || "this student"), sheets = ls.filter(l => !l.prep && !l.example), unsent = sheets.filter(l => !l.shared), st = S.portal[s.id] || {};
+  return `<div class="card" id="send"><h2>Send ${name} something</h2>
+    <p class="hint">A note, a link, or a few words. It goes on their side straight away, on their Home and under Sheets.</p>
+    <label class="f">Title<input id="sx-title" placeholder="Extra reading, a video, words for the trip" autocomplete="off"></label>
+    <textarea id="sx-text" rows="4" aria-label="What to send" placeholder="Write a note or paste a link. Words go one per line: 苹果, píngguǒ, apple"></textarea>
+    <div class="actions"><button class="btn primary" data-act="send-note">Send it</button>${S.sent === s.id && st.token ? `<button class="btn" data-act="send-msg">Copy a message for ${name}</button>` : ""}</div>
+    ${sheets.length ? `<h2 style="margin-top:8px">More practice from a past sheet</h2><div class="slot"><select id="sx-from" aria-label="Which sheet">${sheets.map(l => `<option value="${l.id}">${esc(fmtDate(l.date))}: ${esc(l.review.title || "Class review")}</option>`).join("")}</select><button class="btn sm" data-act="send-more">Make a practice set</button></div>
+      <p class="hint">Starts a copy of that sheet for you to change. Nothing is sent until you tick it onto their side.</p>` : ""}
+    ${unsent.length ? `<h2 style="margin-top:8px">Not on their side yet</h2><div class="needs">${unsent.map(l => `<div class="need"><span><b>${esc(l.review.title || "Class review")}</b>, ${esc(fmtDate(l.date))}</span><span class="acts"><button class="btn sm" data-act="lesson" data-id="${l.id}">Open</button><button class="btn sm" data-act="send-share" data-id="${l.id}">Send</button></span></div>`).join("")}</div>` : ""}</div>`;
 }
 function viewStudents(){
   const ss = students();
@@ -1443,6 +1489,7 @@ function viewStudent(){
       <div class="actions"><button class="btn sm" data-act="slot-add" data-id="slots">Add a weekly time</button><button class="btn sm" data-act="slot-add" data-id="extras">Add a one-off class</button></div>
       <p class="hint">These fill your Today page. A class you cancel there only skips that one day.</p></div>`}
     ${portalCard(s, ls)}
+    ${sendCard(s, ls)}
     <div class="card"><h2>Next class</h2>${S.busy && S.busy.prep === s.id ? working("Planning the class…") : `
       ${ideas.length ? `<div class="chips">${ideas.map((x, i) => `<button class="pick idea" data-act="prep-idea" data-id="${i}">${esc(x)}</button>`).join("")}</div>` : ""}
       <textarea id="pt" data-prep rows="2" placeholder="A topic: at the pharmacy, review of 了" aria-label="What to cover next class">${esc(S.prepTopic)}</textarea>
@@ -1556,7 +1603,56 @@ const ACT = {
   "slot-add"(list){ const s = docs[S.studentId]; if (!s || s.example) return; const n = new Date(), last = (s[list] || []).slice(-1)[0] || (s.slots || []).slice(-1)[0] || {};
     (s[list] = s[list] || []).push(list === "slots" ? { id: newId("k"), day: n.getDay(), time: last.time || "16:00", mins: +last.mins || 50, since: today() } : { id: newId("k"), date: today(), time: last.time || "16:00", mins: +last.mins || 50 }); save(s.id); },
   "slot-del"(id){ const s = docs[S.studentId], [list, i] = id.split("."); if (!s || !s[list]) return; s[list].splice(+i, 1); save(s.id); },
-  "class-skip"(key){ const [sid, date] = key.split("|"), s = docs[sid]; if (!s) return; const k = s.skips || [], i = k.indexOf(date); if (i < 0) k.push(date); else k.splice(i, 1); const old = isoDay(new Date(Date.now() - 30 * 864e5)); s.skips = k.filter(d => d >= old); save(sid); },
+  "class-move"(key){ S.move = S.move === key ? "" : key; S.addClass = false; },
+  "class-move-save"(key){
+    const [sid, date, xid] = key.split("|"), s = docs[sid], nd = ($("#mv-date") || {}).value, nt = ($("#mv-time") || {}).value;
+    if (!s || !/^\d{4}-\d{2}-\d{2}$/.test(nd || "") || !validTime(nt)) { toast("Pick the new day and time."); return "norender"; }
+    if (nd < today()) { toast("That day has already passed."); return "norender"; }
+    const one = xid ? (s.extras || []).find(x => x.id === xid) : null;
+    if (one) { one.date = nd; one.time = nt; }
+    else {
+      const [y, m, d] = date.split("-").map(Number), slot = (s.slots || []).find(x => +x.day === new Date(y, m - 1, d).getDay() && validTime(x.time)) || {};
+      if (!(s.skips = s.skips || []).includes(date)) s.skips.push(date);
+      (s.extras = s.extras || []).push({ id: newId("k"), date: nd, time: nt, mins: +slot.mins || 50, from: date });
+    }
+    save(sid); S.move = ""; const [y2, m2, d2] = nd.split("-").map(Number);
+    toast(`Moved to ${DAYS[new Date(y2, m2 - 1, d2).getDay()]} ${d2} ${MONTHS[m2 - 1]}.`);
+  },
+  "class-add"(){ S.addClass = !S.addClass; S.move = ""; },
+  "class-add-save"(){
+    const s = docs[($("#ac-who") || {}).value], nd = ($("#ac-date") || {}).value, nt = ($("#ac-time") || {}).value, mins = +($("#ac-mins") || {}).value || 50;
+    if (!s || !/^\d{4}-\d{2}-\d{2}$/.test(nd || "") || !validTime(nt) || nd < today()) { toast("Pick the student, day and time."); return "norender"; }
+    (s.extras = s.extras || []).push({ id: newId("k"), date: nd, time: nt, mins }); save(s.id); S.addClass = false; toast("Class added.");
+  },
+  "cal-copy"(){ const t = "webcal://" + location.host + "/api/calendar?k=" + S.calKey;
+    (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => toast("Address copied."), () => toast("Couldn't copy. Use the Subscribe button instead.")); return "norender"; },
+  "inbox-open"(sid){ const st = settings(), ids = ((S.inbox || {})[sid] || []).map(n => n.id);
+    st.seenNotes = (st.seenNotes || []).concat(ids.filter(i => (st.seenNotes || []).indexOf(i) < 0)).slice(-400); save("settings");
+    delete S.portal[sid]; S.studentId = sid; S.view = "student"; setTimeout(() => { const el = $("#portal"); if (el) el.scrollIntoView({ block: "start" }); }, 0); },
+  "send-pick"(){ S.sendPick = !S.sendPick; },
+  "send-to"(sid){ S.sendPick = false; S.studentId = sid; S.view = "student"; setTimeout(() => { const el = $("#send"); if (el) el.scrollIntoView({ block: "start" }); const t = $("#sx-text"); if (t) t.focus({ preventScroll: true }); }, 0); },
+  "send-note"(){
+    const s = docs[S.studentId], text = ($("#sx-text").value || "").trim(), title = ($("#sx-title").value || "").trim(); if (!s) return "norender";
+    if (!text) { toast("Write or paste what to send first."); return "norender"; }
+    const vocab = [], note = [];
+    text.split("\n").forEach(line => { const p = line.split(/\t|[,，;；]/).map(x => x.trim()).filter(Boolean);
+      if (p.length >= 2 && /^[\u3400-\u9fff\uf900-\ufaff]+$/.test(p[0])) vocab.push({ hanzi: p[0], pinyin: p.length > 2 ? p[1] : "", meaning: p.slice(p.length > 2 ? 2 : 1).join(", "), note: "" }); else note.push(line); });
+    const id = newId("l");
+    docs[id] = { id, kind: "lesson", extra: true, shared: true, studentId: s.id, date: today(), rawNotes: "", review: Object.assign(emptyReview(), { title: title || "Something extra", note: note.join("\n").trim(), vocab }), check: [], nextIdeas: [], created: Date.now() };
+    save(id); S.sent = s.id; toast(`Sent. It's on ${s.name || "their"}${s.name ? "'s" : ""} side now.`);
+  },
+  "send-more"(){
+    const s = docs[S.studentId], src = docs[($("#sx-from") || {}).value]; if (!s || !src) return "norender";
+    const id = newId("l");
+    docs[id] = { id, kind: "lesson", extra: true, shared: false, studentId: s.id, date: today(), rawNotes: src.rawNotes || "", review: Object.assign(JSON.parse(JSON.stringify(src.review)), { title: "More practice: " + (src.review.title || "class review") }), check: [], nextIdeas: [], created: Date.now() };
+    save(id); ACT.lesson(id); S.revise = "Add six more practice questions of different kinds on this material, and a few new example sentences using the same words."; toast("A copy to work on. Change it, then tick it onto their side.");
+  },
+  "send-share"(id){ const l = docs[id]; if (!l) return; l.shared = true; save(id); S.sent = l.studentId; toast("Sent. It's on their side now."); },
+  "send-msg"(){ const st = S.portal[S.studentId] || {}, P = portal(); if (!P || !st.token) return "norender";
+    const t = "I've put something new on your page: " + P.link(st.token);
+    (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => toast("Message copied. Paste it wherever you text them."), () => toast("Couldn't copy the message.")); return "norender"; },
+  "class-skip"(key){ const [sid, date, xid] = key.split("|"), s = docs[sid]; if (!s) return;
+    if (xid) { s.extras = (s.extras || []).filter(x => x.id !== xid); save(sid); toast("One-off class removed."); return; } const k = s.skips || [], i = k.indexOf(date); if (i < 0) k.push(date); else k.splice(i, 1); const old = isoDay(new Date(Date.now() - 30 * 864e5)); s.skips = k.filter(d => d >= old); save(sid); },
   "class-plan"(sid){ S.studentId = sid; S.view = "student"; S.prepTopic = ""; window.scrollTo(0, 0); prep(sid); return "norender"; },
   "class-sheet"(key){ const [sid, date] = key.split("|"), s = docs[sid]; if (!s) return; const p = openPlan(s);
     S.forId = sid; S.forDate = date; S.box = p ? [s.name + (date === today() ? " today" : ""), p.review.title].concat(p.plan.words.map(w => w.hanzi)).filter(Boolean).join("\n") + "\n" : ""; S.view = "new"; S.focusBox = true; window.scrollTo(0, 0); },
