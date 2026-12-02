@@ -2,6 +2,9 @@
   "functions": {
     "api/draft.js": {
       "maxDuration": 300
+    },
+    "api/tidy.js": {
+      "maxDuration": 300
     }
   },
   "rewrites": [

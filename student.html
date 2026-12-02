@@ -232,23 +232,36 @@ const num = (n) => Number(n || 0).toLocaleString("en");
 const SLUG = (/^\/([a-z0-9][a-z0-9-]{1,29})\/?$/.exec(location.pathname) || [])[1] === "s" ? "" : ((/^\/([a-z0-9][a-z0-9-]{1,29})\/?$/.exec(location.pathname) || [])[1] || "");      // kewai.app/<their address>
 const ME = "api/student" + (SLUG ? "?slug=" + encodeURIComponent(SLUG) : "");
 const AS = new URLSearchParams(location.search).get("as") || "";          // the tutor, looking at this student's side
-const call = (method, path, body) => fetch(path + (AS ? (path.indexOf("?") < 0 ? "?" : "&") + "as=" + encodeURIComponent(AS) : ""), { method, credentials: "same-origin", cache: "no-store", keepalive: method === "PUT" && JSON.stringify(body || "").length < 60000,
+// `leaving` marks a save sent as the page closes, which the browser is asked to finish anyway. Browsers only allow a
+// little data to be sent that way at one time, so ordinary saves must not use it.
+const call = (method, path, body, leaving) => fetch(path + (AS ? (path.indexOf("?") < 0 ? "?" : "&") + "as=" + encodeURIComponent(AS) : ""), { method, credentials: "same-origin", cache: "no-store", keepalive: !!leaving,
   headers: body ? { "Content-Type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
 let toastT = 0;
 function toast(t) { const el = $("#toast"); el.textContent = t; el.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { el.hidden = true; }, 3200); }
-const timers = {};
+// Saving. Each record is sent one request at a time: changes made while a save is on its way are gathered into the
+// next one, so tapping quickly (removing a run of words, say) can neither overload the connection nor save out of order.
+const saves = {};
 let lastSave = 0, loadedAt = 0;
 function keep(doc, now) {
   if (D.admin && doc === "progress") return;      // the tutor trying an exercise doesn't count as the student's practice
-  clearTimeout(timers[doc]); lastSave = Date.now();
-  const go = () => call("PUT", "api/student?doc=" + doc, { data: D.own[doc] }).then((r) => {
-    if (r.status === 413) toast("That's more than can be saved. Remove something and try again.");
-    else if (!r.ok) toast("Couldn't save. Check your connection.");
-  }, () => toast("Couldn't save. Check your connection."));
-  if (now) go(); else timers[doc] = setTimeout(go, 700);
+  const e = saves[doc] || (saves[doc] = { tries: 0 });
+  e.dirty = true; lastSave = Date.now(); clearTimeout(e.t);
+  e.t = setTimeout(() => push(doc), now ? 150 : 700);
 }
-window.addEventListener("pagehide", () => { if (D && timers.progress) { clearTimeout(timers.progress); keep("progress", true); } });
-
+function push(doc, leaving) {
+  const e = saves[doc]; if (!e || !e.dirty || !D) return;
+  if (e.busy && !leaving) return;                  // the save in flight will send the newest state when it lands
+  clearTimeout(e.t); e.dirty = false; e.busy = true;
+  const body = { data: D.own[doc] }, small = JSON.stringify(body).length < 60000;
+  const again = () => { e.dirty = true; if (e.tries++ < 2) e.t = setTimeout(() => push(doc), 2500); else { e.tries = 0; toast("Couldn't save. Check your connection."); } };
+  call("PUT", "api/student?doc=" + doc, body, leaving && small).then((r) => {
+    if (r.status === 413) toast("That's more than can be saved. Remove something and try again.");
+    else if (r.status === 401) { D = null; gate(); }
+    else if (!r.ok) again(); else e.tries = 0;
+  }, again).then(() => { e.busy = false; if (e.dirty && !e.t) push(doc); else if (e.dirty) { clearTimeout(e.t); e.t = setTimeout(() => push(doc), 150); } });
+}
+const flush = (doc) => { const e = saves[doc]; if (e && e.dirty) { clearTimeout(e.t); e.t = 0; push(doc); } };
+window.addEventListener("pagehide", () => { if (D) Object.keys(saves).forEach((doc) => { if (saves[doc].dirty) push(doc, true); }); });
 async function start() {
   const k = /[#&]k=([\w-]+)/.exec(location.hash || "");
   try {
@@ -292,7 +305,7 @@ function take(j) {
 // Coming back to the page picks up anything the tutor changed in the meantime.
 async function refresh() {
   const P = S.P;
-  if (!D || Date.now() - loadedAt < 15000 || Date.now() - lastSave < 5000 || (S.view === "practice" && P && P.i < P.queue.length)) return;
+  if (!D || Date.now() - loadedAt < 15000 || Date.now() - lastSave < 5000 || Object.keys(saves).some((k) => saves[k].dirty || saves[k].busy) || (S.view === "practice" && P && P.i < P.queue.length)) return;
   if (/INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || "")) return;
   try { const r = await call("GET", ME); if (r.status === 401) { D = null; return gate(); } if (!r.ok) return; take(await r.json()); render(); } catch (e) {}
 }
@@ -607,10 +620,16 @@ function vMine() {
   let h = `<h1>On my own</h1><div class="stack"><div class="box"><h2>My words</h2><p class="mut small">Words you want to remember. They join your practice.</p>
     <div class="row"><label class="f">Characters<input class="zh" id="c-h" autocomplete="off" autocapitalize="off" lang="zh"></label><label class="f">Pinyin<input id="c-p" autocomplete="off" autocapitalize="off"></label><label class="f">Meaning<input id="c-m" autocomplete="off"></label></div>
     <div><button class="btn" data-act="card-add">Add word</button></div>
-    ${S.imp ? `<div class="fb"><b>Found ${S.imp.rows.length} ${S.imp.rows.length === 1 ? "word" : "words"}${S.imp.skipped ? ", skipped " + S.imp.skipped + (S.imp.skipped === 1 ? " line" : " lines") + " with no Chinese" : ""}</b>
-        <div class="words">${S.imp.rows.slice(0, 5).map((c) => `<div class="word"><span class="h">${esc(c.h)}</span><span class="grow"><span class="p">${esc(c.p)}</span> ${esc(c.m)}</span></div>`).join("")}</div>
-        ${S.imp.rows.length > 5 ? `<span class="mut small">and ${S.imp.rows.length - 5} more</span>` : ""}
-        <div class="row" style="margin-top:8px"><button class="btn go" data-act="imp-add">Add ${S.imp.rows.length === 1 ? "it" : "all " + S.imp.rows.length}</button><button class="btn plain" data-act="imp-cancel">Cancel</button></div></div>`
+    ${S.imp ? (() => { const I = S.imp, F = I.fill, busy = F && !F.over, n = I.rows.length;
+      return `<div class="fb" aria-live="polite">${busy ? `<b>Filling in the pinyin and meanings that were missing</b><div class="bar" style="margin:8px 0"><i style="width:${Math.round(100 * F.done / F.total)}%"></i></div><span class="mut small">${F.done} of ${F.total} checked. Lines that aren't words are being left out.</span>`
+        : `<b>${WORDS(n)} ready to add</b>
+          ${F && F.ok ? `<span class="mut small">Missing pinyin and meanings were filled in${F.left ? ", and " + F.left + (F.left === 1 ? " line that wasn't a word was" : " lines that weren't words were") + " left out" : ""}. Have a look before adding.</span>`
+          : F && F.why === "limit" ? `<span class="mut small">That's more than can be filled in for you in one day, so some are shown as they were read. You can add them now and fix them later, or come back tomorrow.</span>`
+          : F && F.why ? `<span class="mut small">The missing pinyin and meanings couldn't be filled in just now, so these are shown as they were read.</span>`
+          : I.skipped ? `<span class="mut small">${I.skipped} ${I.skipped === 1 ? "line" : "lines"} with no Chinese ${I.skipped === 1 ? "was" : "were"} left out.</span>` : ""}`}
+        <div class="words">${I.rows.slice(0, 8).map((c) => `<div class="word"><span class="h">${esc(c.h)}</span><span class="grow"><span class="p">${esc(c.p)}</span> ${esc(c.m)}</span></div>`).join("")}</div>
+        ${n > 8 ? `<span class="mut small">and ${n - 8} more</span>` : ""}
+        <div class="row" style="margin-top:8px">${busy ? "" : `<button class="btn go" data-act="imp-add">Add ${n === 1 ? "it" : "all " + n}</button>`}<button class="btn plain" data-act="imp-cancel">Cancel</button></div></div>`; })()
     : `<details${S.impOpen ? " open" : ""}><summary>Bring in flashcards you already have</summary>
       <p class="mut small">From Anki, Quizlet, Pleco, a spreadsheet, a document or your notes. You'll see what was found before anything is added.</p>
       <label class="f" style="margin:8px 0">A file: PDF, Word, Excel, CSV or text<input id="c-file" type="file" accept=".pdf,.docx,.xlsx,.txt,.csv,.tsv,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/plain,text/csv,text/tab-separated-values"></label>
@@ -620,7 +639,8 @@ function vMine() {
       <textarea id="c-list" rows="5" aria-label="Or paste your flashcards" placeholder="Or paste them here, one card per line:&#10;苹果, píngguǒ, apple"></textarea><div style="margin-top:8px"><button class="btn plain" data-act="card-list">Look through these</button></div></details>`}
     ${items.length ? `<div class="row" style="margin-top:4px"><b class="grow">${WORDS(items.length)} added</b>${items.length > 6 ? `<input id="c-q" type="search" placeholder="Find a word" aria-label="Find a word" autocomplete="off" style="flex:0 1 220px">` : ""}</div>
       <div class="words mine${S.wordsOpen ? " all" : ""}" id="wlist">${items.map((c) => `<div class="word"><span class="h">${esc(c.h)}</span><span class="grow"><span class="p">${esc(c.p)}</span> ${esc(c.m)}</span><button class="x" data-act="card-del" data-id="${esc(c.id)}" aria-label="Remove ${esc(c.h)}">×</button></div>`).join("")}</div>
-      ${items.length > 6 ? `<div><button class="btn plain" data-act="words-toggle">${S.wordsOpen ? "Show fewer" : "Show all " + items.length}</button></div>` : ""}` : ""}</div>`;
+      <div class="row">${items.length > 6 ? `<button class="btn plain" data-act="words-toggle">${S.wordsOpen ? "Show fewer" : "Show all " + items.length}</button>` : ""}<span class="grow"></span>
+        ${items.length > 3 ? (S.wipeAsk ? `<span class="small">Remove all ${items.length}? This can't be undone.</span><button class="btn" data-act="words-wipe">Yes, remove them</button><button class="btn plain" data-act="words-wipe-ask">Keep them</button>` : `<button class="back" data-act="words-wipe-ask">Remove all</button>`) : ""}</div>` : ""}</div>`;
   h += `<div class="box"><h2>Duolingo</h2>`;
   if (dl) h += `<p class="mut small">Connected as ${esc(dl.user)}. Your tutor can see your streak and XP.</p>${duoFigs(dl)}
     ${(dl.courses || []).length ? `<p class="small mut">${dl.courses.map((c) => esc(c.t) + " " + num(c.xp) + " XP").join(", ")}</p>` : ""}
@@ -772,7 +792,34 @@ function parseCards(text) {
 function lookThrough(text) {
   const got = parseCards(text);
   if (!got.rows.length) { toast(String(text || "").trim() ? "No Chinese characters were found in that. Each card needs the characters." : "Choose a file or paste your cards first."); return false; }
+  const seen = {}; got.rows = got.rows.filter((r) => (seen[r.h] ? false : (seen[r.h] = 1)));
   S.imp = got;
+  if (got.rows.some((r) => !r.p || !r.m)) fillIn(got);          // something is missing: have it filled in and the list tidied
+}
+// Sends the list to be tidied, a hundred rows at a time, three lots at once. The preview updates as each lot comes back.
+// If it can't be done (no connection, the daily allowance is used up), the rows are kept exactly as they were read.
+function fillIn(imp) {
+  const lots = []; for (let i = 0; i < imp.rows.length; i += 100) lots.push(imp.rows.slice(i, i + 100));
+  imp.fill = { done: 0, total: imp.rows.length, out: new Array(lots.length), left: 0, why: "" };
+  let nextLot = 0;
+  const show = () => { if (S.imp === imp && S.view === "mine") render(); };
+  const run = async () => {
+    while (nextLot < lots.length && S.imp === imp && !imp.fill.why) {
+      const n = nextLot++, lot = lots[n];
+      try {
+        const r = await call("POST", "api/tidy", { rows: lot.map((c) => [c.h, c.p, c.m]) }), j = await r.json().catch(() => ({}));
+        if (!r.ok) { imp.fill.why = j.error === "daily_limit" ? "limit" : "failed"; break; }
+        imp.fill.out[n] = j.rows || []; imp.fill.left += j.dropped || 0;
+      } catch (e) { imp.fill.why = "failed"; break; }
+      imp.fill.done += lot.length; show();
+    }
+  };
+  Promise.all([run(), run(), run()]).then(() => {
+    if (S.imp !== imp) return;
+    if (!imp.fill.why) { imp.rows = [].concat.apply([], imp.fill.out.map((x) => x || [])); imp.fill.ok = true; }
+    else imp.rows = [].concat.apply([], lots.map((lot, n) => imp.fill.out[n] || lot));       // keep what was tidied, and the rest as read
+    imp.fill.over = true; show();
+  });
 }
 function addCards(list) {
   const items = D.own.cards.items, have = {}; items.forEach((c) => { have[c.h] = 1; });
@@ -807,6 +854,8 @@ const ACT = {
   accent(id) { kewaiAccent.set(id); },
   custom() { S.custom = !S.custom; window.scrollTo(0, 0); },
   "words-toggle"() { S.wordsOpen = !S.wordsOpen; },
+  "words-wipe-ask"() { S.wipeAsk = !S.wipeAsk; },
+  "words-wipe"() { const n = D.own.cards.items.length; D.own.cards.items = []; S.wipeAsk = false; S.wordsOpen = false; keep("cards", true); toast("Removed " + WORDS(n) + "."); },
   "replies-seen"() { D.own.prefs.replySeen = Date.now(); const P = homePrefs(); D.own.prefs.order = P.order; D.own.prefs.hidden = P.hidden; keep("prefs", true); },
   "home-hide"(id) { const P = homePrefs(), n = P.hidden.indexOf(id); if (n < 0) P.hidden.push(id); else P.hidden.splice(n, 1);
     D.own.prefs.order = P.order; D.own.prefs.hidden = P.hidden; keep("prefs", true); },
@@ -828,7 +877,7 @@ const ACT = {
     keep("notes", true); toast("Sent.");
   },
   "note-del"(id) { D.own.notes.items = D.own.notes.items.filter((n) => n.id !== id); keep("notes", true); },
-  tab(id) { S.view = id; S.sheet = null; S.P = null; S.custom = false; window.scrollTo(0, 0); },
+  tab(id) { S.view = id; S.sheet = null; S.P = null; S.custom = false; S.wipeAsk = false; window.scrollTo(0, 0); },
   sheets() { S.sheet = null; },
   sheet(id) { S.view = "sheets"; S.sheet = id; window.scrollTo(0, 0); },
   "sheet-practice"(id) { S.src = "s:" + id; S.view = "practice"; S.sheet = null; S.P = null; window.scrollTo(0, 0); },
@@ -877,7 +926,7 @@ const ACT = {
     if (P.queue[P.i].kind !== "build") return next(P.a.right);
     P.turn++; P.i++; P.a = null; if (P.i < P.queue.length && P.queue[P.i].kind === "build") buildSetup(); if (P.i >= P.queue.length) keep("progress", true);
   },
-  stop() { if (timers.progress) keep("progress", true); S.P = null; },
+  stop() { flush("progress"); S.P = null; },
   "card-add"() {
     const h = $("#c-h").value;
     if (!h.trim()) { toast("Type the characters first."); return false; }
