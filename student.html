@@ -111,6 +111,13 @@ h2{font-size:17px;font-weight:600}
 .bank{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
 .chip{border:1.5px solid var(--ink);background:var(--surface);border-radius:10px;padding:6px 12px;font:400 26px/1.3 var(--kai);min-height:48px;min-width:48px;color:var(--ink)}
 .chip.used{visibility:hidden}
+.admin{position:sticky;top:0;z-index:6;background:var(--ink);color:#fff;font-size:14.5px;padding:10px 16px;display:flex;gap:12px;align-items:center;justify-content:center;flex-wrap:wrap}
+.admin a{color:#fff;font-weight:600;text-underline-offset:3px}
+.note{border-top:1px solid var(--line);padding:10px 0;display:flex;gap:10px;align-items:flex-start}
+.note p{white-space:pre-line;overflow-wrap:anywhere}
+.shr{display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--line)}
+.shr .item{border-bottom:0;flex:1;min-width:0}
+.shr .btn{flex:none;font-size:14px;padding:6px 12px;min-height:40px}
 /* forms */
 label.f{display:flex;flex-direction:column;gap:4px;font-size:14px;color:var(--mut);flex:1 1 140px}
 input,textarea,select{border:1.5px solid var(--line);border-radius:10px;padding:10px 12px;background:#fff;color:var(--ink);font-size:16px;width:100%}
@@ -137,6 +144,7 @@ nav button[aria-current="page"] .zh{color:var(--red)}
 </style>
 </head>
 <body>
+<div id="admin" class="admin" hidden></div>
 <main id="app"><p class="mut">Opening…</p></main>
 <nav id="tabs" hidden></nav>
 <div id="toast" role="status" hidden></div>
@@ -163,13 +171,16 @@ if (!/^(cards|choose|listen|type|match|build)$/.test(S.mode)) S.mode = "cards";
 const num = (n) => Number(n || 0).toLocaleString("en");
 
 /* ---------- talking to the server ---------- */
-const call = (method, path, body) => fetch(path, { method, credentials: "same-origin", cache: "no-store", keepalive: method === "PUT" && JSON.stringify(body || "").length < 60000,
+const AS = new URLSearchParams(location.search).get("as") || "";          // the tutor, looking at this student's side
+const call = (method, path, body) => fetch(path + (AS ? (path.indexOf("?") < 0 ? "?" : "&") + "as=" + encodeURIComponent(AS) : ""), { method, credentials: "same-origin", cache: "no-store", keepalive: method === "PUT" && JSON.stringify(body || "").length < 60000,
   headers: body ? { "Content-Type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
 let toastT = 0;
 function toast(t) { const el = $("#toast"); el.textContent = t; el.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { el.hidden = true; }, 3200); }
 const timers = {};
+let lastSave = 0, loadedAt = 0;
 function keep(doc, now) {
-  clearTimeout(timers[doc]);
+  if (D.admin && doc === "progress") return;      // the tutor trying an exercise doesn't count as the student's practice
+  clearTimeout(timers[doc]); lastSave = Date.now();
   const go = () => call("PUT", "api/student?doc=" + doc, { data: D.own[doc] }).then((r) => {
     if (r.status === 413) toast("That's more than can be saved. Remove something and try again.");
     else if (!r.ok) toast("Couldn't save. Check your connection.");
@@ -181,29 +192,57 @@ window.addEventListener("pagehide", () => { if (D && timers.progress) { clearTim
 async function start() {
   const k = /[#&]k=([\w-]+)/.exec(location.hash || "");
   try {
-    if (k) { const r = await call("POST", "api/student", { token: k[1] }); if (!r.ok && r.status !== 401) throw 0; }
+    if (k && !AS) { const r = await call("POST", "api/student", { token: k[1] }); if (!r.ok && r.status !== 401) throw 0; }
     const r = await call("GET", "api/student");
     if (r.status === 401) return gate();
+    if (r.status === 404 && AS) { $("#app").innerHTML = `<h1>That student isn't here any more</h1><p class="sub"><a href="./">Back to my side</a></p>`; return; }
     if (!r.ok) throw 0;
-    D = await r.json();
+    take(await r.json());
   } catch (e) {
     $("#app").innerHTML = `<h1>Can't open this right now</h1><p class="sub">Check your connection, then try again.</p><div class="stack"><div><button class="btn" data-act="reload">Try again</button></div></div>`;
     return;
   }
-  D.own = D.own || {};
-  D.own.cards = Object.assign({ items: [] }, D.own.cards);
-  D.own.progress = Object.assign({ box: {}, days: {} }, D.own.progress);
-  D.own.duo = Object.assign({ entries: [] }, D.own.duo);
-  trad = D.student.script === "traditional";
+  const tab = new URLSearchParams(location.search).get("tab");
+  if (VIEWS[tab]) S.view = tab;
   document.documentElement.lang = "en";
   document.title = D.tutor.brand || "课后";
   render();
   const dl = D.own.duolink;      // bring a connected Duolingo profile up to date, quietly
   if (dl && Date.now() - (dl.at || 0) > 3 * 3600e3) call("POST", "api/duolingo", {}).then((r) => (r.ok ? r.json() : null)).then((j) => { if (j && j.duo) { D.own.duolink = j.duo; if (S.view === "today") render(); } }, () => {});
 }
-function gate() {
+function take(j) {
+  D = j; loadedAt = Date.now();
+  D.hidden = D.hidden || [];
+  D.own = D.own || {};
+  D.own.notes = Object.assign({ items: [] }, D.own.notes);
+  D.own.cards = Object.assign({ items: [] }, D.own.cards);
+  D.own.progress = Object.assign({ box: {}, days: {} }, D.own.progress);
+  D.own.duo = Object.assign({ entries: [] }, D.own.duo);
+  trad = D.student.script === "traditional";
+}
+// Coming back to the page picks up anything the tutor changed in the meantime.
+async function refresh() {
+  const P = S.P;
+  if (!D || Date.now() - loadedAt < 15000 || Date.now() - lastSave < 5000 || (S.view === "practice" && P && P.i < P.queue.length)) return;
+  if (/INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || "")) return;
+  try { const r = await call("GET", "api/student"); if (r.status === 401) { D = null; return gate(); } if (!r.ok) return; take(await r.json()); render(); } catch (e) {}
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
+function gate(msg) {
   $("#tabs").hidden = true;
-  $("#app").innerHTML = `<h1>This page opens with your link</h1><p class="sub">Use the link your tutor sent you. If it has stopped working, ask them for a new one.</p>`;
+  if (AS) { location.replace("./"); return; }
+  $("#app").innerHTML = `<h1><span class="zh">你好</span></h1><p class="sub">Type the code your tutor gave you, or open the link they sent.</p>
+    <div class="stack"><label class="f" style="flex:none">Your code<input id="code" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" style="font-size:22px;letter-spacing:.12em;text-transform:uppercase" maxlength="12"></label>
+    <div><button class="btn go" data-act="code">Open my side</button></div><p class="mut small" role="alert">${esc(msg || "")}</p>
+    <p class="small"><a href="./?tutor" style="color:var(--mut)">I'm the tutor</a></p></div>`;
+}
+async function useCode() {
+  const code = ($("#code").value || "").trim(); if (!code) return gate("Type your code first.");
+  try {
+    const r = await call("POST", "api/student", { code });
+    if (r.ok) { location.replace("s"); return; }
+    gate(r.status === 429 ? "Too many tries. Wait 15 minutes, then try again." : r.status === 401 ? "That code isn't right. Check it with your tutor." : "That didn't work just now. Try again in a minute.");
+  } catch (e) { gate("No connection. Check the internet and try again."); }
 }
 
 /* ---------- words ---------- */
@@ -343,6 +382,9 @@ function vToday() {
   if (last) {
     h += `<div class="box"><p class="small mut">Latest class, ${esc(nice(last.date))}</p><h2>${esc(last.review.title || "Class review")}</h2>`;
     if (last.review.homework) h += `<p class="small mut" style="margin-top:6px">Before next class</p><p class="pre">${esc(last.review.homework)}</p>`;
+    if (last.review.homework) { const sent = D.own.notes.items.filter((n) => n.kind === "hw" && n.sheet === last.id);
+      h += `${sent.map((n) => `<div class="note"><span class="grow"><span class="small mut">You sent, ${esc(nice(n.date))}</span><p>${esc(n.text)}</p></span></div>`).join("")}
+        <details><summary>${sent.length ? "Send something more" : "Want to send your answer? Only if you like"}</summary><textarea id="n-hw" rows="3" aria-label="Your answer"></textarea><div style="margin-top:8px"><button class="btn plain" data-act="note" data-id="hw:${esc(last.id)}">Send to my tutor</button></div></details>`; }
     h += `<div class="row"><button class="btn" data-act="sheet" data-id="${esc(last.id)}">Open the sheet</button>${sheetWords(last.id).length ? `<button class="btn plain" data-act="sheet-practice" data-id="${esc(last.id)}">Practise its words</button>` : ""}</div></div>`;
   } else h += `<div class="box"><h2>No class sheets yet</h2><p class="mut">Your review sheets will appear here after class.</p></div>`;
   if (dl) h += `<div class="box"><h2>Duolingo</h2>${duoFigs(dl)}</div>`;
@@ -351,13 +393,17 @@ function vToday() {
 }
 function vSheets() {
   if (S.sheet) {
-    const sh = D.sheets.find((x) => x.id === S.sheet);
+    const sh = D.sheets.concat(D.hidden).find((x) => x.id === S.sheet);
     if (sh) return `<div class="row"><button class="back" data-act="sheets">‹ All sheets</button><span class="grow"></span>${sheetWords(sh.id).length ? `<button class="btn plain" data-act="sheet-practice" data-id="${esc(sh.id)}">Practise these words</button>` : ""}</div><div class="paper" id="pv">${sheetHtml(sh)}</div>`;
   }
   let h = `<h1>Class sheets</h1>`;
-  if (!D.sheets.length) return h + `<p class="sub">Your review sheets will appear here after class.</p>`;
-  return h + `<div class="list">${D.sheets.map((sh) => { const n = ((sh.review.vocab) || []).filter((v) => v.hanzi).length;
-    return `<button class="item" data-act="sheet" data-id="${esc(sh.id)}"><span class="d">${esc(nice(sh.date))}</span><span><b>${esc(sh.review.title || "Class review")}</b><span>${n ? n + (n === 1 ? " word" : " words") : ""}</span></span></button>`; }).join("")}</div>`;
+  const row = (sh, on) => { const n = ((sh.review.vocab) || []).filter((v) => v.hanzi).length;
+    const b = `<button class="item" data-act="sheet" data-id="${esc(sh.id)}"><span class="d">${esc(nice(sh.date))}</span><span><b>${esc(sh.review.title || "Class review")}</b><span>${n ? n + (n === 1 ? " word" : " words") : ""}</span></span></button>`;
+    return D.admin ? `<div class="shr">${b}<button class="btn plain" data-act="share" data-id="${esc(sh.id)}">${on ? "Take off" : "Put on their side"}</button></div>` : b; };
+  if (!D.sheets.length) h += `<p class="sub">${D.admin ? "Nothing is on their side yet." : "Your review sheets will appear here after class."}</p>`;
+  else h += `<div class="list">${D.sheets.map((sh) => row(sh, true)).join("")}</div>`;
+  if (D.admin && D.hidden.length) h += `<h2 style="margin-top:28px">Not on their side</h2><p class="sub">Only you can see these.</p><div class="list">${D.hidden.map((sh) => row(sh, false)).join("")}</div>`;
+  return h;
 }
 const hz = (c) => `<span class="h${[...c.h].length > 4 ? " long" : ""}" lang="zh">${esc(c.h)}</span>`;
 const after = (c, right, py) => `<div class="fb ${right ? "ok" : "no"}" role="status"><b>${right ? "Right" : "Not quite"}</b><span><span class="zh" lang="zh">${esc(c.h)}</span>${py !== false && c.p ? ` <span class="p">${esc(c.p)}</span>` : ""}</span><span>${esc(c.m)}</span></div><button class="btn go next" id="next" data-act="next">Continue</button>`;
@@ -366,7 +412,7 @@ function vPractice() {
   if (!P) {
     fixSrc();
     const due = cs.filter(isDue), pl = pool(), mine = cs.filter((c) => c.mine).length, hasS = sentences().length > 0;
-    let h = `<h1>Practice</h1>`;
+    let h = `<h1>Practice</h1>${D.admin ? `<p class="sub">Try anything here. It isn't added to their record.</p>` : ""}`;
     if (!cs.length && !hasS) return h + `<p class="sub">Words from your class sheets show up here. You can also add your own under On my own.</p>`;
     h += `<p class="sub">${due.length ? due.length + (due.length === 1 ? " word is" : " words are") + " ready to review." : cs.length ? "Nothing is due today." + (nextBack(cs) ? " The next words come back " + nextBack(cs) + "." : "") : ""}</p><div class="stack">`;
     if (cs.length) {
@@ -431,11 +477,16 @@ function vMine() {
   else h += `<p class="mut small">Use Duolingo between classes? Type your username and your streak and XP show up here, and for your tutor. It's the name after the @ on your Duolingo profile. No password is needed.</p>
     <div class="row"><label class="f">Duolingo username<input id="du" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" value="${esc(S.duoName)}"></label></div>
     <div><button class="btn" data-act="duo-connect"${busy ? " disabled" : ""}>${busy ? "Looking…" : "Connect"}</button></div>`;
-  h += `<details${es.length && !dl ? " open" : ""}><summary>${dl ? "Check-ins logged by hand" : "Log it by hand instead"}</summary>
+  h += `<details${es.length && !dl ? " open" : ""} style="margin-top:4px"><summary>${dl ? "Check-ins logged by hand" : "Log it by hand instead"}</summary>
     <div class="row"><label class="f">Streak, in days<input id="d-streak" type="number" inputmode="numeric" min="0"></label><label class="f">Total XP (optional)<input id="d-xp" type="number" inputmode="numeric" min="0"></label></div>
     <label class="f" style="margin-top:8px">Screenshot (optional)<input id="d-img" type="file" accept="image/*"></label>
     <div style="margin-top:10px"><button class="btn plain" data-act="duo-add">Save check-in</button></div>
-    ${es.length ? `<div style="margin-top:10px">${es.map((e) => `<div class="duo">${e.img ? `<button class="x" style="padding:0;margin:0" data-act="img" data-id="${esc(e.id)}" aria-label="Open screenshot"><img src="${esc(e.img)}" alt=""></button>` : ""}<span class="grow"><b>${esc(String(e.streak))}-day streak</b>${e.xp ? ", " + esc(String(e.xp)) + " XP" : ""}<br><span class="mut small">${esc(nice(e.date))}</span></span><button class="x" data-act="duo-del" data-id="${esc(e.id)}" aria-label="Remove this check-in">×</button></div>`).join("")}</div>` : ""}</details></div></div>`;
+    ${es.length ? `<div style="margin-top:10px">${es.map((e) => `<div class="duo">${e.img ? `<button class="x" style="padding:0;margin:0" data-act="img" data-id="${esc(e.id)}" aria-label="Open screenshot"><img src="${esc(e.img)}" alt=""></button>` : ""}<span class="grow"><b>${esc(String(e.streak))}-day streak</b>${e.xp ? ", " + esc(String(e.xp)) + " XP" : ""}<br><span class="mut small">${esc(nice(e.date))}</span></span><button class="x" data-act="duo-del" data-id="${esc(e.id)}" aria-label="Remove this check-in">×</button></div>`).join("")}</div>` : ""}</details></div>`;
+  const ns = D.own.notes.items;
+  h += `<div class="box"><h2>For class</h2><p class="mut small">Something you want to ask, or go over next time? Jot it here whenever it comes up. There's no need to.</p>
+    <textarea id="n-q" rows="3" aria-label="A note for your tutor"></textarea><div><button class="btn plain" data-act="note" data-id="q:">Send to my tutor</button></div>
+    ${ns.length ? `<div>${ns.map((n) => `<div class="note"><span class="grow"><span class="small mut">${n.kind === "hw" ? "Answer for " + esc(n.title || "class") : "Question"}, ${esc(nice(n.date))}</span><p>${esc(n.text)}</p></span><button class="x" data-act="note-del" data-id="${esc(n.id)}" aria-label="Remove this note">×</button></div>`).join("")}</div>` : ""}</div>`;
+  h += `</div>${D.admin ? "" : `<p style="margin-top:18px"><button class="back" data-act="signout">Sign out on this device</button></p>`}`;
   return h;
 }
 const VIEWS = { today: vToday, sheets: vSheets, practice: vPractice, mine: vMine };
@@ -444,6 +495,8 @@ function render() {
   const en = { today: "Home", sheets: "Sheets", practice: "Practice", mine: "On my own" };
   const P = S.P, inSession = S.view === "practice" && P && P.i < P.queue.length;
   $("#app").innerHTML = (D.tutor.brand && !inSession ? `<p class="brand">${esc(D.tutor.brand)}</p>` : "") + VIEWS[S.view]();
+  const bar = $("#admin"); bar.hidden = !D.admin;
+  if (D.admin) bar.innerHTML = `<span>You're on ${esc(D.student.name || "this student")}'s side.${D.live ? " Changes you make here show up for them." : " They can't open it yet: they need a link or code from you."}</span><a href="./?student=${encodeURIComponent(AS)}">Back to my side</a>`;
   const nav = $("#tabs"); nav.hidden = inSession;
   nav.innerHTML = `<div>${Object.keys(en).map((k) => `<button data-act="tab" data-id="${k}"${S.view === k ? ' aria-current="page"' : ""}><span class="zh" lang="zh">${zh[k]}</span>${en[k]}</button>`).join("")}</div>`;
   const pv = $("#pv");
@@ -520,6 +573,24 @@ function duoSend(method, body, done) {
 }
 const ACT = {
   reload() { location.reload(); },
+  code() { useCode(); return false; },
+  signout() { call("DELETE", "api/student", {}).then(() => location.replace("./"), () => toast("Couldn't sign out. Check your connection.")); return false; },
+  share(id) {
+    const on = D.sheets.some((x) => x.id === id), from = on ? D.sheets : D.hidden, to = on ? D.hidden : D.sheets, sh = from.find((x) => x.id === id);
+    if (!sh) return false;
+    from.splice(from.indexOf(sh), 1); to.push(sh); to.sort((a, b) => (a.date < b.date ? 1 : -1));
+    call("PUT", "api/student?doc=share", { data: { id, shared: !on } }).then((r) => { if (!r.ok) throw 0; toast(on ? "Taken off their side." : "On their side now."); })
+      .catch(() => { toast("Couldn't save that. Check your connection."); loadedAt = 0; lastSave = 0; refresh(); });
+  },
+  note(id) {
+    const kind = id.slice(0, id.indexOf(":")), sheet = id.slice(id.indexOf(":") + 1), el = $(kind === "hw" ? "#n-hw" : "#n-q"), text = (el.value || "").trim().slice(0, 2000);
+    if (!text) { toast("Write something first."); return false; }
+    const sh = D.sheets.find((x) => x.id === sheet), items = D.own.notes.items;
+    items.unshift({ id: newId(), date: today(), kind, sheet, title: sh ? sh.review.title || "" : "", text });
+    items.length = Math.min(items.length, 60);
+    keep("notes", true); toast("Sent.");
+  },
+  "note-del"(id) { D.own.notes.items = D.own.notes.items.filter((n) => n.id !== id); keep("notes", true); },
   tab(id) { S.view = id; S.sheet = null; S.P = null; window.scrollTo(0, 0); },
   sheets() { S.sheet = null; },
   sheet(id) { S.view = "sheets"; S.sheet = id; window.scrollTo(0, 0); },
@@ -612,7 +683,7 @@ const ACT = {
 };
 document.addEventListener("click", (ev) => {
   const el = ev.target.closest && ev.target.closest("[data-act]"); if (!el || !ACT[el.dataset.act]) return;
-  if (!D && el.dataset.act !== "reload") return;
+  if (!D && el.dataset.act !== "reload" && el.dataset.act !== "code") return;
   if (ACT[el.dataset.act](el.dataset.id) !== false) render();
 });
 document.addEventListener("change", (ev) => { if (ev.target.id === "src") { S.src = ev.target.value; render(); const el = $("#src"); if (el) el.focus(); } });
@@ -620,6 +691,7 @@ document.addEventListener("keydown", (ev) => {
   const id = ev.target.id || "", run = (a, v) => { ev.preventDefault(); if (ACT[a](v) !== false) render(); };
   if (ev.key === "Enter" && /^c-[hpm]$/.test(id)) { ev.preventDefault(); if (ACT["card-add"]() !== false) { render(); $("#c-h").focus(); } return; }
   if (ev.key === "Enter" && id === "du") return run("duo-connect");
+  if (ev.key === "Enter" && id === "code") { ev.preventDefault(); return useCode(); }
   if (ev.key === "Enter" && id === "ty") return run("check");
   const P = S.P; if (!P || S.view !== "practice" || P.i >= P.queue.length || /INPUT|TEXTAREA|SELECT/.test(ev.target.tagName)) return;
   if (P.mode === "cards") {

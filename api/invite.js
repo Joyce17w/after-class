@@ -3,7 +3,7 @@
 // POST ?student=   make a link, or replace it with a new one (the old one stops working)
 // DELETE ?student= turn the link off
 const crypto = require("crypto");
-const { db, send, guard, studentOwner } = require("./_lib");
+const { db, send, guard, studentOwner, newCode } = require("./_lib");
 const duo = require("./_duo");
 
 module.exports = async (req, res) => {
@@ -14,20 +14,26 @@ module.exports = async (req, res) => {
     const pool = await db();
     if (req.method === "POST") {
       const token = crypto.randomBytes(24).toString("base64url");
-      await pool.query("insert into student_links (student_id, token) values ($1, $2) on conflict (student_id) do update set token = excluded.token, created_at = now()", [id, token]);
-      return send(res, 200, { token });
+      // A new link replaces the old one; the sign-in code is replaced with it.
+      const code = newCode();
+      await pool.query("insert into student_links (student_id, token, code) values ($1, $2, $3) on conflict (student_id) do update set token = excluded.token, code = excluded.code, created_at = now()", [id, token, code]);
+      return send(res, 200, { token, code });
     }
     if (req.method === "DELETE") {
       await pool.query("delete from student_links where student_id = $1", [id]);
-      return send(res, 200, { token: null });
+      return send(res, 200, { token: null, code: null });
     }
     if (req.method !== "GET") return send(res, 405, { error: "method" });
-    const link = await pool.query("select token from student_links where student_id = $1", [id]);
+    const link = await pool.query("select token, code from student_links where student_id = $1", [id]);
+    if (link.rows[0] && !link.rows[0].code) {      // links made before codes existed
+      link.rows[0].code = newCode();
+      await pool.query("update student_links set code = $2 where student_id = $1", [id, link.rows[0].code]);
+    }
     // Bring a connected Duolingo profile up to date if it was last checked a while ago.
     try { const d = await duo.read(pool, id); if (d && Date.now() - (d.at || 0) > 3 * 3600e3) await duo.sync(pool, id, ""); } catch (e) {}
     const own = await pool.query("select id, data, updated_at from docs where owner = $1", [studentOwner(id)]);
     const mine = {};
     own.rows.forEach((r) => { mine[r.id] = r.data; });
-    return send(res, 200, { token: link.rows[0] ? link.rows[0].token : null, own: mine });
+    return send(res, 200, { token: link.rows[0] ? link.rows[0].token : null, code: link.rows[0] ? link.rows[0].code : null, own: mine });
   } catch (e) { return send(res, 500, { error: "failed" }); }
 };

@@ -1,11 +1,14 @@
-// A student's page.
-// POST {token}        open the page with the link the tutor gave them
-// GET                 their name, the sheets the tutor has shared, and their own things
-// PUT ?doc= {data}    save one of their own things: cards, progress or duo
+// A student's side.
+// POST {token} or {code}   open it with the link, or the sign-in code, the tutor gave them
+// GET                      their name, the sheets the tutor has shared, and their own things
+// PUT ?doc= {data}         save one of their own things: cards, progress, duo or notes
+// DELETE                   sign this browser out
+// The tutor can open any student's side with ?as=<student id>: the same view, plus the sheets not yet shared,
+// and PUT ?doc=share {id, shared} to put a sheet on, or take it off, the student's side.
 // A student never receives the tutor's class notes, plans, or notes about them.
-const { db, send, whichStudent, setStudent, studentOwner, ownRequest } = require("./_lib");
+const { db, send, acting, setStudent, studentOwner, ownRequest } = require("./_lib");
 
-const LIMIT = { cards: 300e3, progress: 400e3, duo: 2500e3 };
+const LIMIT = { cards: 300e3, progress: 400e3, duo: 2500e3, notes: 200e3 };
 
 module.exports = async (req, res) => {
   if (!ownRequest(req)) return send(res, 403, { error: "forbidden" });
@@ -13,18 +16,35 @@ module.exports = async (req, res) => {
     const pool = await db();
     if (req.method === "POST") {
       const token = String((req.body && req.body.token) || "");
-      if (token.length < 20 || token.length > 100) return send(res, 401, { error: "bad_link" });
-      const { rows } = await pool.query("select student_id from student_links where token = $1", [token]);
-      if (!rows[0]) return send(res, 401, { error: "bad_link" });
+      const code = String((req.body && req.body.code) || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+      if (token) {
+        if (token.length < 20 || token.length > 100) return send(res, 401, { error: "bad_link" });
+        const { rows } = await pool.query("select student_id from student_links where token = $1", [token]);
+        if (!rows[0]) return send(res, 401, { error: "bad_link" });
+        setStudent(req, res, rows[0].student_id);
+        return send(res, 200, { ok: true });
+      }
+      // A typed code is short, so wrong tries are counted.
+      const tries = await pool.query("select count(*)::int as n from login_fails where kind = 'student' and at > now() - interval '15 minutes'");
+      if (tries.rows[0].n >= 20) return send(res, 429, { error: "too_many" });
+      const { rows } = code.length === 8 ? await pool.query("select student_id from student_links where code = $1", [code]) : { rows: [] };
+      if (!rows[0]) {
+        await pool.query("insert into login_fails (kind) values ('student')");
+        await pool.query("delete from login_fails where at < now() - interval '1 day'");
+        return send(res, 401, { error: "bad_code" });
+      }
       setStudent(req, res, rows[0].student_id);
       return send(res, 200, { ok: true });
     }
-    const id = whichStudent(req);
-    if (!id) return send(res, 401, { error: "signed_out" });
-    // The link must still be switched on, and the student must still exist.
+    if (req.method === "DELETE") { setStudent(req, res, null); return send(res, 200, { ok: true }); }
+    const me = acting(req);
+    if (!me) return send(res, 401, { error: "signed_out" });
+    const id = me.id;
+    // The student must still exist and, for the student, their side must still be switched on.
     const on = await pool.query("select 1 from student_links where student_id = $1", [id]);
     const st = await pool.query("select data from docs where owner = 'tutor' and id = $1 and data->>'kind' = 'student'", [id]);
-    if (!on.rows[0] || !st.rows[0]) { setStudent(req, res, null); return send(res, 401, { error: "link_off" }); }
+    if (!st.rows[0]) return send(res, me.admin ? 404 : 401, { error: "link_off" });
+    if (!on.rows[0] && !me.admin) { setStudent(req, res, null); return send(res, 401, { error: "link_off" }); }
     const owner = studentOwner(id);
 
     if (req.method === "GET") {
@@ -32,21 +52,29 @@ module.exports = async (req, res) => {
       const set = await pool.query("select data from docs where owner = 'tutor' and id = 'settings'");
       const t = (set.rows[0] && set.rows[0].data) || {};
       const ls = await pool.query(
-        "select id, data from docs where owner = 'tutor' and data->>'kind' = 'lesson' and data->>'studentId' = $1 and data->>'shared' = 'true' and coalesce(data->>'prep', '') <> 'true'", [id]);
+        "select id, data from docs where owner = 'tutor' and data->>'kind' = 'lesson' and data->>'studentId' = $1 and coalesce(data->>'prep', '') <> 'true' and coalesce(data->>'example', '') <> 'true'", [id]);
       const own = await pool.query("select id, data from docs where owner = $1", [owner]);
       const mine = {};
       own.rows.forEach((r) => { mine[r.id] = r.data; });
-      return send(res, 200, {
+      const sheet = (r) => ({ id: r.id, date: r.data.date || "", review: r.data.review || {} });
+      const byDate = (a, b) => (a.date < b.date ? 1 : -1);
+      const out = {
         student: { name: s.name || "", script: s.script || "simplified", pinyin: s.pinyin || "all" },
         tutor: { brand: t.brand || "", signoff: t.signoff || "", accent: t.accent || "ink" },
-        sheets: ls.rows.map((r) => ({ id: r.id, date: r.data.date || "", review: r.data.review || {} }))
-          .sort((a, b) => (a.date < b.date ? 1 : -1)),
+        sheets: ls.rows.filter((r) => r.data.shared === true).map(sheet).sort(byDate),
         own: mine,
-      });
+      };
+      if (me.admin) { out.admin = true; out.live = !!on.rows[0]; out.hidden = ls.rows.filter((r) => r.data.shared !== true && r.data.review).map(sheet).sort(byDate); }
+      return send(res, 200, out);
     }
     if (req.method === "PUT") {
       const doc = String((req.query && req.query.doc) || "");
       const data = req.body && req.body.data;
+      if (doc === "share" && me.admin) {
+        const r = await pool.query("update docs set data = jsonb_set(data, '{shared}', $3::jsonb), updated_at = now() where owner = 'tutor' and id = $1 and data->>'kind' = 'lesson' and data->>'studentId' = $2",
+          [String((data && data.id) || ""), id, data && data.shared ? "true" : "false"]);
+        return send(res, r.rowCount ? 200 : 404, { ok: !!r.rowCount });
+      }
       if (!LIMIT[doc] || !data || typeof data !== "object" || Array.isArray(data)) return send(res, 400, { error: "bad_request" });
       const text = JSON.stringify(data);
       if (text.length > LIMIT[doc]) return send(res, 413, { error: "too_big" });

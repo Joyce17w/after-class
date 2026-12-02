@@ -76,14 +76,15 @@
           '<form><h1>课后 After-Class</h1><p>Sign in to open your students and sheets.</p>' +
           '<input type="text" name="username" value="tutor" autocomplete="username" hidden>' +
           '<label>Password<input type="password" name="password" autocomplete="current-password" required></label>' +
-          '<button type="submit">Sign in</button><p class="err" role="alert"></p></form>';
+          '<button type="submit">Sign in</button><p class="err" role="alert"></p>' +
+          '<p style="border-top:1px solid #E4DCCB;padding-top:14px">Here for your own lessons? <a href="s" style="color:#1A1915;font-weight:600">Open the student side</a></p></form>';
         document.body.appendChild(box);
         var form = box.querySelector("form"), err = box.querySelector(".err"), btn = box.querySelector("button"), pw = form.password;
         pw.focus();
         form.addEventListener("submit", function (ev) {
           ev.preventDefault(); btn.disabled = true; err.textContent = "";
           send("POST", "api/session", { password: pw.value }).then(function (r) {
-            if (r.ok) { flag(true); box.remove(); done(true); return; }
+            if (r.ok) { flag(true); try { localStorage.setItem("kehou-tutor-device", "1"); } catch (e) {} box.remove(); done(true); return; }
             btn.disabled = false;
             err.textContent = r.status === 401 ? "That password isn't right." : r.status === 429 ? "Too many tries. Wait 15 minutes, then try again." : "Sign-in isn't working right now. Try again in a minute.";
             pw.select();
@@ -100,7 +101,10 @@
         return r.ok && /json/.test(r.headers.get("content-type") || "") ? r.json() : null;
       }).then(function (s) {
         if (!s || s.app !== "after-class" || !s.ready) return false;
-        if (s.signedIn) { flag(true); return true; }
+        if (s.signedIn) { flag(true); try { localStorage.setItem("kehou-tutor-device", "1"); } catch (e) {} return true; }
+        // A student who lands on the front door goes straight to their own side.
+        var mine = false; try { mine = localStorage.getItem("kehou-tutor-device") === "1"; } catch (e) {}
+        if (s.student && !mine && !/[?&]tutor\b/.test(location.search)) { location.replace("s"); return new Promise(function () {}); }
         return askSignIn();
       }, function () { try { return localStorage.getItem(SIGNED) === "1" && !!mirror(); } catch (e) { return false; } })
     : Promise.resolve(false)

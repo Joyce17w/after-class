@@ -16,6 +16,8 @@ function db() {
     create table if not exists login_fails (at timestamptz not null default now());
     create table if not exists student_links (
       student_id text primary key, token text not null unique, created_at timestamptz not null default now());
+    alter table student_links add column if not exists code text unique;
+    alter table login_fails add column if not exists kind text not null default 'tutor';
   `).catch((e) => { made = null; throw e; });
   return made.then(() => pool);
 }
@@ -62,6 +64,16 @@ const setStudent = (req, res, id) => write(req, res, STUDENT, id ? b64(id) : nul
 // Where a student's own things (their words, practice record, Duolingo check-ins) are kept.
 const studentOwner = (id) => "s:" + id;
 
+// Whose side a request is about. The tutor may open any student's side (?as=<student id>); a student only their own.
+function acting(req) {
+  const as = String((req.query && req.query.as) || "");
+  if (as) return who(req) && as.length <= 200 ? { id: as, admin: true } : null;
+  const id = whichStudent(req);
+  return id ? { id, admin: false } : null;
+}
+// A short code a student can type at the front door, without look-alike letters.
+const newCode = () => Array.from({ length: 8 }, () => "ABCDEFGHJKMNPQRSTUVWXYZ23456789"[crypto.randomInt(31)]).join("");
+
 function send(res, status, body) {
   res.statusCode = status;
   res.setHeader("Content-Type", "application/json; charset=utf-8");
@@ -81,4 +93,4 @@ function guard(req, res) {
   return me;
 }
 
-module.exports = { db, who, setCookie, whichStudent, setStudent, studentOwner, send, same, guard, ownRequest, isSetUp };
+module.exports = { acting, newCode, db, who, setCookie, whichStudent, setStudent, studentOwner, send, same, guard, ownRequest, isSetUp };

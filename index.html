@@ -88,6 +88,7 @@ svg.i{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-widt
 .btn.danger{color:var(--pen);border-color:var(--pen)}
 .btn[disabled]{opacity:.5;cursor:default}
 .btn.sm{padding:4px 10px;font-size:13.5px;border-radius:7px}
+a.btn{text-decoration:none;color:inherit}
 .pick{border:1px solid var(--line);background:var(--surface);border-radius:99px;padding:3px 12px;font-size:13.5px}
 .pick:hover{border-color:var(--muted)}
 .pick[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
@@ -549,6 +550,9 @@ async function load(){
     try { const o = JSON.parse(localStorage.getItem("kehou") || "{}"); for (const k in o) docs[k] = tidy(o[k]); } catch (e) {}
   }
   if (!S.loadErr && !settings().noSample && !students().length && !allLessons().length) { docs[EX_STUDENT.id] = JSON.parse(JSON.stringify(EX_STUDENT)); docs[EX_LESSON.id] = JSON.parse(JSON.stringify(EX_LESSON)); }
+  const back = new URLSearchParams(location.search).get("student");      // coming back from a student's side
+  if (back && docs[back] && docs[back].kind === "student") { S.studentId = back; S.view = "student"; }
+  if (back) history.replaceState(null, "", location.pathname);
   S.ready = true; render();
 }
 
@@ -1370,7 +1374,7 @@ function viewLesson(){
         <div class="card"><details><summary>Your notes from this class</summary><div style="display:flex;flex-direction:column;gap:8px;margin-top:8px"><textarea id="f-raw" data-lbind="rawNotes" rows="7" aria-label="Class notes">${esc(l.rawNotes)}</textarea>
           <div><button class="btn sm" data-act="rebuild"${busy ? " disabled" : ""}>Write the sheet again</button></div></div></details></div>
         <p class="hint">Nothing in this column goes to your student.</p>
-        ${portal() && s.id && !l.example ? `<div class="card"><label style="display:flex;gap:10px;align-items:center;font-weight:600"><input type="checkbox" id="f-share" data-share${l.shared ? " checked" : ""} style="width:18px;height:18px;flex:none">On ${esc(s.name)}'s page</label>
+        ${portal() && s.id && !l.example ? `<div class="card"><label style="display:flex;gap:10px;align-items:center;font-weight:600"><input type="checkbox" id="f-share" data-share${l.shared ? " checked" : ""} style="width:18px;height:18px;flex:none">On ${esc(s.name)}'s side</label>
           <p class="hint">When ticked, ${esc(s.name)} sees this sheet on their own page, as it is now and with any later edits. ${S.portal[s.id] && S.portal[s.id].token ? "" : `They need their link first: open ${esc(s.name)} under Students to create it.`}</p></div>` : ""}
         ${l.example ? "" : `<div>${delBtn(l.id, "del-lesson", "Delete this sheet")}</div>`}</aside></div>`;
 }
@@ -1379,27 +1383,30 @@ const portal = () => (window.kehouLocal && window.kehouLocal.portal && window.ke
 function portalLoad(sid){
   const P = portal(); if (!P) return;
   S.portal[sid] = Object.assign(S.portal[sid] || {}, { loading: true, err: "" });
-  P.get(sid).then(r => { S.portal[sid] = { token: r.token, own: r.own || {} }; }, () => { S.portal[sid] = { err: "Couldn't load this just now." }; }).then(() => { if (S.view === "student" && S.studentId === sid) render(); });
+  P.get(sid).then(r => { S.portal[sid] = { token: r.token, code: r.code, own: r.own || {} }; }, () => { S.portal[sid] = { err: "Couldn't load this just now." }; }).then(() => { if (S.view === "student" && S.studentId === sid) render(); });
 }
 function portalCard(s, ls){
   if (!portal() || s.example) return "";
   const p = S.portal[s.id]; if (!p) { portalLoad(s.id); }
   const st = S.portal[s.id], name = esc(s.name || "this student"), sheets = ls.filter(l => !l.prep), on = sheets.filter(l => l.shared).length;
-  let h = `<div class="card" id="portal"><h2>${name}'s own page</h2>`;
+  const side = s.id ? `<p class="hint" style="margin-bottom:6px">Step into ${name}'s side to see it as they do, and change it for them.</p><div class="actions">${[["today", "首页 Home"], ["sheets", "讲义 Sheets"], ["practice", "练习 Practice"], ["mine", "自学 On my own"]].map(t => `<a class="btn sm" href="s?as=${encodeURIComponent(s.id)}&tab=${t[0]}">${t[1]}</a>`).join("")}</div>` : "";
+  let h = `<div class="card" id="portal"><h2>${name}'s side</h2>${side}`;
   if (st.loading && st.token === undefined) return h + `<p class="hint">Loading…</p></div>`;
   if (st.err) return h + `<p class="err">${esc(st.err)}</p><div class="actions"><button class="btn sm" data-act="portal-load">Try again</button></div></div>`;
-  if (!st.token) return h + `<p class="hint">A private page for ${name}: the sheets you choose to share, six kinds of practice built from them, a list for their own words, and their Duolingo streak if they connect it. They open it with a link. There is no password and nothing to install.</p>
+  if (!st.token) return h + `<p class="hint">${name} can't open it yet. Their side is a private page: the sheets you choose to share, six kinds of practice built from them, a list for their own words, and their Duolingo streak if they connect it. They open it with a link, or with a short code at the front door. There is nothing to install.</p>
     <div class="actions"><button class="btn" data-act="portal-make">Create ${name}'s link</button></div></div>`;
   const own = st.own || {}, pr = own.progress || {}, box = pr.box || {}, days = Object.keys(pr.days || {}).sort(), cards = (own.cards || {}).items || [], duo = ((own.duo || {}).entries || [])[0], dl = own.duolink;
   const dlDays = dl ? Object.keys(dl.days || {}).sort() : [], dlFrom = dlDays.find(d => d >= new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10));
   const dlGain = dl && dlFrom && dlFrom !== dlDays[dlDays.length - 1] ? Math.max(0, dl.xp - dl.days[dlFrom]) : null, n0 = x => Number(x || 0).toLocaleString("en");
+  const notes = (own.notes || {}).items || [];
   const keys = Object.keys(box), knownN = keys.filter(k => box[k] && box[k].b >= 3).length, last = days[days.length - 1];
   const gap = last ? Math.round((new Date(today() + "T00:00") - new Date(last + "T00:00")) / 864e5) : -1;
   const pic = duo && typeof duo.img === "string" && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(duo.img) ? duo.img : "";
   h += `<label class="f">Their link<input id="plink" readonly value="${esc(portal().link(st.token))}" onfocus="this.select()"></label>
+    ${st.code ? `<p>Their code for the front door: <b style="font-size:17px;letter-spacing:.08em">${esc(String(st.code).slice(0, 4))}-${esc(String(st.code).slice(4))}</b></p>` : ""}
     <div class="actions"><button class="btn sm primary" data-act="portal-copy">Copy link</button><button class="btn sm" data-act="portal-make">Replace with a new link</button><button class="btn sm" data-act="portal-off">Turn off</button></div>
-    <p class="hint">Anyone with this link can open ${name}'s page, so send it only to them. A new link stops the old one working.</p>
-    <p>${sheets.length ? `${on} of ${sheets.length} ${on === 1 ? "is" : "are"} on their page.` : "No sheets yet."} ${on < sheets.length ? `<button class="btn sm" data-act="portal-share-all">Share all ${sheets.length}</button>` : ""}</p>
+    <p class="hint">Anyone with this link or code can open ${name}'s side, so send it only to them. A new link stops the old link and code working.</p>
+    <p>${sheets.length ? `${on} of ${sheets.length} ${on === 1 ? "is" : "are"} on their side.` : "No sheets yet."} ${on < sheets.length ? `<button class="btn sm" data-act="portal-share-all">Share all ${sheets.length}</button>` : ""}</p>
     <p class="hint">Share one sheet at a time with the tick box beside the sheet. Class plans and your notes are never shown.</p>
     <h2 style="margin-top:6px">What ${name} has done</h2>
     <ul class="mem" style="display:block">
@@ -1408,7 +1415,7 @@ function portalCard(s, ls){
       ${cards.length ? `<li><span>Added ${cards.length} of their own: ${cards.slice(0, 12).map(c => esc(c.h)).join("、")}${cards.length > 12 ? "…" : ""}</span></li>` : ""}
       ${dl ? `<li><span>Duolingo (${esc(String(dl.user))}): ${n0(dl.streak)}-day streak, ${dl.zh != null ? n0(dl.zh) + " XP in Chinese" : n0(dl.xp) + " XP in total"}${dlGain != null ? ", +" + n0(dlGain) + " this week" : ""}. Checked ${esc(new Date(dl.at || 0).toLocaleDateString("en", { day: "numeric", month: "short" }))}.</span></li>` : ""}
       ${duo ? `<li><span>Duolingo, logged by hand: ${esc(String(duo.streak))}-day streak${duo.xp ? ", " + esc(String(duo.xp)) + " XP" : ""} (${esc(String(duo.date))})</span></li>` : ""}
-    </ul>${pic ? `<details><summary class="hint">Their latest Duolingo screenshot</summary><img src="${pic}" alt="Duolingo screenshot" style="max-width:100%;border-radius:8px;margin-top:8px"></details>` : ""}</div>`;
+    </ul>${notes.length ? `<h2 style="margin-top:6px">Notes from ${name}</h2><ul class="mem" style="display:block">${notes.slice(0, 8).map(n => `<li><span><b>${n.kind === "hw" ? "Answer" + (n.title ? " for " + esc(n.title) : "") : "Question"}</b>, ${esc(String(n.date))}<br><span style="white-space:pre-line">${esc(String(n.text))}</span></span></li>`).join("")}</ul>` : ""}${pic ? `<details><summary class="hint">Their latest Duolingo screenshot</summary><img src="${pic}" alt="Duolingo screenshot" style="max-width:100%;border-radius:8px;margin-top:8px"></details>` : ""}</div>`;
   return h;
 }
 function viewStudent(){
@@ -1536,12 +1543,12 @@ const ACT = {
   "del-student"(id){ lessonsOf(id).forEach(l => remove(l.id)); remove(id); S.view = "students"; },
   "portal-load"(){ portalLoad(S.studentId); },
   "portal-make"(){ const sid = S.studentId, P = portal(); if (!P) return;
-    P.make(sid).then(r => { S.portal[sid] = Object.assign(S.portal[sid] || {}, { token: r.token, err: "" }); toast("Link ready. Copy it and send it to them."); }, () => toast("Couldn't make the link. Check your connection.")).then(render); return "norender"; },
+    P.make(sid).then(r => { S.portal[sid] = Object.assign(S.portal[sid] || {}, { token: r.token, code: r.code, err: "" }); toast("Link ready. Copy it and send it to them."); }, () => toast("Couldn't make the link. Check your connection.")).then(render); return "norender"; },
   "portal-off"(){ const sid = S.studentId, P = portal(); if (!P) return;
-    P.off(sid).then(() => { S.portal[sid] = Object.assign(S.portal[sid] || {}, { token: null }); toast("Their page is off. The link no longer works."); }, () => toast("Couldn't turn it off. Check your connection.")).then(render); return "norender"; },
+    P.off(sid).then(() => { S.portal[sid] = Object.assign(S.portal[sid] || {}, { token: null }); toast("Their side is off. The link no longer works."); }, () => toast("Couldn't turn it off. Check your connection.")).then(render); return "norender"; },
   "portal-copy"(){ const el = $("#plink"); if (!el) return "norender";
     (navigator.clipboard ? navigator.clipboard.writeText(el.value) : Promise.reject()).then(() => toast("Link copied."), () => { el.focus(); el.select(); toast("Select the link and copy it."); }); return "norender"; },
-  "portal-share-all"(){ lessonsOf(S.studentId).forEach(l => { if (!l.prep && !l.shared && !l.example) { l.shared = true; save(l.id); } }); toast("All of their sheets are on their page."); },
+  "portal-share-all"(){ lessonsOf(S.studentId).forEach(l => { if (!l.prep && !l.shared && !l.example) { l.shared = true; save(l.id); } }); toast("All of their sheets are on their side."); },
   "del-lesson"(id){ remove(id); if (S.view === "lesson" && S.lessonId === id) S.view = "sheets"; },
   "sheet-by"(id){ S.sheetBy = id; },
   grp(id){ S.open[id] = !S.open[id]; },
@@ -1644,7 +1651,7 @@ document.addEventListener("input", ev => {
     s[f] = el.value; save(s.id); if (S.view === "lesson" && $("#pv")) mountSheet(); return;
   }
   const l = docs[S.lessonId]; if (!l) return;
-  if (el.hasAttribute("data-share")) { l.shared = el.checked; save(l.id); toast(el.checked ? "On their page now." : "Taken off their page."); return; }
+  if (el.hasAttribute("data-share")) { l.shared = el.checked; save(l.id); toast(el.checked ? "On their side now." : "Taken off their side."); return; }
   if (el.hasAttribute("data-lbind")) { l[el.getAttribute("data-lbind")] = el.value; save(l.id); if (el.id === "f-date") mountSheet(); return; }
   if (el.hasAttribute("data-e")) {
     const p = el.getAttribute("data-e").split("."); let t = l;
