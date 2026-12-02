@@ -130,7 +130,8 @@ h2{font-size:17px;font-weight:600}
 }
 .hrow{flex-direction:row;align-items:center;gap:8px;padding:10px 14px 10px 6px;user-select:none;-webkit-user-select:none}
 .grip{touch-action:none;cursor:grab;border:0;background:none;font-size:24px;line-height:1;color:var(--mut);padding:10px 12px;min-height:44px;border-radius:8px}
-.hrow.drag{border-color:var(--ink);box-shadow:5px 5px 0 var(--ink);position:relative;z-index:2}
+.hrow{will-change:transform}
+.hrow.drag{border-color:var(--ink);box-shadow:0 14px 30px -10px rgba(26,25,21,.45);position:relative;z-index:2}
 .hrow.drag .grip{cursor:grabbing}
 /* practice: one clear place to start, the rest secondary */
 .hero{background:var(--ink);color:#fff;border-radius:16px;padding:22px 20px;display:flex;flex-direction:column;gap:8px}
@@ -923,25 +924,49 @@ const ACT = {
     return false;
   }
 };
-// Dragging a row in "Customise this page". Works with a finger or a mouse; the arrow keys do the same from the keyboard.
+// Dragging a row in "Customise this page". The row follows the finger or mouse, and the rows it passes slide
+// out of the way. The arrow keys do the same from the keyboard.
 let drag = null;
+const calm = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
 function saveOrder() { const P = homePrefs(); D.own.prefs.order = [].map.call(document.querySelectorAll("#hlist .hrow"), (r) => r.dataset.k); D.own.prefs.hidden = P.hidden; keep("prefs", true); }
+// Move `row` in the list, sliding every other row from where it was to where it lands. Returns how far `row` itself shifted.
+function slide(list, row, move) {
+  const rows = [].slice.call(list.children), was = rows.map((r) => r.getBoundingClientRect().top), top0 = row.offsetTop;
+  move();
+  rows.forEach((r, n) => { if (r === row) return; const d = was[n] - r.getBoundingClientRect().top; if (!d || calm) return;
+    r.style.transition = "none"; r.style.transform = "translateY(" + d + "px)";
+    requestAnimationFrame(() => requestAnimationFrame(() => { r.style.transition = "transform .2s cubic-bezier(.2,.7,.2,1)"; r.style.transform = ""; })); });
+  return row.offsetTop - top0;
+}
 document.addEventListener("pointerdown", (ev) => {
   const g = ev.target.closest && ev.target.closest(".grip"); if (!g) return;
-  drag = { row: g.closest(".hrow"), id: ev.pointerId }; drag.row.classList.add("drag");
+  const row = g.closest(".hrow");
+  drag = { row, id: ev.pointerId, y0: ev.clientY }; row.style.transition = "box-shadow .15s"; row.classList.add("drag");
   try { g.setPointerCapture(ev.pointerId); } catch (e) {} ev.preventDefault();
 });
 document.addEventListener("pointermove", (ev) => {
   if (!drag || ev.pointerId !== drag.id) return;
-  const list = drag.row.parentNode, next = [].find.call(list.querySelectorAll(".hrow"), (r) => r !== drag.row && ev.clientY < r.getBoundingClientRect().top + r.offsetHeight / 2);
-  if (next) { if (next !== drag.row.nextElementSibling) list.insertBefore(drag.row, next); } else if (drag.row !== list.lastElementChild) list.appendChild(drag.row);
+  const row = drag.row, list = row.parentNode;
+  row.style.transform = "translateY(" + (ev.clientY - drag.y0) + "px) scale(1.02)";
+  const box = row.getBoundingClientRect(), mid = box.top + box.height / 2, prev = row.previousElementSibling, next = row.nextElementSibling;
+  const half = (el) => { const r = el.getBoundingClientRect(); return r.top + r.height / 2; };
+  let shift = 0;
+  if (next && mid > half(next)) shift = slide(list, row, () => list.insertBefore(row, next.nextElementSibling));
+  else if (prev && mid < half(prev)) shift = slide(list, row, () => list.insertBefore(row, prev));
+  if (shift) { drag.y0 += shift; row.style.transform = "translateY(" + (ev.clientY - drag.y0) + "px) scale(1.02)"; }   // keep it under the finger
 });
-const drop = (ev) => { if (!drag || ev.pointerId !== drag.id) return; drag.row.classList.remove("drag"); drag = null; saveOrder(); };
+const drop = (ev) => {
+  if (!drag || ev.pointerId !== drag.id) return;
+  const row = drag.row; drag = null;
+  row.style.transition = calm ? "none" : "transform .2s cubic-bezier(.2,.7,.2,1), box-shadow .2s"; row.style.transform = "";
+  setTimeout(() => { row.classList.remove("drag"); row.style.transition = ""; }, calm ? 0 : 200);
+  saveOrder();
+};
 document.addEventListener("pointerup", drop); document.addEventListener("pointercancel", drop);
 document.addEventListener("keydown", (ev) => {
   const g = ev.target.closest && ev.target.closest(".grip"); if (!g || (ev.key !== "ArrowUp" && ev.key !== "ArrowDown")) return;
   ev.preventDefault(); const row = g.closest(".hrow"), list = row.parentNode, to = ev.key === "ArrowUp" ? row.previousElementSibling : row.nextElementSibling; if (!to) return;
-  list.insertBefore(row, ev.key === "ArrowUp" ? to : to.nextElementSibling); saveOrder(); g.focus();
+  slide(list, row, () => list.insertBefore(row, ev.key === "ArrowUp" ? to : to.nextElementSibling)); saveOrder(); g.focus();
 });
 document.addEventListener("click", (ev) => {
   const el = ev.target.closest && ev.target.closest("[data-act]"); if (!el || !ACT[el.dataset.act]) return;
