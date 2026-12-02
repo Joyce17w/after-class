@@ -377,6 +377,10 @@ label.f{font-size:12.5px}
 .need:first-child{border-top:0;padding-top:0}.need:last-child{padding-bottom:0}
 .need>span:first-child{flex:1 1 220px;min-width:0;overflow-wrap:anywhere}
 .need .acts{display:flex;gap:6px;margin-left:auto}
+.navi .dot{width:9px;height:9px;border-radius:50%;background:var(--pen);flex:none;box-shadow:0 0 0 2px var(--side)}
+.banner.newnotes{align-items:flex-start;border:1.5px solid var(--pen)}
+.banner.newnotes>div:first-child{flex:1;min-width:220px;display:flex;flex-direction:column;gap:8px}
+.banner.newnotes p{white-space:pre-line;overflow-wrap:anywhere;min-width:0}
 details.setup>summary{font-size:14px;font-weight:600;color:var(--ink)}
 details.setup[open]>summary{margin-bottom:10px}
 .ag>.agd:first-child{padding-top:0}
@@ -438,6 +442,8 @@ details.setup[open]>summary{margin-bottom:10px}
   #qa-name{flex:1 1 100%!important;min-width:0!important}
   #qa-name+.btn{flex:1 1 100%;justify-content:center}
   /* Today on a phone: the title keeps one line, and each class's buttons sit in their own row under the name */
+  .navi{position:relative}
+  .navi .dot{position:absolute;top:5px;left:calc(50% + 8px)}
   .ph .hide-m{display:none}
   .ph h1{text-wrap:nowrap}
   .agr{gap:8px 12px;padding:12px 0}
@@ -590,7 +596,7 @@ async function load(){
   S.ready = true; render();
   if (portal()) {
     const get = u => fetch(u, { credentials: "same-origin", cache: "no-store" }).then(r => (r.ok ? r.json() : null)).catch(() => null);
-    Promise.all([get("api/invite?student=_all"), get("api/calendar?link=1")]).then(([a, c]) => { if (a && a.notes) S.inbox = a.notes; if (c && c.k) S.calKey = c.k; if (S.view === "today") render(); });
+    Promise.all([get("api/invite?student=_all"), get("api/calendar?link=1")]).then(([a, c]) => { if (a && a.notes) S.inbox = a.notes; if (c && c.k) S.calKey = c.k; render(); });
   }
 }
 
@@ -1281,10 +1287,10 @@ const sheetTable = (ls, empty) => `<div class="tbl">${ls.length ? `<div class="t
 
 function shell(main){
   const v = S.view, cur = k => k === v || (k === "sheets" && v === "lesson") || (k === "students" && v === "student"), due = S.ready ? toWrite().length : 0;
-  const nav = (k, label, icon, n) => `<button class="navi" data-act="nav" data-id="${k}"${cur(k) ? ' aria-current="page"' : ""}>${ico(icon)}<span>${label}</span>${n ? `<span class="n">${n}</span>` : ""}</button>`;
+  const nav = (k, label, icon, n, dot) => `<button class="navi" data-act="nav" data-id="${k}"${cur(k) ? ' aria-current="page"' : ""}>${ico(icon)}<span>${label}</span>${dot ? `<span class="dot" role="img" aria-label="${dot} new from students"></span>` : ""}${n ? `<span class="n">${n}</span>` : ""}</button>`;
   return `<div class="app"><aside class="side"><button class="brand" data-act="nav" data-id="today" aria-label="kewai, go to Today"><img class="logo-img" data-logo src="${window.kewaiAccent ? kewaiAccent.icon(192) : "icons/icon-192.png?v=4"}" alt="" width="28" height="28"><div><b>kewai</b><small>课外 · review sheets</small></div></button>
       <button class="newbtn" data-act="nav" data-id="new">${ico("plus")}<span>New sheet</span><kbd>N</kbd></button>
-      <nav class="nav" aria-label="Main">${nav("today", "Today", "today", due)}${nav("sheets", "Sheets", "sheets", allLessons().filter(l => !l.example).length)}${nav("students", "Students", "students", students().filter(s => !s.example).length)}${nav("import", "Import", "import")}</nav>
+      <nav class="nav" aria-label="Main">${nav("today", "Today", "today", due, unreadAll())}${nav("sheets", "Sheets", "sheets", allLessons().filter(l => !l.example).length)}${nav("students", "Students", "students", students().filter(s => !s.example).length, unreadAll())}${nav("import", "Import", "import")}</nav>
       <div class="foot">${nav("style", "My style", "style")}<span id="inst" class="inst"></span><span class="saved" id="saved">${esc(savedText)}</span></div></aside>
     <main class="main">${main}</main></div>`;
 }
@@ -1326,6 +1332,18 @@ function viewSheets(){
       ${plans ? `<select id="fs" data-fs aria-label="Show"><option value="">Everything</option><option value="sheets"${S.fKind === "sheets" ? " selected" : ""}>Review sheets</option><option value="plans"${S.fKind === "plans" ? " selected" : ""}>Class plans</option></select>` : ""}</div>
     <div id="sheetrows">${sheetRows()}</div></div>`;
 }
+// Notes students sent (answers, questions for class) that the tutor hasn't marked as read.
+const unreadNotes = sid => ((S.inbox || {})[sid] || []).filter(n => n && (settings().seenNotes || []).indexOf(n.id) < 0);
+const unreadAll = () => students().reduce((n, s) => n + unreadNotes(s.id).length, 0);
+function loadInbox(){
+  if (!portal()) return;
+  fetch("api/invite?student=_all", { credentials: "same-origin", cache: "no-store" }).then(r => (r.ok ? r.json() : null)).then(a => {
+    if (!a || !a.notes) return; const was = unreadAll(); S.inbox = a.notes;
+    if (unreadAll() !== was && !/INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || "")) render();
+  }, () => {});
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden && S.ready) loadInbox(); });
+setInterval(() => { if (!document.hidden && S.ready) loadInbox(); }, 5 * 60000);
 function viewToday(){
   const now = new Date(), ss = students().filter(s => !s.example), all = classes(0, 7), due = toWrite().filter(c => c.n < 0);
   const head = `<div class="ph"><div class="grow"><h1>${DAYS[now.getDay()]}, ${now.getDate()} ${MONTHS[now.getMonth()]}</h1></div>${portal() && ss.length ? `<button class="btn" data-act="send-pick">Send something</button>` : ""}<button class="btn primary hide-m" data-act="nav" data-id="new">${ico("plus")}New sheet</button></div>`;
@@ -1348,12 +1366,12 @@ function viewToday(){
     : `<b>Next: ${esc(nx.s.name)}, ${nx.n === 0 ? "" : dayLabel(nx.d, nx.n).replace(/^To/, "to") + " at "}${fmtTime(nx.start)}</b><span>${[inWords(nx.start - now), openPlan(nx.s) ? "the plan is ready" : "no plan yet"].filter(Boolean).map(cap).join(". ")}.</span>`;
   const anyTimes = ss.some(hasSchedule), unset = ss.filter(s => !hasSchedule(s));
   // What needs doing, one line each: classes to write up, a class within a day with no plan, notes students sent.
-  const seen = settings().seenNotes || [], needs = [];
+  const needs = [];
   due.forEach(c => needs.push(`<div class="need"><span><b>Write up ${esc(c.s.name)}'s class</b> from ${c.n === -1 ? "yesterday" : DAYS[c.d.getDay()] + " " + c.d.getDate() + " " + MONTHS[c.d.getMonth()]}</span><span class="acts"><button class="btn sm primary" data-act="class-sheet" data-id="${c.key}">Write the sheet</button><button class="btn sm quiet" data-act="class-skip" data-id="${c.key}">Skip</button></span></div>`));
   all.filter(c => !c.off && c.end > now && c.start - now < 24 * 3600e3 && planned[c.s.id] === c.key && !openPlan(c.s)).forEach(c =>
     needs.push(`<div class="need"><span><b>No plan yet for ${esc(c.s.name)}</b>, ${dayLabel(c.d, c.n).toLowerCase()} at ${fmtTime(c.start)}</span><span class="acts"><button class="btn sm" data-act="class-plan" data-id="${c.s.id}">Plan it</button></span></div>`));
-  ss.forEach(s => { const ns = ((S.inbox || {})[s.id] || []).filter(n => n && seen.indexOf(n.id) < 0); if (!ns.length) return;
-    needs.push(`<div class="need"><span><b>${esc(s.name)} sent ${ns.length > 1 ? ns.length + " notes" : ns[0].kind === "hw" ? "an answer" : "a question"}</b>: ${esc(String(ns[0].text || "").slice(0, 90))}${String(ns[0].text || "").length > 90 ? "…" : ""}</span><span class="acts"><button class="btn sm" data-act="inbox-open" data-id="${s.id}">Open</button></span></div>`); });
+  ss.forEach(s => { const ns = unreadNotes(s.id); if (!ns.length) return;
+    needs.push(`<div class="need"><span><b>${esc(s.name)} sent ${ns.length > 1 ? ns.length + " notes" : ns[0].kind === "hw" ? "an answer" : "a question"}</b>: ${esc(String(ns[0].text || "").slice(0, 90))}${String(ns[0].text || "").length > 90 ? "…" : ""}</span><span class="acts"><button class="btn sm primary" data-act="inbox-open" data-id="${s.id}">Read</button></span></div>`); });
   let week = ""; all.forEach((c, i) => { if (!i || all[i - 1].date !== c.date) week += `<div class="agd">${dayLabel(c.d, c.n)}</div>`; week += row(c); });
   const far = classes(8, 90).filter(c => c.xid); let later = "";
   far.forEach((c, i) => { if (!i || far[i - 1].date !== c.date) later += `<div class="agd">${dayLabel(c.d, c.n)}</div>`; later += row(c); });
@@ -1394,7 +1412,7 @@ function viewStudents(){
       <button class="btn primary" data-act="quick-add"${S.adding ? " disabled" : ""}>${S.adding ? "Adding…" : "Add student"}</button></div>
       <p class="hint">A name is enough, or add what you know: Tom, 12, speaks Cantonese at home, traditional, loves basketball. Leave the level out and it's set from their first class.</p></div>
     <div class="tbl people">${ss.length ? `<div class="thead"><span>Student</span><span>Level</span><span>Sheets</span><span>Words</span></div>${ss.map(s =>
-      `<div class="trow"><button class="tmain" data-act="student" data-id="${s.id}"><b>${ini(s)}${esc(s.name)}${s.example ? `<span class="tag pen">Sample</span>` : ""}</b><span>${esc(levelName(s))}</span><span class="c4">${lessonsOf(s.id).length}</span><span class="c4">${knownWords(s.id, null).length}</span></button></div>`).join("")}`
+      `<div class="trow"><button class="tmain" data-act="student" data-id="${s.id}"><b>${ini(s)}${esc(s.name)}${s.example ? `<span class="tag pen">Sample</span>` : ""}${unreadNotes(s.id).length ? `<span class="tag pen">New note</span>` : ""}</b><span>${esc(levelName(s))}</span><span class="c4">${lessonsOf(s.id).length}</span><span class="c4">${knownWords(s.id, null).length}</span></button></div>`).join("")}`
       : `<div class="empty"><p>No students yet. Add one above, or just make a sheet and name them in your notes.</p></div>`}</div></div>`;
 }
 function viewPlan(l){
@@ -1494,15 +1512,17 @@ function viewStudent(){
   const b = f => `id="s-${f}" data-sbind="${f}" data-sid="${s.id}"`;
   return `<div class="page narrow"><div><button class="btn sm quiet" data-act="nav" data-id="students">${ico("back")}Students</button></div>
     ${S.justAdded === s.id ? `<div class="banner"><p>${esc(s.name)} is added. This is what was understood. Change anything that's off.</p></div>` : ""}
+    ${unreadNotes(s.id).length ? `<div class="banner newnotes"><div><b>New from ${esc(s.name)}</b>${unreadNotes(s.id).map(n => `<p><span class="hint">${n.kind === "hw" ? "Answer" + (n.title ? " for " + esc(n.title) : "") : "Question for class"}, ${esc(fmtDate(n.date))}</span><br>${esc(String(n.text))}</p>`).join("")}</div>
+      <div class="actions"><button class="btn sm" data-act="notes-topic">Add to next class</button><button class="btn sm primary" data-act="notes-read">Mark as read</button></div></div>` : ""}
     <div class="ph"><div class="who grow">${ini(s)}<div><h1>${esc(s.name)}</h1><p>${esc(levelName(s))}${s.example ? ", sample student" : ""}</p></div></div>
-      <button class="btn" data-act="import-for" data-id="${s.id}">Import past lessons</button><button class="btn primary" data-act="sheet-for" data-id="${s.id}">${ico("plus")}New sheet</button></div>
-    <div class="card"><div class="row"><label class="f">Name<input ${b("name")} value="${esc(s.name)}"></label>
+      <button class="btn" data-act="profile-toggle" aria-expanded="${!!(S.profileOpen || S.justAdded === s.id)}">${S.profileOpen || S.justAdded === s.id ? "Close profile" : "Edit profile"}</button><button class="btn" data-act="import-for" data-id="${s.id}">Import past lessons</button><button class="btn primary" data-act="sheet-for" data-id="${s.id}">${ico("plus")}New sheet</button></div>
+    ${!(S.profileOpen || S.justAdded === s.id) ? "" : `<div class="card" id="profile"><h2>${esc(s.name)}'s profile</h2><div class="row"><label class="f">Name<input ${b("name")} value="${esc(s.name)}"></label>
         <label class="f">Level<select ${b("level")}>${s.levelUnset ? `<option value="" selected>Set it from the first class</option>` : ""}${opts(LEVELS, s.levelUnset ? "" : s.level)}</select></label>
         <label class="f">Characters<select ${b("script")}>${opts(SCRIPTS, s.script)}</select></label><label class="f">Pinyin on sheets<select ${b("pinyin")}>${opts(PINYIN, s.pinyin)}</select></label>
         <label class="f">Explain in<input ${b("lang")} value="${esc(s.lang)}" placeholder="English"></label></div>
       <label class="f">Notes about them<textarea ${b("about")} rows="2" placeholder="Why they're learning, what they like to talk about.">${esc(s.about)}</textarea></label>
       ${s.memory.length ? `<div class="f">Picked up from your class notes<ul class="mem">${s.memory.map((m, i) => `<li><span>${esc(m)}</span><button class="x" data-act="forget" data-id="${i}" aria-label="Forget this">×</button></li>`).join("")}</ul></div>` : ""}
-      <p class="hint">Changes save as you type.</p></div>
+      <p class="hint">Changes save as you type.</p></div>`}
     ${s.example ? "" : `<div class="card" id="times"><h2>Class times</h2>
       ${(s.slots || []).map((x, i) => `<div class="slot"><select data-slot="slots" data-i="${i}" data-f="day" aria-label="Day">${DAYS.map((d, n) => `<option value="${n}"${+x.day === n ? " selected" : ""}>Every ${d}</option>`).join("")}</select>
         <input type="time" data-slot="slots" data-i="${i}" data-f="time" value="${esc(x.time)}" aria-label="Start time"><select data-slot="slots" data-i="${i}" data-f="mins" aria-label="Length">${opts(LENGTHS, String(x.mins))}</select>
@@ -1609,7 +1629,8 @@ const ACT = {
   "prep-idea"(i){ const s = docs[S.studentId], l = s && lessonsOf(s.id).find(x => !x.prep), x = l && (l.nextIdeas || [])[+i]; if (x) S.prepTopic = x; },
   "sheet-for"(id){ S.forId = id; S.view = "new"; S.justAdded = null; S.focusBox = true; },
   "import-for"(id){ S.imp.forId = docs[id] && docs[id].example ? null : id; S.view = "import"; S.justAdded = null; },
-  student(id){ S.studentId = id; S.view = "student"; window.scrollTo(0, 0); },
+  student(id){ S.studentId = id; S.view = "student"; S.profileOpen = false; window.scrollTo(0, 0); },
+  "profile-toggle"(){ if (S.justAdded === S.studentId) { S.justAdded = null; S.profileOpen = false; } else S.profileOpen = !S.profileOpen; },
   for(id){ S.forId = id || null; },
   make(){ make(); return "norender"; },
   "del-photo"(i){ const p = S.photos.splice(+i, 1)[0]; if (p) URL.revokeObjectURL(p.url); },
@@ -1653,9 +1674,12 @@ const ACT = {
   },
   "cal-copy"(){ const t = "webcal://" + location.host + "/api/calendar?k=" + S.calKey;
     (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => toast("Address copied."), () => toast("Couldn't copy. Use the Subscribe button instead.")); return "norender"; },
-  "inbox-open"(sid){ const st = settings(), ids = ((S.inbox || {})[sid] || []).map(n => n.id);
-    st.seenNotes = (st.seenNotes || []).concat(ids.filter(i => (st.seenNotes || []).indexOf(i) < 0)).slice(-400); save("settings");
-    delete S.portal[sid]; S.studentId = sid; S.view = "student"; setTimeout(() => { const el = $("#portal"); if (el) el.scrollIntoView({ block: "start" }); }, 0); },
+  "inbox-open"(sid){ S.studentId = sid; S.view = "student"; window.scrollTo(0, 0); },
+  "notes-read"(){ const st = settings(), ids = unreadNotes(S.studentId).map(n => n.id);
+    st.seenNotes = (st.seenNotes || []).concat(ids).slice(-400); save("settings"); toast("Marked as read. They stay on this page under Notes."); },
+  "notes-topic"(){ const ns = unreadNotes(S.studentId); if (!ns.length) return;
+    S.prepTopic = [S.prepTopic.trim(), "They asked to go over: " + ns.map(n => String(n.text).trim()).join("; ")].filter(Boolean).join("\n");
+    setTimeout(() => { const el = $("#pt"); if (el) { el.scrollIntoView({ block: "center" }); el.focus({ preventScroll: true }); } }, 0); toast("Added to the Next class box."); },
   "slug-edit"(){ S.slugEdit = S.slugEdit === S.studentId ? "" : S.studentId; },
   "slug-copy"(){ const st = S.portal[S.studentId] || {}; if (!st.slug) return "norender";
     (navigator.clipboard ? navigator.clipboard.writeText("https://" + portal().address(st.slug)) : Promise.reject()).then(() => toast("Address copied."), () => toast("Couldn't copy the address.")); return "norender"; },
