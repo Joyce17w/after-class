@@ -1,6 +1,7 @@
 // The tutor's students, sheets and settings, one row each.
 // GET: everything.  PUT ?id= {data}: save one.  DELETE ?id=: remove one.
 const { db, send, guard, live } = require("./_lib");
+const { notify } = require("./_push");
 
 module.exports = async (req, res) => {
   const me = guard(req, res); if (!me) return;
@@ -16,9 +17,15 @@ module.exports = async (req, res) => {
     if (req.method === "PUT") {
       const data = req.body && req.body.data;
       if (!data || typeof data !== "object" || Array.isArray(data)) return send(res, 400, { error: "bad_data" });
+      // What the student should hear about: a sheet newly put on their side, or a new reply to something they wrote.
+      const tells = (data.kind === "lesson" && data.shared === true && data.prep !== true && data.example !== true && data.studentId) || (data.kind === "student" && data.replies && typeof data.replies === "object");
+      const was = tells ? ((await pool.query("select data from docs where owner = $1 and id = $2", [me, id])).rows[0] || {}).data || {} : null;
       await pool.query(
         "insert into docs (owner, id, data) values ($1, $2, $3) on conflict (owner, id) do update set data = excluded.data, updated_at = now()",
         [me, id, JSON.stringify(data)]);
+      if (was && data.kind === "lesson" && was.shared !== true) await notify(pool, "s:" + data.studentId, "New from your tutor", data.extra === true ? "Something new is waiting for you." : "Your review sheet is ready.");
+      if (was && data.kind === "student") { const old = (was.replies && typeof was.replies === "object" && was.replies) || {};
+        if (Object.keys(data.replies).some((k) => data.replies[k] && data.replies[k].text && data.replies[k].text !== (old[k] && old[k].text))) await notify(pool, "s:" + id, "Your tutor replied", "Open kewai to read it."); }
       return send(res, 200, { ok: true });
     }
     if (req.method === "DELETE") {

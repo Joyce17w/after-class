@@ -349,6 +349,7 @@ function comingClasses() {
 // Class reminders on the phone app follow the class times, whenever those change.
 function syncReminders() {
   if (!window.kewaiNative || !kewaiNative.reminders || !D || D.admin) return;
+  if (kewaiNative.news) kewaiNative.news("student");
   kewaiNative.sync(comingClasses().map((x) => ({ at: x.at, title: "Chinese class at " + x.at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }), body: x.where === "person" ? "In person" + (x.place ? " at " + x.place : "") : "Online" })));
 }
 // What the tutor said back to one of the student's notes.
@@ -530,7 +531,8 @@ function vMine() {
   if (!D.admin && window.kewaiNative && kewaiNative.reminders) { const rp = kewaiNative.prefs(), b = (k, v, t, cur) => `<button data-act="remind" data-id="${k}:${v}" aria-pressed="${String(cur) === String(v)}">${t}</button>`;
     h += `<div class="box"><h2>Reminders</h2><p class="mut small">Only if you want them. They stay on this phone, and you can switch them off here any time.</p>
       <div class="seg"><span>A nudge to practise</span>${b("practice", "", "Off", rp.practice)}${b("practice", "morning", "Morning", rp.practice)}${b("practice", "midday", "Midday", rp.practice)}${b("practice", "evening", "Evening", rp.practice)}</div>
-      <div class="seg"><span>Before class</span>${b("lead", 0, "Off", rp.lead)}${b("lead", 30, "30 minutes before", rp.lead)}${b("lead", 60, "An hour before", rp.lead)}</div></div>`; }
+      <div class="seg"><span>Before class</span>${b("lead", 0, "Off", rp.lead)}${b("lead", 30, "30 minutes before", rp.lead)}${b("lead", 60, "An hour before", rp.lead)}</div>
+      ${kewaiNative.canNews ? `<div class="seg"><span>New sheets and replies</span>${b("news", "", "Off", rp.news ? "on" : "")}${b("news", "on", "On", rp.news ? "on" : "")}</div>` : ""}</div>`; }
   if (!D.admin && window.kewaiAccent) h += `<div class="box"><h2>My colour</h2><p class="mut small">Pick the colour for your page and its icon. If you've added the page to your home screen, add it again to change the icon there.</p>
     <div class="row">${kewaiAccent.list.map((a) => `<button class="sw" data-act="accent" data-id="${a[0]}" aria-pressed="${kewaiAccent.get() === a[0]}" aria-label="${a[1]}" title="${a[1]}" style="--c:${a[2]}"></button>`).join("")}</div></div>`;
   h += `</div>${D.admin ? "" : `<p style="margin-top:18px"><button class="back" data-act="signout">Sign out on this device</button></p>`}`;
@@ -803,9 +805,9 @@ const ACT = {
   "home-hide"(id) { const P = homePrefs(), n = P.hidden.indexOf(id); if (n < 0) P.hidden.push(id); else P.hidden.splice(n, 1);
     D.own.prefs.order = P.order; D.own.prefs.hidden = P.hidden; keep("prefs", true); },
   "say-word"(id) { say(id); return false; },
-  remind(id) { const k = id.split(":")[0], v = id.slice(k.length + 1), val = k === "lead" ? +v : v;
+  remind(id) { const k = id.split(":")[0], v = id.slice(k.length + 1), val = k === "lead" ? +v : k === "news" ? v === "on" : v;
     kewaiNative.set(k, val).then((ok) => { if (!ok && val) toast("Notifications are off for kewai. Turn them on in the Settings app, then try again."); syncReminders(); render(true); }); return false; },
-  signout() { call("DELETE", "api/student", {}).then(() => location.replace("./"), () => toast("Couldn't sign out. Check your connection.")); return false; },
+  signout() { (window.kewaiNative && kewaiNative.forget ? kewaiNative.forget() : Promise.resolve()).then(() => call("DELETE", "api/student", {})).then(() => location.replace("./"), () => toast("Couldn't sign out. Check your connection.")); return false; },
   share(id) {
     const on = D.sheets.some((x) => x.id === id), from = on ? D.sheets : D.hidden, to = on ? D.hidden : D.sheets, sh = from.find((x) => x.id === id);
     if (!sh) return false;

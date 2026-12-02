@@ -377,14 +377,14 @@
     var act = b.getAttribute("data-local");
     if (act === "forget") { setKey(""); repaint("Key removed from this device."); }
     if (act === "signout-all") {
-      send("POST", "api/session", { everywhere: true }).then(function (r) {
+      (window.kewaiNative && kewaiNative.forget ? kewaiNative.forget() : Promise.resolve()).then(function () { return send("POST", "api/session", { everywhere: true }); }).then(function (r) {
         if (!r.ok) { repaint("Couldn't do that. Check the connection."); return; }
         flag(false); try { localStorage.removeItem(MIRROR); } catch (e) {}
         location.reload();
       }, function () { repaint("Couldn't do that. Check the connection."); });
     }
     if (act === "signout") {
-      send("DELETE", "api/session").then(function () {
+      (window.kewaiNative && kewaiNative.forget ? kewaiNative.forget() : Promise.resolve()).then(function () { return send("DELETE", "api/session"); }).then(function () {
         flag(false); try { localStorage.removeItem(MIRROR); } catch (e) {}
         location.reload();
       }, function () { repaint("Couldn't sign out. Check the connection."); });

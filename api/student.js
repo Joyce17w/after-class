@@ -7,6 +7,7 @@
 // and PUT ?doc=share {id, shared} to put a sheet on, or take it off, the student's side.
 // A student never receives the tutor's class notes, plans, or notes about them.
 const { seedDemo, demoCode } = require("./_demo");
+const { notify } = require("./_push");
 const { demoView, spaceOk, isDemo, setSpace, demoOn, feedKey, db, send, acting, live, setStudent, studentOwner, ownRequest, stampOk, ipOf, attempt } = require("./_lib");
 const { SHAPE, LIMIT, KNOWN, mergeProgress } = require("./_shape");
 
@@ -95,6 +96,7 @@ module.exports = async (req, res) => {
       if (doc === "share" && me.admin) {
         const r = await pool.query("update docs set data = jsonb_set(data, '{shared}', $3::jsonb), updated_at = now() where owner = 'tutor' and id = $1 and data->>'kind' = 'lesson' and data->>'studentId' = $2",
           [String((data && data.id) || ""), id, data && data.shared ? "true" : "false"]);
+        if (r.rowCount && data && data.shared) await notify(pool, "s:" + id, "New from your tutor", "Your review sheet is ready.");
         return send(res, r.rowCount ? 200 : 404, { ok: !!r.rowCount });
       }
       // Only the named records exist; "constructor" and the like are not record names.
@@ -112,6 +114,8 @@ module.exports = async (req, res) => {
       const text = JSON.stringify(shaped);
       if (Buffer.byteLength(text) > LIMIT[doc]) return send(res, 413, { error: "too_big" });
       const w = await pool.query("insert into docs (owner, id, data) values ($1, $2, $3) on conflict (owner, id) do update set data = excluded.data, updated_at = now() returning (extract(epoch from updated_at) * 1000)::bigint as ver", [owner, doc, text]);
+      if (doc === "notes" && !me.admin) { const had = new Set((((cur.rows[0] || {}).data || {}).items || []).map((x) => x && x.id)), fresh = (shaped.items || []).filter((x) => x && !had.has(x.id));
+        if (fresh.length) await notify(pool, "tutor", String(st.rows[0].data.name || "A student").slice(0, 40), fresh[0].kind === "q" ? "Sent you a question." : "Sent you their answer."); }
       return send(res, 200, { ok: true, ver: Number(w.rows[0].ver) });
     }
     return send(res, 405, { error: "method" });

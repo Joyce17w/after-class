@@ -3,9 +3,10 @@
 (function () {
   const C = window.Capacitor, on = !!(C && C.isNativePlatform && C.isNativePlatform());
   const L = on && C.Plugins ? C.Plugins.LocalNotifications : null;
+  const P = on && C.Plugins ? C.Plugins.PushNotifications : null, TOK = "kewai-push";
   const KEY = "kewai-remind", PRACTICE = 1, CLASS0 = 100, CLASSN = 30;
   const TIMES = { morning: [8, 0], midday: [12, 30], evening: [19, 0] };
-  const read = () => { try { const p = JSON.parse(localStorage.getItem(KEY) || "{}"); return { practice: TIMES[p.practice] ? p.practice : "", lead: [15, 30, 60].indexOf(+p.lead) >= 0 ? +p.lead : 0 }; } catch (e) { return { practice: "", lead: 0 }; } };
+  const read = () => { try { const p = JSON.parse(localStorage.getItem(KEY) || "{}"); return { practice: TIMES[p.practice] ? p.practice : "", lead: [15, 30, 60].indexOf(+p.lead) >= 0 ? +p.lead : 0, news: p.news === true }; } catch (e) { return { practice: "", lead: 0, news: false }; } };
   let last = "", lastClasses = [];
   const allowed = async (ask) => {
     if (!L) return false;
@@ -33,8 +34,24 @@
     const p = read(); p[key] = value;
     if (value && !(await allowed(true))) return false;
     try { localStorage.setItem(KEY, JSON.stringify(p)); } catch (e) {}
+    if (key === "news") { if (value) { joined = ""; await news(side); } else await forget(); return true; }
     await sync(); return true;
   }
-  window.kewaiNative = { on, reminders: !!L, prefs: read, set, sync };
+  // Notifications sent from the server: a new sheet or a reply for a student, a student's note for the tutor.
+  // The phone gives the app an address for them; the server keeps it against whoever is signed in, and forgets it on sign-out.
+  const tell = (method, token) => fetch("/api/push", { method, credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token, side }) }).catch(() => {});
+  let side = "", joined = "", heard = false;
+  // Pages call this on every draw with "tutor" or "student". It only does work once per sign-in, and only if this was switched on.
+  async function news(who) {
+    if (!P || !who) return; side = who;
+    if (!read().news || joined === who) return; joined = who;
+    try {
+      if ((await P.checkPermissions()).receive !== "granted") { joined = ""; return; }
+      if (!heard) { heard = true; await P.addListener("registration", (t) => { try { localStorage.setItem(TOK, t.value); } catch (e) {} tell("POST", t.value); }); }
+      await P.register();
+    } catch (e) { joined = ""; }
+  }
+  async function forget() { let t = ""; try { t = localStorage.getItem(TOK) || ""; localStorage.removeItem(TOK); } catch (e) {} joined = ""; if (t) await tell("DELETE", t); }
+  window.kewaiNative = { on, reminders: !!L, prefs: read, set, sync, news, forget, canNews: !!(L && P) };
   if (on) document.documentElement.setAttribute("data-native", "ios");
 })();

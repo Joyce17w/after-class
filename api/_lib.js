@@ -8,7 +8,7 @@ const local = /@(localhost|127\.0\.0\.1)[:/]|\/\/(localhost|127\.0\.0\.1)[:/]/.t
 let pool = null, made = null, demoPool = null;
 // The demo space (for App Store review) keeps its own copies of the three tables, named demo_*.
 // Its database handle rewrites every statement to those tables, so nothing run for a demo visitor can reach the real ones.
-const toDemo = (q) => { if (typeof q !== "string") throw new Error("demo: text queries only"); return q.replace(/\b(docs|student_links|login_fails)\b/g, "demo_$1"); };
+const toDemo = (q) => { if (typeof q !== "string") throw new Error("demo: text queries only"); return q.replace(/\b(docs|student_links|login_fails|push_tokens)\b/g, "demo_$1"); };
 // Every route passes its request, and the request's space (real or demo) picks the tables. `force` is for sign-in, where the space is not known yet.
 function db(req, force) {
   if (!url) throw Object.assign(new Error("no database"), { code: "not_set_up" });
@@ -33,6 +33,7 @@ const DDL = `
     alter table student_links add column if not exists slug text unique;
     alter table login_fails add column if not exists kind text not null default 'tutor';
     alter table login_fails add column if not exists ip text not null default '';
+    create table if not exists push_tokens (token text primary key, who text not null, updated_at timestamptz not null default now());
   `;
 
 // Two separate cookies, so opening a student's link never signs the tutor out.
