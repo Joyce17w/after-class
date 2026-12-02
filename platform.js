@@ -70,7 +70,7 @@
       function show() {
         var box = document.createElement("div");
         box.id = "signin";
-        box.innerHTML = '<style>#signin{position:fixed;inset:0;z-index:1000;background:#FBF7EE;display:grid;place-items:center;padding:24px;font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#1A1915}' +
+        box.innerHTML = '<style>#signin{position:fixed;inset:0;z-index:1000;background:#FBF7EE;display:grid;place-items:start center;padding:24px;padding-top:calc(max(40px, 10vh) + env(safe-area-inset-top,0px));padding-bottom:calc(24px + env(safe-area-inset-bottom,0px));overflow:auto;font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#1A1915}' +
           '#signin form{width:100%;max-width:340px;display:grid;gap:14px}#signin h1{font-size:26px;margin:0;font-weight:650}#signin p{margin:0;color:#5E5A50}' +
           '#signin input{font:inherit;padding:12px 14px;border:1.5px solid #CFC8B8;border-radius:10px;background:#fff;width:100%;box-sizing:border-box}' +
           '#signin button{font:inherit;font-weight:600;padding:12px 14px;border:0;border-radius:10px;background:#DC4733;color:#fff;cursor:pointer}' +

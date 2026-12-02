@@ -3,3 +3,5 @@ node_modules/
 www/
 .env*
 .vercel
+tools/.sim-target
+tools/.sim-probe.js

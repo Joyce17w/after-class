@@ -11,9 +11,27 @@ try {
 } catch (e) {}
 const TYPES = { html: "text/html; charset=utf-8", js: "text/javascript", mjs: "text/javascript", json: "application/json", webmanifest: "application/manifest+json", png: "image/png", svg: "image/svg+xml" };
 
+const port = process.env.PORT || 4174;
 http.createServer((req, res) => {
   const u = new URL(req.url, "http://x");
   const api = /^\/api\/([a-z]+)$/.exec(u.pathname);
+  // Local testing only (SIM=1): a blank page that runs tools/.sim-probe.js, and a place for it to report what it found.
+  if (process.env.SIM === "1" && u.pathname === "/__probe") { res.setHeader("Content-Type", "text/html"); return res.end('<!doctype html><meta name="viewport" content="width=device-width"><body><pre id="o">probing</pre><script src="/__probe.js"></script>'); }
+  if (process.env.SIM === "1" && u.pathname === "/__probe.js") { res.setHeader("Content-Type", "application/javascript"); let c = ""; try { c = fs.readFileSync(path.join(root, "tools", ".sim-probe.js"), "utf8"); } catch (e) {} return res.end(c); }
+  if (process.env.SIM === "1" && u.pathname === "/__log") { fs.appendFileSync("/tmp/claude-501/sim.log", (u.searchParams.get("m") || "") + "\n"); return res.end("ok"); }
+  // Local testing only (SIM=1): the first load of "/" hops once to the page tools/.sim-target names, signed in as the tutor
+  // when it starts with "tutor ". Lets a simulated phone reach signed-in screens without anyone typing a password.
+  if (process.env.SIM === "1" && (u.pathname === "/" || u.pathname === "/__sim.js")) {
+    const tf = path.join(root, "tools", ".sim-target"); let t = ""; try { t = fs.readFileSync(tf, "utf8").trim(); } catch (e) {}
+    if (t) {
+      const tutor = t.startsWith("tutor "); if (tutor) t = t.slice(6);
+      if (u.pathname === "/__sim.js") { try { fs.unlinkSync(tf); } catch (e) {} res.setHeader("Content-Type", "application/javascript"); return res.end("location.replace(" + JSON.stringify(t) + ");"); }
+      const page = (cookie) => { if (cookie) res.setHeader("Set-Cookie", cookie); res.setHeader("Content-Type", "text/html"); res.setHeader("Cache-Control", "no-store"); res.end('<!doctype html><script src="/__sim.js"></script>'); };
+      if (!tutor) return page();
+      return fetch("http://localhost:" + port + "/api/session", { method: "POST", headers: { "Content-Type": "application/json", Origin: "http://localhost:" + port }, body: JSON.stringify({ password: process.env.TUTOR_PASSWORD }) })
+        .then((r) => page(r.headers.getSetCookie())).catch(() => page());
+    }
+  }
   if (api) {
     const file = path.join(root, "api", api[1] + ".js");
     if (!fs.existsSync(file)) { res.statusCode = 404; return res.end("{}"); }

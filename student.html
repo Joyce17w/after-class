@@ -24,7 +24,8 @@ button,input,textarea,select{font:inherit;color:inherit}
 button{cursor:pointer}
 :focus-visible{outline:3px solid var(--green);outline-offset:2px}
 .zh{font-family:var(--kai)}
-#app{max-width:680px;margin:0 auto;padding:22px 18px calc(96px + env(safe-area-inset-bottom))}
+#app{max-width:680px;margin:0 auto;padding:calc(22px + env(safe-area-inset-top,0px)) 18px calc(96px + env(safe-area-inset-bottom))}
+.admin:not([hidden])~#app{padding-top:22px}
 .brand{font-size:14px;color:var(--mut);margin-bottom:18px}
 h1{font-size:30px;line-height:1.15;font-weight:600}
 h1 .zh{font-size:34px;font-weight:400}
@@ -40,6 +41,9 @@ h2{font-size:17px;font-weight:600}
 .btn.go{background:var(--red);border-color:var(--red);color:#fff}
 .btn.ok{background:var(--green);border-color:var(--green);color:#fff}
 .btn.plain{border-color:var(--line);font-weight:500}
+.seg{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.seg>span{flex:1 1 100%;font-weight:600}
+.seg button{border:1.5px solid var(--line);background:var(--surface);border-radius:999px;padding:8px 14px;min-height:40px;font-weight:500}
+.seg button[aria-pressed="true"]{border-color:var(--ink);background:var(--ink);color:var(--surface)}
 a.btn{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;color:var(--ink)}
 a.btn.go,a.btn.ok{color:#fff}
 .btn:disabled{opacity:.5}
@@ -210,6 +214,7 @@ nav button[aria-current="page"] .zh{color:var(--red)}
 <nav id="tabs" hidden></nav>
 <div id="toast" role="status" hidden></div>
 <script src="sheet.js"></script>
+<script src="native.js"></script>
 <script src="student.js"></script>
 </body>
 </html>

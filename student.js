@@ -322,8 +322,9 @@ function wallToInstant(date, time, tz) {
     return new Date(t);
   } catch (e) { return new Date(y, mo - 1, da, h, mi); }
 }
-function nextClass() {
-  const c = D.classes; if (!c || typeof c !== "object") return null;
+function nextClass() { return comingClasses()[0] || null; }
+function comingClasses() {
+  const c = D.classes; if (!c || typeof c !== "object") return [];
   const tz = c.tz || "", now = Date.now(), skips = Array.isArray(c.skips) ? c.skips : [], out = [];
   let base = new Date();
   try { if (tz) { const p = {}; new Intl.DateTimeFormat("en-US", { timeZone: tz, year: "numeric", month: "numeric", day: "numeric" }).formatToParts(base).forEach((x) => { p[x.type] = +x.value; }); base = new Date(p.year, p.month - 1, p.day); } } catch (e) {}
@@ -331,11 +332,16 @@ function nextClass() {
     const d = new Date(base.getFullYear(), base.getMonth(), base.getDate() + n), date = iso(d);
     (Array.isArray(c.slots) ? c.slots : []).forEach((x) => { if (x.day === d.getDay() && (!x.since || x.since <= date) && skips.indexOf(date) < 0) out.push(Object.assign({ date }, x)); });
     (Array.isArray(c.extras) ? c.extras : []).forEach((x) => { if (x.date === date) out.push(x); });
-    if (out.length > 6) break;
+    if (out.length > 30) break;
   }
   let local = ""; try { local = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (e) {}
   const all = out.map((x) => Object.assign({}, x, { at: wallToInstant(x.date, x.time, tz) })).filter((x) => +x.at + x.mins * 60000 > now).sort((a, b) => a.at - b.at);
-  return all[0] ? Object.assign(all[0], { other: !!(tz && local && tz !== local) }) : null;
+  return all.map((x) => Object.assign(x, { other: !!(tz && local && tz !== local) }));
+}
+// Class reminders on the phone app follow the class times, whenever those change.
+function syncReminders() {
+  if (!window.kewaiNative || !kewaiNative.reminders || !D || D.admin) return;
+  kewaiNative.sync(comingClasses().map((x) => ({ at: x.at, title: "Chinese class at " + x.at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }), body: x.where === "person" ? "In person" + (x.place ? " at " + x.place : "") : "Online" })));
 }
 // What the tutor said back to one of the student's notes.
 const replyHtml = (n) => { const r = D.replies[String(n.id).slice(0, 40)]; return !r ? "" : r.text ? `<p class="reply"><b>Your tutor:</b> ${esc(r.text)}</p>` : r.seen ? `<p class="reply mut small">Seen by your tutor</p>` : ""; };
@@ -513,6 +519,10 @@ function vMine() {
   h += `<div class="box"><h2>For class</h2>${D.admin ? `<p class="mut small">Notes ${esc(D.student.name || "they")} sent you. Reply from their page on your side.</p>` : `<p class="mut small">Something you want to ask, or go over next time? Jot it here whenever it comes up. There's no need to.</p>
     <textarea id="n-q" rows="3" aria-label="A note for your tutor"></textarea><div><button class="btn plain" data-act="note" data-id="q:">Send to my tutor</button></div>`}
     ${ns.length ? `<div>${ns.map((n) => `<div class="note"><span class="grow"><span class="small mut">${n.kind === "hw" ? "Answer for " + esc(n.title || "class") : "Question"}, ${esc(nice(n.date))}</span><p>${esc(n.text)}</p>${replyHtml(n)}</span><button class="x" data-act="note-del" data-id="${esc(n.id)}" aria-label="Remove this note">×</button></div>`).join("")}</div>` : ""}</div>`;
+  if (!D.admin && window.kewaiNative && kewaiNative.reminders) { const rp = kewaiNative.prefs(), b = (k, v, t, cur) => `<button data-act="remind" data-id="${k}:${v}" aria-pressed="${String(cur) === String(v)}">${t}</button>`;
+    h += `<div class="box"><h2>Reminders</h2><p class="mut small">Only if you want them. They stay on this phone, and you can switch them off here any time.</p>
+      <div class="seg"><span>A nudge to practise</span>${b("practice", "", "Off", rp.practice)}${b("practice", "morning", "Morning", rp.practice)}${b("practice", "midday", "Midday", rp.practice)}${b("practice", "evening", "Evening", rp.practice)}</div>
+      <div class="seg"><span>Before class</span>${b("lead", 0, "Off", rp.lead)}${b("lead", 30, "30 minutes before", rp.lead)}${b("lead", 60, "An hour before", rp.lead)}</div></div>`; }
   if (!D.admin && window.kewaiAccent) h += `<div class="box"><h2>My colour</h2><p class="mut small">Pick the colour for your page and its icon. If you've added the page to your home screen, add it again to change the icon there.</p>
     <div class="row">${kewaiAccent.list.map((a) => `<button class="sw" data-act="accent" data-id="${a[0]}" aria-pressed="${kewaiAccent.get() === a[0]}" aria-label="${a[1]}" title="${a[1]}" style="--c:${a[2]}"></button>`).join("")}</div></div>`;
   h += `</div>${D.admin ? "" : `<p style="margin-top:18px"><button class="back" data-act="signout">Sign out on this device</button></p>`}`;
@@ -524,6 +534,7 @@ const VIEWS = { today: vToday, sheets: vSheets, practice: vPractice, mine: vMine
 // `passive` is for updates the student did not ask for (a save landing, fresh data arriving): whatever they are
 // typing, and any section they opened, stays as it was. After every draw the keyboard focus goes back to the same control.
 function render(passive) {
+  try { syncReminders(); } catch (e) {}
   const ae = document.activeElement, kept = {}, opened = [];
   const key = ae && ae !== document.body ? (ae.id ? "#" + ae.id : ae.dataset && ae.dataset.act ? ae.dataset.act + "|" + (ae.dataset.id || "") : "") : "";
   let sel = null;
@@ -784,6 +795,8 @@ const ACT = {
   "home-hide"(id) { const P = homePrefs(), n = P.hidden.indexOf(id); if (n < 0) P.hidden.push(id); else P.hidden.splice(n, 1);
     D.own.prefs.order = P.order; D.own.prefs.hidden = P.hidden; keep("prefs", true); },
   "say-word"(id) { say(id); return false; },
+  remind(id) { const k = id.split(":")[0], v = id.slice(k.length + 1), val = k === "lead" ? +v : v;
+    kewaiNative.set(k, val).then((ok) => { if (!ok && val) toast("Notifications are off for kewai. Turn them on in the Settings app, then try again."); syncReminders(); render(true); }); return false; },
   signout() { call("DELETE", "api/student", {}).then(() => location.replace("./"), () => toast("Couldn't sign out. Check your connection.")); return false; },
   share(id) {
     const on = D.sheets.some((x) => x.id === id), from = on ? D.sheets : D.hidden, to = on ? D.hidden : D.sheets, sh = from.find((x) => x.id === id);

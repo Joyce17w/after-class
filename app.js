@@ -1152,6 +1152,8 @@ function viewStyle(){
   const st = settings();
   const f = (k, label, ph) => `<label class="f">${label}<input id="st-${k}" data-set="${k}" value="${esc(st[k])}" placeholder="${esc(ph)}"></label>`;
   return `<div class="page narrow"><div class="ph"><div><h1>My style</h1><p>What goes on every sheet, and how drafts should sound. All optional: without it, drafts copy the tone of sheets you've already edited.</p></div></div>
+    ${window.kewaiNative && kewaiNative.reminders ? `<div class="card"><h2>Reminders</h2><p class="hint">A notification on this phone before each class. Set on each device separately.</p>
+      <div class="actions">${[[0, "Off"], [15, "15 minutes before"], [30, "30 minutes before"], [60, "An hour before"]].map(t => `<button class="pick" data-act="remind" data-id="${t[0]}" aria-pressed="${kewaiNative.prefs().lead === t[0]}">${t[1]}</button>`).join("")}</div></div>` : ""}
     ${window.kewaiAccent ? `<div class="card"><h2>How the app looks</h2><p class="hint">Your colour for the app. The logo and the home-screen icon follow it; add the app to your home screen again to change the icon there. Students pick their own on their side.</p>
       <div class="actions">${kewaiAccent.list.map(a => `<button class="asw" data-act="app-accent" data-id="${a[0]}" aria-pressed="${kewaiAccent.get() === a[0]}" aria-label="${a[1]}" title="${a[1]}" style="--c:${a[2]}"></button>`).join("")}</div>
       <div class="actions">${[["auto", "Match my device"], ["light", "Light"], ["dark", "Dark"]].map(t => `<button class="pick" data-act="app-theme" data-id="${t[0]}" aria-pressed="${kewaiAccent.theme() === t[0]}">${t[1]}</button>`).join("")}</div></div>` : ""}
@@ -1162,7 +1164,13 @@ function viewStyle(){
 }
 const VIEWS = { today: viewToday, new: viewNew, sheets: viewSheets, students: viewStudents, student: viewStudent, lesson: viewLesson, import: viewImport, style: viewStyle };
 // Drawing is guarded: if one view ever fails, the tutor is taken back to Today, never left on a blank page.
+// On the phone app, a reminder before each class in the next two weeks. Follows the class times as they change.
+function syncReminders(){
+  if (!window.kewaiNative || !kewaiNative.reminders) return;
+  kewaiNative.sync(classes(0, 14).filter(c => !c.off).sort((a, b) => a.start - b.start).map(c => ({ at: c.start, title: c.s.name + " at " + fmtTime(c.start), body: c.where === "person" ? "In person" + (c.place ? " at " + c.place : "") : "Online" })));
+}
 function render(){
+  try { syncReminders(); } catch (e) {}
   try { draw(); }
   catch (e) { try { console.error(e); } catch (x) {}
     const was = S.view; S.view = "today"; S.confirm = null; S.move = ""; S.addClass = false; S.sendPick = false;
@@ -1294,6 +1302,7 @@ const ACT = {
     P.rename(sid, v).then(r => { S.portal[sid].slug = r.slug; S.slugEdit = ""; toast("Address changed. The old one no longer works."); },
       e => toast(e && e.code === "taken" ? "Another student already has that address." : e && e.code === "bad_slug" ? "Use small letters, numbers and dashes, at least two characters." : "Couldn't change it. Check your connection.")).then(render); return "norender"; },
   "app-accent"(id){ kewaiAccent.set(id); },
+  remind(id){ kewaiNative.set("lead", +id).then(ok => { if (!ok && +id) toast("Notifications are off for kewai. Turn them on in the Settings app, then try again."); render(); }); },
   "app-theme"(id){ kewaiAccent.setTheme(id); },
   // The sheet goes on the student's own side, and their address is copied ready to send.
   "to-side"(){ const l = docs[S.lessonId], s = l && docs[l.studentId], P = portal(); if (!l || !s || !P) return "norender";
