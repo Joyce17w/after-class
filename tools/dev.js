@@ -25,6 +25,7 @@ http.createServer((req, res) => {
     });
     return;
   }
+  if (u.pathname === "/s") u.pathname = "/student.html";
   let p = path.normalize(path.join(root, decodeURIComponent(u.pathname)));
   if (!p.startsWith(root) || /\/(api|node_modules|tools)\/|\/\.env/.test(p)) { res.statusCode = 404; return res.end(); }
   if (fs.existsSync(p) && fs.statSync(p).isDirectory()) p = path.join(p, "index.html");

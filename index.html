@@ -424,6 +424,7 @@ label.f{font-size:12.5px}
 <div id="app"></div>
 <div id="toast" hidden role="status"></div>
 
+<script src="sheet.js"></script>
 <script src="platform.js"></script>
 <script>
 (function(){
@@ -490,7 +491,7 @@ const EX_LESSON = { id: "ex-lesson", kind: "lesson", example: true, studentId: "
 
 /* ---------- state ---------- */
 const docs = {};
-const S = { ready: false, loadErr: false, mode: "", view: "today", forDate: "", q: "", fStudent: "", fKind: "", sheetBy: "", open: {}, studentId: null, lessonId: null, box: "", photos: [], forId: null,
+const S = { portal: {}, ready: false, loadErr: false, mode: "", view: "today", forDate: "", q: "", fStudent: "", fKind: "", sheetBy: "", open: {}, studentId: null, lessonId: null, box: "", photos: [], forId: null,
   tryIt: false, imp: { text: "", files: [], forId: null, busy: null, result: null, err: "" }, adding: false, justAdded: null, confirm: null, busy: null, err: "", revise: "", prepTopic: "", textOut: "", focusPath: "" };
 const settings = () => docs.settings || (docs.settings = { kind: "settings", tutorName: "", brand: "", signoff: "", voice: "", lang: "English", accent: "ink" });
 const students = () => Object.values(docs).filter(d => d.kind === "student").sort((a, b) => a.name.localeCompare(b.name));
@@ -1026,97 +1027,7 @@ async function runImport(){
 }
 
 /* ---------- the sheet the student gets ---------- */
-function handoutRuntime(root){
-  var sheet = root.querySelector(".sheet"); if (!sheet) return;
-  var lang = sheet.getAttribute("data-voice") || "zh-CN", synth = window.speechSynthesis;
-  function say(t){ try { synth.cancel(); var u = new SpeechSynthesisUtterance(t); u.lang = lang; u.rate = 0.8; synth.speak(u); } catch (e) {} }
-  if (synth && window.SpeechSynthesisUtterance) {
-    sheet.querySelectorAll("[data-say]").forEach(function(el){
-      var b = document.createElement("button"); b.type = "button"; b.className = "say"; b.setAttribute("aria-label", "Listen");
-      b.innerHTML = '<svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true"><path d="M3 7.5h3l4-3.5v12l-4-3.5H3z" fill="currentColor"/><path d="M13 7a4 4 0 0 1 0 6M15 4.5a7.5 7.5 0 0 1 0 11" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>';
-      b.addEventListener("click", function(){ say(el.getAttribute("data-say")); });
-      el.appendChild(b);
-    });
-  }
-  function openCards(){
-    var deck = [].slice.call(sheet.querySelectorAll("tr[data-w]")).map(function(r){ return { h: r.getAttribute("data-w"), p: r.getAttribute("data-p"), m: r.getAttribute("data-m") }; });
-    if (!deck.length) return;
-    var i = 0, open = false, ov = document.createElement("div"); ov.className = "cards";
-    ov.innerHTML = '<div class="cbox"><p class="ccount"></p><button type="button" class="card"><span class="ch"></span><span class="cp"></span><span class="cm"></span></button><div class="cnav"><button type="button" data-c="prev">Back</button><button type="button" data-c="mix">Shuffle</button><button type="button" data-c="next">Next</button><button type="button" data-c="close">Close</button></div></div>';
-    sheet.appendChild(ov);
-    function draw(){ var c = deck[i]; ov.querySelector(".ccount").textContent = (i + 1) + " / " + deck.length;
-      ov.querySelector(".ch").textContent = c.h; ov.querySelector(".cp").textContent = open ? c.p : "";
-      ov.querySelector(".cm").textContent = open ? c.m : "Tap to check"; ov.querySelector(".cm").className = open ? "cm" : "cm dim"; }
-    ov.querySelector(".card").addEventListener("click", function(){ open = !open; draw(); });
-    ov.querySelectorAll("[data-c]").forEach(function(b){ b.addEventListener("click", function(){
-      var k = b.getAttribute("data-c");
-      if (k === "close") { ov.remove(); return; }
-      if (k === "mix") { deck.sort(function(){ return Math.random() - 0.5; }); i = 0; }
-      if (k === "next") i = (i + 1) % deck.length;
-      if (k === "prev") i = (i - 1 + deck.length) % deck.length;
-      open = false; draw(); }); });
-    draw();
-  }
-  sheet.querySelectorAll("[data-t]").forEach(function(btn){ btn.addEventListener("click", function(){
-    var k = btn.getAttribute("data-t"); if (k === "cards") { openCards(); return; }
-    var off = sheet.classList.toggle("no-" + k); btn.textContent = (off ? "Show " : "Hide ") + btn.getAttribute("data-label");
-  }); });
-  if (root === document) window.addEventListener("beforeprint", function(){ sheet.querySelectorAll("details").forEach(function(d){ d.open = true; }); });
-}
-const SHEET_CSS = `
-.sheet{--ink:#1d1d1b;--mut:#66665f;--line:#dcdcd3;box-sizing:border-box;max-width:740px;margin:0 auto;padding:40px 28px 56px;background:#fff;color:var(--ink);color-scheme:light;
- font:16px/1.55 "Avenir Next","Segoe UI","Helvetica Neue",Arial,"PingFang SC","PingFang TC","Microsoft YaHei",sans-serif;position:relative}
-.sheet *{box-sizing:border-box}
-.sheet p,.sheet h1,.sheet h2{margin:0}
-.sheet .zh{font-family:"Kaiti SC","Kaiti TC","STKaiti","KaiTi","BiauKai","DFKai-SB","Songti SC","SimSun",serif}
-.sheet .brand{font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--ac)}
-.sheet h1{font-size:30px;line-height:1.15;margin-top:4px;text-wrap:balance}
-.sheet .meta{color:var(--mut);font-size:14px;margin-top:4px;display:flex;gap:16px}
-.sheet .top{border-bottom:2px solid var(--ac);padding-bottom:14px}
-.sheet .tools{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
-.sheet button{font:inherit;color:inherit;cursor:pointer}
-.sheet .tools button,.sheet .cnav button{border:1px solid var(--line);background:#fff;border-radius:99px;padding:4px 12px;font-size:13.5px}
-.sheet .note{margin-top:20px;font-size:17px;white-space:pre-line}
-.sheet section{margin-top:30px}
-.sheet h2{font-size:15px;font-weight:600;color:var(--ac);display:flex;gap:10px;align-items:baseline;margin-bottom:8px}
-.sheet h2 .zh{font-size:22px}
-.sheet table{border-collapse:collapse;width:100%}
-.sheet td{padding:9px 10px 9px 0;border-top:1px solid var(--line);vertical-align:baseline}
-.sheet td.w{font-size:26px;line-height:1.2;white-space:nowrap}
-.sheet td.p{color:var(--ac);white-space:nowrap}
-.sheet .wn{display:block;color:var(--mut);font-size:14px}
-.sheet .say{border:0;background:none;color:var(--mut);padding:2px 6px;margin-left:4px;vertical-align:middle}
-.sheet .say:hover{color:var(--ac)}
-.sheet .lines{display:flex;flex-direction:column;gap:14px}
-.sheet .ln{position:relative}
-.sheet .ln .zh{font-size:22px;line-height:1.35}
-.sheet .ln .py{color:var(--ac);font-size:15px}
-.sheet .ln .en{color:var(--mut);font-size:15px}
-.sheet .g{border-left:3px solid var(--ac);padding-left:14px;margin-top:14px;position:relative}
-.sheet .g .pat{font-weight:600;font-size:18px}
-.sheet .g .ex{white-space:pre-line}
-.sheet .g .lines{margin-top:10px;gap:8px}
-.sheet .g .ln .zh{font-size:20px}
-.sheet ol{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:12px}
-.sheet li{position:relative}
-.sheet details{margin-top:4px}
-.sheet summary{color:var(--mut);font-size:14px;cursor:pointer}
-.sheet details p,.sheet .ans{margin-top:4px;color:var(--ac)}
-.sheet .hw{white-space:pre-line}
-.sheet .sign{margin-top:34px;white-space:pre-line}
-.sheet.no-py .py,.sheet.no-py td.p{visibility:hidden}
-.sheet.no-en .en,.sheet.no-en td.m{visibility:hidden}
-.sheet .cards{position:fixed;inset:0;background:rgba(20,20,18,.55);display:grid;place-items:center;padding:16px;z-index:20}
-.sheet .cbox{background:#fff;border-radius:10px;padding:18px;width:min(420px,100%);display:flex;flex-direction:column;gap:12px}
-.sheet .ccount{color:var(--mut);font-size:13px;text-align:center}
-.sheet .card{border:1px solid var(--line);border-radius:8px;background:#fff;min-height:220px;display:flex;flex-direction:column;gap:6px;align-items:center;justify-content:center;padding:16px}
-.sheet .ch{font:56px/1.1 "Kaiti SC","Kaiti TC","STKaiti","KaiTi","BiauKai","DFKai-SB","Songti SC","SimSun",serif}
-.sheet .cp{color:var(--ac);min-height:1.5em}
-.sheet .cm.dim{color:var(--mut);font-size:14px}
-.sheet .cnav{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
-@media (max-width:520px){.sheet{padding:26px 18px 40px}.sheet td.w{font-size:22px;white-space:normal}.sheet td.p{white-space:normal}}
-@media print{.sheet{padding:0;max-width:none}.sheet .tools,.sheet .say,.sheet .cards{display:none!important}.sheet section{break-inside:avoid-page}.sheet.no-py .py,.sheet.no-py td.p,.sheet.no-en .en,.sheet.no-en td.m{visibility:visible}}
-`;
+/* handoutRuntime and SHEET_CSS live in sheet.js, shared with the students' page */
 const EDIT_CSS = `
 .sheet [data-e]{outline:none;border-radius:3px;cursor:text;min-width:2.5em}
 .sheet span[data-e]{display:inline-block}
@@ -1459,7 +1370,43 @@ function viewLesson(){
         <div class="card"><details><summary>Your notes from this class</summary><div style="display:flex;flex-direction:column;gap:8px;margin-top:8px"><textarea id="f-raw" data-lbind="rawNotes" rows="7" aria-label="Class notes">${esc(l.rawNotes)}</textarea>
           <div><button class="btn sm" data-act="rebuild"${busy ? " disabled" : ""}>Write the sheet again</button></div></div></details></div>
         <p class="hint">Nothing in this column goes to your student.</p>
+        ${portal() && s.id && !l.example ? `<div class="card"><label style="display:flex;gap:10px;align-items:center;font-weight:600"><input type="checkbox" id="f-share" data-share${l.shared ? " checked" : ""} style="width:18px;height:18px;flex:none">On ${esc(s.name)}'s page</label>
+          <p class="hint">When ticked, ${esc(s.name)} sees this sheet on their own page, as it is now and with any later edits. ${S.portal[s.id] && S.portal[s.id].token ? "" : `They need their link first: open ${esc(s.name)} under Students to create it.`}</p></div>` : ""}
         ${l.example ? "" : `<div>${delBtn(l.id, "del-lesson", "Delete this sheet")}</div>`}</aside></div>`;
+}
+/* ---------- a student's own page (account mode): their link, what they see, what they've done ---------- */
+const portal = () => (window.kehouLocal && window.kehouLocal.portal && window.kehouLocal.portal.on()) ? window.kehouLocal.portal : null;
+function portalLoad(sid){
+  const P = portal(); if (!P) return;
+  S.portal[sid] = Object.assign(S.portal[sid] || {}, { loading: true, err: "" });
+  P.get(sid).then(r => { S.portal[sid] = { token: r.token, own: r.own || {} }; }, () => { S.portal[sid] = { err: "Couldn't load this just now." }; }).then(() => { if (S.view === "student" && S.studentId === sid) render(); });
+}
+function portalCard(s, ls){
+  if (!portal() || s.example) return "";
+  const p = S.portal[s.id]; if (!p) { portalLoad(s.id); }
+  const st = S.portal[s.id], name = esc(s.name || "this student"), sheets = ls.filter(l => !l.prep), on = sheets.filter(l => l.shared).length;
+  let h = `<div class="card" id="portal"><h2>${name}'s own page</h2>`;
+  if (st.loading && st.token === undefined) return h + `<p class="hint">Loading…</p></div>`;
+  if (st.err) return h + `<p class="err">${esc(st.err)}</p><div class="actions"><button class="btn sm" data-act="portal-load">Try again</button></div></div>`;
+  if (!st.token) return h + `<p class="hint">A private page for ${name}: the sheets you choose to share, flashcards built from them, a list for their own words, and Duolingo check-ins. They open it with a link. There is no password and nothing to install.</p>
+    <div class="actions"><button class="btn" data-act="portal-make">Create ${name}'s link</button></div></div>`;
+  const own = st.own || {}, pr = own.progress || {}, box = pr.box || {}, days = Object.keys(pr.days || {}).sort(), cards = (own.cards || {}).items || [], duo = ((own.duo || {}).entries || [])[0];
+  const keys = Object.keys(box), knownN = keys.filter(k => box[k] && box[k].b >= 3).length, last = days[days.length - 1];
+  const gap = last ? Math.round((new Date(today() + "T00:00") - new Date(last + "T00:00")) / 864e5) : -1;
+  const pic = duo && typeof duo.img === "string" && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(duo.img) ? duo.img : "";
+  h += `<label class="f">Their link<input id="plink" readonly value="${esc(portal().link(st.token))}" onfocus="this.select()"></label>
+    <div class="actions"><button class="btn sm primary" data-act="portal-copy">Copy link</button><button class="btn sm" data-act="portal-make">Replace with a new link</button><button class="btn sm" data-act="portal-off">Turn off</button></div>
+    <p class="hint">Anyone with this link can open ${name}'s page, so send it only to them. A new link stops the old one working.</p>
+    <p>${sheets.length ? `${on} of ${sheets.length} ${on === 1 ? "is" : "are"} on their page.` : "No sheets yet."} ${on < sheets.length ? `<button class="btn sm" data-act="portal-share-all">Share all ${sheets.length}</button>` : ""}</p>
+    <p class="hint">Share one sheet at a time with the tick box beside the sheet. Class plans and your notes are never shown.</p>
+    <h2 style="margin-top:6px">What ${name} has done</h2>
+    <ul class="mem" style="display:block">
+      <li><span>${last ? `Last practised ${gap === 0 ? "today" : gap === 1 ? "yesterday" : gap + " days ago"}, on ${days.length} ${days.length === 1 ? "day" : "days"} in all` : "Hasn't practised yet"}</span></li>
+      ${keys.length ? `<li><span>${keys.length} ${keys.length === 1 ? "word" : "words"} practised, ${knownN} known well</span></li>` : ""}
+      ${cards.length ? `<li><span>Added ${cards.length} of their own: ${cards.slice(0, 12).map(c => esc(c.h)).join("、")}${cards.length > 12 ? "…" : ""}</span></li>` : ""}
+      ${duo ? `<li><span>Duolingo: ${esc(String(duo.streak))}-day streak${duo.xp ? ", " + esc(String(duo.xp)) + " XP" : ""} (${esc(String(duo.date))})</span></li>` : ""}
+    </ul>${pic ? `<details><summary class="hint">Their latest Duolingo screenshot</summary><img src="${pic}" alt="Duolingo screenshot" style="max-width:100%;border-radius:8px;margin-top:8px"></details>` : ""}</div>`;
+  return h;
 }
 function viewStudent(){
   const s = docs[S.studentId]; if (!s) return viewStudents();
@@ -1485,6 +1432,7 @@ function viewStudent(){
         <button class="x" data-act="slot-del" data-id="extras.${i}" aria-label="Remove this class">×</button></div>`).join("")}
       <div class="actions"><button class="btn sm" data-act="slot-add" data-id="slots">Add a weekly time</button><button class="btn sm" data-act="slot-add" data-id="extras">Add a one-off class</button></div>
       <p class="hint">These fill your Today page. A class you cancel there only skips that one day.</p></div>`}
+    ${portalCard(s, ls)}
     <div class="card"><h2>Next class</h2>${S.busy && S.busy.prep === s.id ? working("Planning the class…") : `
       ${ideas.length ? `<div class="chips">${ideas.map((x, i) => `<button class="pick idea" data-act="prep-idea" data-id="${i}">${esc(x)}</button>`).join("")}</div>` : ""}
       <textarea id="pt" data-prep rows="2" placeholder="A topic: at the pharmacy, review of 了" aria-label="What to cover next class">${esc(S.prepTopic)}</textarea>
@@ -1583,6 +1531,14 @@ const ACT = {
   "del-photo"(i){ const p = S.photos.splice(+i, 1)[0]; if (p) URL.revokeObjectURL(p.url); },
   ask(id){ S.confirm = id; return "keep"; },
   "del-student"(id){ lessonsOf(id).forEach(l => remove(l.id)); remove(id); S.view = "students"; },
+  "portal-load"(){ portalLoad(S.studentId); },
+  "portal-make"(){ const sid = S.studentId, P = portal(); if (!P) return;
+    P.make(sid).then(r => { S.portal[sid] = Object.assign(S.portal[sid] || {}, { token: r.token, err: "" }); toast("Link ready. Copy it and send it to them."); }, () => toast("Couldn't make the link. Check your connection.")).then(render); return "norender"; },
+  "portal-off"(){ const sid = S.studentId, P = portal(); if (!P) return;
+    P.off(sid).then(() => { S.portal[sid] = Object.assign(S.portal[sid] || {}, { token: null }); toast("Their page is off. The link no longer works."); }, () => toast("Couldn't turn it off. Check your connection.")).then(render); return "norender"; },
+  "portal-copy"(){ const el = $("#plink"); if (!el) return "norender";
+    (navigator.clipboard ? navigator.clipboard.writeText(el.value) : Promise.reject()).then(() => toast("Link copied."), () => { el.focus(); el.select(); toast("Select the link and copy it."); }); return "norender"; },
+  "portal-share-all"(){ lessonsOf(S.studentId).forEach(l => { if (!l.prep && !l.shared && !l.example) { l.shared = true; save(l.id); } }); toast("All of their sheets are on their page."); },
   "del-lesson"(id){ remove(id); if (S.view === "lesson" && S.lessonId === id) S.view = "sheets"; },
   "sheet-by"(id){ S.sheetBy = id; },
   grp(id){ S.open[id] = !S.open[id]; },
@@ -1685,6 +1641,7 @@ document.addEventListener("input", ev => {
     s[f] = el.value; save(s.id); if (S.view === "lesson" && $("#pv")) mountSheet(); return;
   }
   const l = docs[S.lessonId]; if (!l) return;
+  if (el.hasAttribute("data-share")) { l.shared = el.checked; save(l.id); toast(el.checked ? "On their page now." : "Taken off their page."); return; }
   if (el.hasAttribute("data-lbind")) { l[el.getAttribute("data-lbind")] = el.value; save(l.id); if (el.id === "f-date") mountSheet(); return; }
   if (el.hasAttribute("data-e")) {
     const p = el.getAttribute("data-e").split("."); let t = l;

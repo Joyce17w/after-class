@@ -273,7 +273,19 @@
   function count() {
     try { var o = JSON.parse(everything()), n = 0; for (var k in o) if (o[k] && o[k].kind === "lesson") n++; return n; } catch (e) { return 0; }
   }
+  // A student's own page: their link, and what they have been doing on it. Account mode only.
+  function invite(method, sid) {
+    return api("api/invite?student=" + encodeURIComponent(sid), method === "GET" ? {} : { method: method, headers: { "Content-Type": "application/json" }, body: "{}" })
+      .then(function (r) { if (r.status === 401) return expired(); if (!r.ok) throw { code: "failed" }; return r.json(); });
+  }
   window.kehouLocal = {
+    portal: {
+      on: function () { return cloud; },
+      get: function (sid) { return invite("GET", sid); },
+      make: function (sid) { return invite("POST", sid); },
+      off: function (sid) { return invite("DELETE", sid); },
+      link: function (token) { return location.origin + "/s#k=" + token; }
+    },
     hasKey: function () { return cloud || !!getKey(); },
     card: function () {
       if (cloud) return '<div class="card" id="local-card"><h2>Your account</h2>' +

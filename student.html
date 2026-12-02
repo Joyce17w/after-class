@@ -1,0 +1,387 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#FBF7EE">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="课后">
+<link rel="apple-touch-icon" href="icons/icon-180.png?v=2">
+<link rel="icon" href="icons/icon-192.png?v=2">
+<title>课后</title>
+<style>
+:root{--paper:#FBF7EE;--surface:#FFFDF8;--ink:#1A1915;--mut:#6B665B;--line:#E4DCCB;--red:#DC4733;--green:#1B7560;--soft:#F3EDDF;
+  --kai:"Kaiti SC","Kaiti TC","STKaiti","KaiTi","BiauKai","DFKai-SB","Songti SC","SimSun",serif}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 "Avenir Next","Segoe UI","Helvetica Neue",Arial,"PingFang SC","PingFang TC","Microsoft YaHei",sans-serif}
+h1,h2,p{margin:0}
+button,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--green);outline-offset:2px}
+.zh{font-family:var(--kai)}
+#app{max-width:680px;margin:0 auto;padding:22px 18px calc(96px + env(safe-area-inset-bottom))}
+.brand{font-size:14px;color:var(--mut);margin-bottom:18px}
+h1{font-size:30px;line-height:1.15;font-weight:600}
+h1 .zh{font-size:34px;font-weight:400}
+h2{font-size:17px;font-weight:600}
+.sub{color:var(--mut);margin-top:4px}
+.stack{display:flex;flex-direction:column;gap:14px;margin-top:22px}
+.box{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:10px}
+.box.due{border-color:var(--ink);box-shadow:4px 4px 0 var(--ink)}
+.big{font-size:44px;line-height:1;font-weight:600}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.grow{flex:1}
+.btn{border:1.5px solid var(--ink);background:var(--surface);border-radius:10px;padding:10px 16px;font-weight:600;min-height:44px}
+.btn.go{background:var(--red);border-color:var(--red);color:#fff}
+.btn.ok{background:var(--green);border-color:var(--green);color:#fff}
+.btn.plain{border-color:var(--line);font-weight:500}
+.btn:disabled{opacity:.5}
+.mut{color:var(--mut)}
+.small{font-size:14px}
+.pre{white-space:pre-line}
+.list{display:flex;flex-direction:column;margin-top:18px;border-top:1px solid var(--line)}
+.item{display:flex;gap:14px;align-items:baseline;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);padding:14px 2px;width:100%}
+.item .d{width:92px;flex:none;color:var(--mut);font-size:14px}
+.item b{display:block;font-weight:600}
+.item span span{color:var(--mut);font-size:14px}
+.back{border:0;background:none;color:var(--mut);padding:8px 0;min-height:44px}
+.paper{background:#fff;border:1px solid var(--line);border-radius:10px;overflow:hidden;margin:6px -6px 0}
+/* practice */
+.fc{width:100%;min-height:300px;border:1.5px solid var(--ink);border-radius:16px;background:var(--surface);box-shadow:5px 5px 0 var(--ink);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:22px;margin-top:16px;text-align:center}
+.fc .h{font:400 72px/1.1 var(--kai)}
+.fc .h.long{font-size:44px}
+.fc .p{color:var(--red);font-size:20px;min-height:1.5em}
+.fc .m{font-size:19px}
+.fc .tap{color:var(--mut);font-size:14px}
+.fc .front-m{font-size:26px;font-weight:600}
+.meter{height:6px;background:var(--soft);border-radius:99px;overflow:hidden;margin-top:14px}
+.meter i{display:block;height:100%;background:var(--green);border-radius:99px;transition:width .2s}
+.ans{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:18px}
+.ans .btn{min-height:56px;font-size:17px}
+.say{border:1px solid var(--line);background:var(--surface);border-radius:99px;padding:6px 14px;font-size:14px;min-height:36px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.seg button{border:0;background:var(--surface);padding:8px 12px;font-size:14px;min-height:40px}
+.seg button[aria-pressed="true"]{background:var(--ink);color:#fff}
+/* forms */
+label.f{display:flex;flex-direction:column;gap:4px;font-size:14px;color:var(--mut);flex:1 1 140px}
+input,textarea{border:1.5px solid var(--line);border-radius:10px;padding:10px 12px;background:#fff;color:var(--ink);font-size:16px;width:100%}
+input.zh{font-size:20px}
+.words{display:flex;flex-direction:column}
+.word{display:flex;gap:12px;align-items:baseline;border-top:1px solid var(--line);padding:10px 0}
+.word .h{font:400 24px/1.2 var(--kai);min-width:72px}
+.word .p{color:var(--red);font-size:15px}
+.x{border:0;background:none;color:var(--mut);font-size:22px;line-height:1;padding:8px 10px;margin:-8px -6px -8px 0}
+.duo{display:flex;gap:12px;align-items:center;border-top:1px solid var(--line);padding:10px 0}
+.duo img{width:54px;height:54px;object-fit:cover;border-radius:8px;border:1px solid var(--line)}
+details summary{cursor:pointer;color:var(--mut);font-size:14px;padding:6px 0}
+/* tabs */
+nav{position:fixed;left:0;right:0;bottom:0;background:var(--surface);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom);z-index:5}
+nav div{max-width:680px;margin:0 auto;display:grid;grid-template-columns:repeat(4,1fr)}
+nav button{border:0;background:none;padding:8px 4px 9px;display:flex;flex-direction:column;align-items:center;gap:0;color:var(--mut);font-size:12.5px;min-height:58px}
+nav button .zh{font-size:21px;line-height:1.2;color:var(--ink)}
+nav button[aria-current="page"]{color:var(--red);font-weight:600}
+nav button[aria-current="page"] .zh{color:var(--red)}
+#toast{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:#fff;border-radius:10px;padding:10px 16px;font-size:14.5px;z-index:30;max-width:calc(100% - 32px)}
+.view-img{position:fixed;inset:0;background:rgba(20,20,18,.8);display:grid;place-items:center;padding:16px;z-index:40}
+.view-img img{max-width:100%;max-height:100%;border-radius:8px}
+@media (prefers-reduced-motion:reduce){.meter i{transition:none}}
+</style>
+</head>
+<body>
+<main id="app"><p class="mut">Opening…</p></main>
+<nav id="tabs" hidden></nav>
+<div id="toast" role="status" hidden></div>
+<script src="sheet.js"></script>
+<script>
+(() => {
+const $ = (q) => document.querySelector(q);
+const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const pad = (n) => String(n).padStart(2, "0");
+const iso = (d) => d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+const today = () => iso(new Date());
+const zhDate = (s) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s || ""); return m ? m[1] + "年" + (+m[2]) + "月" + (+m[3]) + "日" : (s || ""); };
+const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const nice = (s) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s || ""); return m ? (+m[3]) + " " + MON[+m[2] - 1] + (m[1] !== String(new Date().getFullYear()) ? " " + m[1] : "") : (s || ""); };
+const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const ACCENTS = { ink: "#1F3A5F", red: "#A8322A", jade: "#1E6B57", plum: "#6B2F5B" };
+const GAP = [0, 1, 3, 7, 16, 35];          // days until a word comes back, by how well it's known
+const KNOWN = 3, SESSION = 20;
+
+let D = null, trad = false;
+const S = { view: "today", sheet: null, P: null, front: "h", note: "" };
+try { S.front = localStorage.getItem("kehou-front") === "m" ? "m" : "h"; } catch (e) {}
+
+/* ---------- talking to the server ---------- */
+const call = (method, path, body) => fetch(path, { method, credentials: "same-origin", cache: "no-store", keepalive: method === "PUT" && JSON.stringify(body || "").length < 60000,
+  headers: body ? { "Content-Type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
+let toastT = 0;
+function toast(t) { const el = $("#toast"); el.textContent = t; el.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { el.hidden = true; }, 3200); }
+const timers = {};
+function keep(doc, now) {
+  clearTimeout(timers[doc]);
+  const go = () => call("PUT", "api/student?doc=" + doc, { data: D.own[doc] }).then((r) => {
+    if (r.status === 413) toast("That's more than can be saved. Remove something and try again.");
+    else if (!r.ok) toast("Couldn't save. Check your connection.");
+  }, () => toast("Couldn't save. Check your connection."));
+  if (now) go(); else timers[doc] = setTimeout(go, 700);
+}
+window.addEventListener("pagehide", () => { if (D && timers.progress) { clearTimeout(timers.progress); keep("progress", true); } });
+
+async function start() {
+  const k = /[#&]k=([\w-]+)/.exec(location.hash || "");
+  try {
+    if (k) { const r = await call("POST", "api/student", { token: k[1] }); if (!r.ok && r.status !== 401) throw 0; }
+    const r = await call("GET", "api/student");
+    if (r.status === 401) return gate();
+    if (!r.ok) throw 0;
+    D = await r.json();
+  } catch (e) {
+    $("#app").innerHTML = `<h1>Can't open this right now</h1><p class="sub">Check your connection, then try again.</p><div class="stack"><div><button class="btn" data-act="reload">Try again</button></div></div>`;
+    return;
+  }
+  D.own = D.own || {};
+  D.own.cards = Object.assign({ items: [] }, D.own.cards);
+  D.own.progress = Object.assign({ box: {}, days: {} }, D.own.progress);
+  D.own.duo = Object.assign({ entries: [] }, D.own.duo);
+  trad = D.student.script === "traditional";
+  document.documentElement.lang = "en";
+  document.title = D.tutor.brand || "课后";
+  render();
+}
+function gate() {
+  $("#tabs").hidden = true;
+  $("#app").innerHTML = `<h1>This page opens with your link</h1><p class="sub">Use the link your tutor sent you. If it has stopped working, ask them for a new one.</p>`;
+}
+
+/* ---------- words ---------- */
+function deck() {
+  const seen = {}, out = [];
+  D.sheets.forEach((sh) => ((sh.review && sh.review.vocab) || []).forEach((v) => {
+    const h = String(v.hanzi || "").trim(); if (!h || seen[h]) return;
+    seen[h] = 1; out.push({ key: "w:" + h, h, p: v.pinyin || "", m: v.meaning || "", from: (sh.review.title || "") });
+  }));
+  D.own.cards.items.forEach((c) => { if (!c.h || seen[c.h]) return; seen[c.h] = 1; out.push({ key: "w:" + c.h, h: c.h, p: c.p || "", m: c.m || "", mine: true }); });
+  return out;
+}
+const startOfDay = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); };
+const boxOf = (c) => D.own.progress.box[c.key];
+const isDue = (c) => { const b = boxOf(c); return !b || b.due <= Date.now(); };
+const known = (cs) => cs.filter((c) => (boxOf(c) || {}).b >= KNOWN).length;
+function streak() {
+  const days = D.own.progress.days; let n = 0; const d = new Date();
+  if (!days[iso(d)]) d.setDate(d.getDate() - 1);
+  while (days[iso(d)]) { n++; d.setDate(d.getDate() - 1); }
+  return n;
+}
+function nextBack(cs) {
+  const t = Math.min(...cs.map((c) => (boxOf(c) || {}).due || 0).filter((x) => x > Date.now()));
+  if (!isFinite(t)) return "";
+  const n = Math.round((new Date(t).setHours(0, 0, 0, 0) - startOfDay()) / 864e5);
+  return n <= 1 ? "tomorrow" : "in " + n + " days";
+}
+const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+function say(t) { try { const u = new SpeechSynthesisUtterance(t); u.lang = trad ? "zh-TW" : "zh-CN"; u.rate = 0.8; speechSynthesis.cancel(); speechSynthesis.speak(u); } catch (e) {} }
+const canSay = "speechSynthesis" in window && "SpeechSynthesisUtterance" in window;
+
+/* ---------- the sheet, as the tutor sent it ---------- */
+function sheetHtml(sh) {
+  const r = Object.assign({ title: "", note: "", vocab: [], sentences: [], grammar: [], practice: [], homework: "" }, sh.review), s = D.student, st = D.tutor;
+  const L = trad ? { w: "生詞", s: "句子", g: "語法", p: "練習", h: "作業" } : { w: "生词", s: "句子", g: "语法", p: "练习", h: "作业" };
+  const wordPy = s.pinyin !== "none", linePy = s.pinyin === "all";
+  const ln = (e) => `<div class="ln"><p class="zh" data-say="${esc(e.hanzi)}">${esc(e.hanzi)}</p>${linePy && e.pinyin ? `<p class="py">${esc(e.pinyin)}</p>` : ""}${e.meaning ? `<p class="en">${esc(e.meaning)}</p>` : ""}</div>`;
+  const h2 = (zh, en) => `<h2><span class="zh">${zh}</span><span>${en}</span></h2>`;
+  const arr = (x) => (Array.isArray(x) ? x : []);
+  const vocab = arr(r.vocab).filter((v) => v.hanzi), sents = arr(r.sentences).filter((x) => x.hanzi), gram = arr(r.grammar).filter((g) => g.pattern || g.explanation), prac = arr(r.practice).filter((p) => p.prompt);
+  let b = `<div class="sheet" style="--ac:${ACCENTS[st.accent] || ACCENTS.ink}" data-voice="${trad ? "zh-TW" : "zh-CN"}"><header class="top">`;
+  if (st.brand) b += `<p class="brand">${esc(st.brand)}</p>`;
+  b += `<h1>${esc(r.title || "Class review")}</h1><p class="meta">${s.name ? `<span>${esc(s.name)}</span>` : ""}<span>${esc(zhDate(sh.date))}</span></p></header>`;
+  b += `<div class="tools">${wordPy ? `<button type="button" data-t="py" data-label="pinyin">Hide pinyin</button>` : ""}<button type="button" data-t="en" data-label="meanings">Hide meanings</button>${vocab.length ? `<button type="button" data-t="cards">Flashcards</button>` : ""}</div>`;
+  if (r.note) b += `<p class="note">${esc(r.note)}</p>`;
+  if (vocab.length) b += `<section>${h2(L.w, "New words")}<table>${vocab.map((v) => `<tr data-w="${esc(v.hanzi)}" data-p="${wordPy ? esc(v.pinyin) : ""}" data-m="${esc(v.meaning)}"><td class="w zh" data-say="${esc(v.hanzi)}">${esc(v.hanzi)}</td>${wordPy ? `<td class="p">${esc(v.pinyin)}</td>` : ""}<td class="m"><span>${esc(v.meaning)}</span>${v.note ? `<span class="wn">${esc(v.note)}</span>` : ""}</td></tr>`).join("")}</table></section>`;
+  if (sents.length) b += `<section>${h2(L.s, "Sentences")}<div class="lines">${sents.map(ln).join("")}</div></section>`;
+  if (gram.length) b += `<section>${h2(L.g, "Grammar")}${gram.map((g) => `<div class="g"><p class="pat">${esc(g.pattern)}</p><p class="ex">${esc(g.explanation)}</p><div class="lines">${arr(g.examples).filter((e) => e && e.hanzi).map(ln).join("")}</div></div>`).join("")}</section>`;
+  if (prac.length) b += `<section>${h2(L.p, "Practice")}<ol>${prac.map((p) => `<li><p>${esc(p.prompt)}</p>${p.answer ? `<details><summary>Answer</summary><p>${esc(p.answer)}</p></details>` : ""}</li>`).join("")}</ol></section>`;
+  if (r.homework) b += `<section>${h2(L.h, "Before next class")}<p class="hw">${esc(r.homework)}</p></section>`;
+  if (st.signoff) b += `<p class="sign">${esc(st.signoff)}</p>`;
+  return b + `</div>`;
+}
+
+/* ---------- views ---------- */
+function vToday() {
+  const cs = deck(), due = cs.filter(isDue), last = D.sheets[0], st = streak(), kn = known(cs);
+  let h = `<h1><span class="zh">${esc(D.student.name || "")}${D.student.name ? "，" : ""}你好</span></h1><div class="stack">`;
+  if (!cs.length) h += `<div class="box"><h2>No words yet</h2><p class="mut">Words from your class sheets show up here to practise. You can also add your own under Mine.</p></div>`;
+  else if (due.length) h += `<div class="box due"><p class="big">${due.length}</p><p>${due.length === 1 ? "word" : "words"} to review today</p><div><button class="btn go" data-act="practice">Start</button></div></div>`;
+  else h += `<div class="box"><h2>All caught up</h2><p class="mut">Nothing to review today.${nextBack(cs) ? " The next words come back " + nextBack(cs) + "." : ""}</p><div><button class="btn plain" data-act="practice-free">Practise anyway</button></div></div>`;
+  if (last) {
+    h += `<div class="box"><p class="small mut">Latest class, ${esc(nice(last.date))}</p><h2>${esc(last.review.title || "Class review")}</h2>`;
+    if (last.review.homework) h += `<p class="small mut" style="margin-top:6px">Before next class</p><p class="pre">${esc(last.review.homework)}</p>`;
+    h += `<div><button class="btn" data-act="sheet" data-id="${esc(last.id)}">Open the sheet</button></div></div>`;
+  } else h += `<div class="box"><h2>No class sheets yet</h2><p class="mut">Your review sheets will appear here after class.</p></div>`;
+  if (cs.length) h += `<p class="mut small">${st ? "Practised " + st + (st === 1 ? " day" : " days") + " in a row. " : ""}${kn} of ${cs.length} words known well.</p>`;
+  return h + `</div>`;
+}
+function vSheets() {
+  if (S.sheet) {
+    const sh = D.sheets.find((x) => x.id === S.sheet);
+    if (sh) return `<button class="back" data-act="sheets">‹ All sheets</button><div class="paper" id="pv">${sheetHtml(sh)}</div>`;
+  }
+  let h = `<h1>Class sheets</h1>`;
+  if (!D.sheets.length) return h + `<p class="sub">Your review sheets will appear here after class.</p>`;
+  return h + `<div class="list">${D.sheets.map((sh) => { const n = ((sh.review.vocab) || []).filter((v) => v.hanzi).length;
+    return `<button class="item" data-act="sheet" data-id="${esc(sh.id)}"><span class="d">${esc(nice(sh.date))}</span><span><b>${esc(sh.review.title || "Class review")}</b><span>${n ? n + (n === 1 ? " word" : " words") : ""}</span></span></button>`; }).join("")}</div>`;
+}
+function vPractice() {
+  const P = S.P, cs = deck();
+  const toggle = `<div class="seg" role="group" aria-label="Which side shows first"><button data-act="front" data-id="h" aria-pressed="${S.front === "h"}">Characters first</button><button data-act="front" data-id="m" aria-pressed="${S.front === "m"}">Meaning first</button></div>`;
+  if (!P) {
+    const due = cs.filter(isDue);
+    let h = `<h1>Practice</h1>`;
+    if (!cs.length) return h + `<p class="sub">Words from your class sheets show up here. You can also add your own under Mine.</p>`;
+    h += `<p class="sub">${due.length ? due.length + (due.length === 1 ? " word is" : " words are") + " ready to review." : "Nothing is due today." + (nextBack(cs) ? " The next words come back " + nextBack(cs) + "." : "")}</p><div class="stack">`;
+    h += `<div class="row">${due.length ? `<button class="btn go" data-act="practice">Start</button>` : ""}<button class="btn plain" data-act="practice-free">${due.length ? "Practise everything" : "Practise anyway"}</button></div>${toggle}`;
+    h += `<p class="mut small">${known(cs)} of ${cs.length} words known well. A word you get right comes back after a longer gap each time.</p></div>`;
+    return h;
+  }
+  if (P.i >= P.queue.length) {
+    return `<h1>Done</h1><p class="sub">${P.seen} ${P.seen === 1 ? "word" : "words"} reviewed, ${P.ok} right first time.</p><div class="stack"><div class="row"><button class="btn go" data-act="tab" data-id="today">Finish</button><button class="btn plain" data-act="practice-free">Go again</button></div></div>`;
+  }
+  const c = P.queue[P.i], long = [...c.h].length > 4;
+  const front = S.front === "h" ? `<span class="h${long ? " long" : ""}">${esc(c.h)}</span>` : `<span class="front-m">${esc(c.m || c.h)}</span>`;
+  const backSide = S.front === "h" ? `<span class="p">${esc(c.p)}</span><span class="m">${esc(c.m)}</span>` : `<span class="h${long ? " long" : ""}">${esc(c.h)}</span><span class="p">${esc(c.p)}</span>`;
+  return `<div class="row"><button class="back" data-act="stop">‹ Stop</button><span class="grow"></span><span class="mut small">${Math.min(P.i + 1, P.queue.length)} of ${P.queue.length}</span></div>
+    <div class="meter" aria-hidden="true"><i style="width:${Math.round(100 * P.i / P.queue.length)}%"></i></div>
+    <button class="fc" data-act="flip" aria-label="${P.open ? "Card, answer showing" : "Card, tap to see the answer"}">${front}${P.open ? backSide : `<span class="tap">Tap to check</span>`}</button>
+    <div class="row" style="margin-top:14px;justify-content:center">${canSay && (P.open || S.front === "h") ? `<button class="say" data-act="say">Listen</button>` : ""}</div>
+    ${P.open ? `<div class="ans"><button class="btn" data-act="again">Again</button><button class="btn ok" data-act="got">Got it</button></div>` : ""}`;
+}
+function vMine() {
+  const items = D.own.cards.items, es = D.own.duo.entries;
+  let h = `<h1>Mine</h1><div class="stack"><div class="box"><h2>My words</h2><p class="mut small">Words you want to remember. They join your practice.</p>
+    <div class="row"><label class="f">Characters<input class="zh" id="c-h" autocomplete="off" autocapitalize="off" lang="zh"></label><label class="f">Pinyin<input id="c-p" autocomplete="off" autocapitalize="off"></label><label class="f">Meaning<input id="c-m" autocomplete="off"></label></div>
+    <div><button class="btn" data-act="card-add">Add word</button></div>
+    <details><summary>Add a whole list</summary><textarea id="c-list" rows="5" placeholder="One word per line: characters, pinyin, meaning&#10;苹果, píngguǒ, apple"></textarea><div style="margin-top:8px"><button class="btn plain" data-act="card-list">Add these</button></div></details>
+    ${items.length ? `<div class="words">${items.map((c) => `<div class="word"><span class="h">${esc(c.h)}</span><span class="grow"><span class="p">${esc(c.p)}</span> ${esc(c.m)}</span><button class="x" data-act="card-del" data-id="${esc(c.id)}" aria-label="Remove ${esc(c.h)}">×</button></div>`).join("")}</div>` : ""}</div>`;
+  h += `<div class="box"><h2>Duolingo check-in</h2><p class="mut small">If you use Duolingo between classes, log where you are so your tutor can see.</p>
+    <div class="row"><label class="f">Streak, in days<input id="d-streak" type="number" inputmode="numeric" min="0"></label><label class="f">Total XP (optional)<input id="d-xp" type="number" inputmode="numeric" min="0"></label></div>
+    <label class="f">Screenshot (optional)<input id="d-img" type="file" accept="image/*"></label>
+    <div><button class="btn" data-act="duo-add">Save check-in</button></div>
+    ${es.length ? `<div>${es.map((e) => `<div class="duo">${e.img ? `<button class="x" style="padding:0;margin:0" data-act="img" data-id="${esc(e.id)}" aria-label="Open screenshot"><img src="${esc(e.img)}" alt=""></button>` : ""}<span class="grow"><b>${esc(String(e.streak))}-day streak</b>${e.xp ? ", " + esc(String(e.xp)) + " XP" : ""}<br><span class="mut small">${esc(nice(e.date))}</span></span><button class="x" data-act="duo-del" data-id="${esc(e.id)}" aria-label="Remove this check-in">×</button></div>`).join("")}</div>` : ""}</div></div>`;
+  return h;
+}
+const VIEWS = { today: vToday, sheets: vSheets, practice: vPractice, mine: vMine };
+function render() {
+  const zh = trad ? { today: "今天", sheets: "講義", practice: "練習", mine: "我的" } : { today: "今天", sheets: "讲义", practice: "练习", mine: "我的" };
+  const en = { today: "Today", sheets: "Sheets", practice: "Practice", mine: "Mine" };
+  const inSession = S.view === "practice" && S.P && S.P.i < S.P.queue.length;
+  $("#app").innerHTML = (D.tutor.brand && !inSession ? `<p class="brand">${esc(D.tutor.brand)}</p>` : "") + VIEWS[S.view]();
+  const nav = $("#tabs"); nav.hidden = inSession;
+  nav.innerHTML = `<div>${Object.keys(en).map((k) => `<button data-act="tab" data-id="${k}"${S.view === k ? ' aria-current="page"' : ""}><span class="zh" lang="zh">${zh[k]}</span>${en[k]}</button>`).join("")}</div>`;
+  const pv = $("#pv");
+  if (pv) { if (!$("#sheet-css")) { const st = document.createElement("style"); st.id = "sheet-css"; st.textContent = SHEET_CSS; document.head.appendChild(st); } handoutRuntime(pv); }
+}
+
+/* ---------- doing things ---------- */
+function begin(free) {
+  const cs = deck(), pick = free ? cs.slice() : cs.filter(isDue);
+  S.P = { queue: shuffle(pick).slice(0, SESSION), i: 0, open: false, seen: 0, ok: 0, free, missed: {} };
+  S.view = "practice";
+}
+function answer(right) {
+  const P = S.P, c = P.queue[P.i], pr = D.own.progress, first = !P.missed[c.key];
+  if (first) { P.seen++; if (right) P.ok++; pr.days[today()] = (pr.days[today()] || 0) + 1; }
+  const cur = pr.box[c.key] || { b: 0, due: 0 };
+  if (!right) { P.missed[c.key] = 1; pr.box[c.key] = { b: 0, due: Date.now() }; P.queue.push(c); }
+  else if (!P.free || !pr.box[c.key] || cur.due <= Date.now()) {
+    const b = first ? Math.min(cur.b + 1, GAP.length - 1) : 1;      // missed today: see it again tomorrow
+    pr.box[c.key] = { b, due: startOfDay() + GAP[b] * 864e5 };
+  }
+  const cut = iso(new Date(Date.now() - 120 * 864e5));
+  Object.keys(pr.days).forEach((d) => { if (d < cut) delete pr.days[d]; });
+  P.i++; P.open = false;
+  keep("progress", P.i >= P.queue.length);
+}
+function addCards(list) {
+  const items = D.own.cards.items, have = {}; items.forEach((c) => { have[c.h] = 1; });
+  let n = 0;
+  list.forEach((c) => { const h = String(c.h || "").trim().slice(0, 40); if (!h || have[h] || items.length >= 800) return; have[h] = 1; items.unshift({ id: newId(), h, p: String(c.p || "").trim().slice(0, 80), m: String(c.m || "").trim().slice(0, 160) }); n++; });
+  if (n) keep("cards", true);
+  return n;
+}
+function shrink(file) {
+  return new Promise((ok, no) => {
+    const img = new Image(), url = URL.createObjectURL(file);
+    img.onload = () => { const k = Math.min(1, 1000 / Math.max(img.width, img.height)), c = document.createElement("canvas");
+      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k); c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url); ok(c.toDataURL("image/jpeg", 0.7)); };
+    img.onerror = () => { URL.revokeObjectURL(url); no(); };
+    img.src = url;
+  });
+}
+const ACT = {
+  reload() { location.reload(); },
+  tab(id) { S.view = id; S.sheet = null; S.P = null; window.scrollTo(0, 0); },
+  sheets() { S.sheet = null; },
+  sheet(id) { S.view = "sheets"; S.sheet = id; window.scrollTo(0, 0); },
+  practice() { begin(false); },
+  "practice-free"() { begin(true); },
+  front(id) { S.front = id; try { localStorage.setItem("kehou-front", id); } catch (e) {} },
+  flip() { S.P.open = !S.P.open; },
+  say() { say(S.P.queue[S.P.i].h); return false; },
+  again() { answer(false); },
+  got() { answer(true); },
+  stop() { if (timers.progress) keep("progress", true); S.P = null; },
+  "card-add"() {
+    const h = $("#c-h").value;
+    if (!h.trim()) { toast("Type the characters first."); return false; }
+    if (!addCards([{ h, p: $("#c-p").value, m: $("#c-m").value }])) { toast("That word is already in your list."); return false; }
+  },
+  "card-list"() {
+    const rows = $("#c-list").value.split("\n").map((l) => l.split(/\t|[,，;；]|\s+-\s+/).map((x) => x.trim())).filter((p) => p[0]);
+    const n = addCards(rows.map((p) => ({ h: p[0], p: p[1], m: p.slice(2).join(", ") })));
+    toast(n ? "Added " + n + (n === 1 ? " word." : " words.") : "Nothing new to add.");
+    if (!n) return false;
+  },
+  "card-del"(id) { D.own.cards.items = D.own.cards.items.filter((c) => c.id !== id); keep("cards", true); },
+  "duo-add"() {
+    const streak = parseInt($("#d-streak").value, 10), xp = parseInt($("#d-xp").value, 10), f = $("#d-img").files[0];
+    if (!(streak >= 0)) { toast("Type your streak first."); return false; }
+    const add = (img) => {
+      const es = D.own.duo.entries;
+      es.unshift({ id: newId(), date: today(), streak, xp: xp >= 0 ? xp : 0, img: img || "" });
+      es.forEach((e, i) => { if (i >= 3) e.img = ""; });           // keep only the newest screenshots
+      es.length = Math.min(es.length, 40);
+      keep("duo", true); toast("Check-in saved."); render();
+    };
+    if (f) shrink(f).then(add, () => { toast("Couldn't read that picture, so it was saved without it."); add(""); }); else add("");
+    return false;
+  },
+  "duo-del"(id) { D.own.duo.entries = D.own.duo.entries.filter((e) => e.id !== id); keep("duo", true); },
+  img(id) {
+    const e = D.own.duo.entries.find((x) => x.id === id); if (!e || !e.img) return false;
+    const ov = document.createElement("button"); ov.className = "view-img"; ov.style.border = "0"; ov.setAttribute("aria-label", "Close screenshot");
+    const im = document.createElement("img"); im.src = e.img; im.alt = "Duolingo screenshot"; ov.appendChild(im);
+    ov.addEventListener("click", () => ov.remove()); document.body.appendChild(ov); ov.focus();
+    return false;
+  }
+};
+document.addEventListener("click", (ev) => {
+  const el = ev.target.closest && ev.target.closest("[data-act]"); if (!el || !ACT[el.dataset.act]) return;
+  if (!D && el.dataset.act !== "reload") return;
+  if (ACT[el.dataset.act](el.dataset.id) !== false) render();
+});
+document.addEventListener("keydown", (ev) => {
+  if (ev.key === "Enter" && /^c-[hpm]$/.test(ev.target.id || "")) { ev.preventDefault(); if (ACT["card-add"]() !== false) { render(); $("#c-h").focus(); } }
+  const P = S.P; if (!P || S.view !== "practice" || P.i >= P.queue.length || /INPUT|TEXTAREA/.test(ev.target.tagName)) return;
+  if (ev.key === " " && ev.target.tagName !== "BUTTON") { ev.preventDefault(); P.open = !P.open; render(); }
+  if (P.open && ev.key === "1") { answer(false); render(); }
+  if (P.open && ev.key === "2") { answer(true); render(); }
+});
+start();
+})();
+</script>
+</body>
+</html>

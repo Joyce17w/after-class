@@ -1,5 +1,6 @@
 {
   "functions": { "api/draft.js": { "maxDuration": 300 } },
+  "rewrites": [{ "source": "/s", "destination": "/student.html" }],
   "headers": [
     { "source": "/sw.js", "headers": [{ "key": "Cache-Control", "value": "no-cache" }] }
   ]

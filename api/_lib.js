@@ -14,11 +14,14 @@ function db() {
       owner text not null, id text not null, data jsonb not null,
       updated_at timestamptz not null default now(), primary key (owner, id));
     create table if not exists login_fails (at timestamptz not null default now());
+    create table if not exists student_links (
+      student_id text primary key, token text not null unique, created_at timestamptz not null default now());
   `).catch((e) => { made = null; throw e; });
   return made.then(() => pool);
 }
 
-const COOKIE = "ac_session", DAYS = 90;
+// Two separate cookies, so opening a student's link never signs the tutor out.
+const COOKIE = "ac_session", STUDENT = "ac_student", DAYS = 90;
 const secret = () => process.env.SESSION_SECRET || "";
 const sign = (v) => crypto.createHmac("sha256", secret()).update(v).digest("base64url");
 const same = (a, b) => {
@@ -32,21 +35,32 @@ function cookies(req) {
   String(req.headers.cookie || "").split(";").forEach((p) => { const i = p.indexOf("="); if (i > 0) out[p.slice(0, i).trim()] = decodeURIComponent(p.slice(i + 1).trim()); });
   return out;
 }
-// The only account for now is the tutor. Returns "tutor" or null.
-function who(req) {
+function read(req, cookie) {
   if (!secret()) return null;
-  const [name, exp, mac] = String(cookies(req)[COOKIE] || "").split(".");
-  if (!name || !exp || !mac || !same(mac, sign(name + "." + exp))) return null;
+  const [name, exp, mac] = String(cookies(req)[cookie] || "").split(".");
+  if (!name || !exp || !mac || !same(mac, sign(cookie + ":" + name + "." + exp))) return null;
   if (Number(exp) < Date.now()) return null;
   return name;
 }
-function setCookie(req, res, name) {
+function write(req, res, cookie, name) {
   const secure = !/^(localhost|127\.0\.0\.1)(:|$)/.test(String(req.headers.host || ""));
   const base = `; Path=/; HttpOnly; SameSite=Lax${secure ? "; Secure" : ""}`;
-  if (!name) return res.setHeader("Set-Cookie", `${COOKIE}=; Max-Age=0${base}`);
+  if (!name) return res.setHeader("Set-Cookie", `${cookie}=; Max-Age=0${base}`);
   const v = name + "." + (Date.now() + DAYS * 864e5);
-  res.setHeader("Set-Cookie", `${COOKIE}=${v}.${sign(v)}; Max-Age=${DAYS * 86400}${base}`);
+  res.setHeader("Set-Cookie", `${cookie}=${v}.${sign(cookie + ":" + v)}; Max-Age=${DAYS * 86400}${base}`);
 }
+// The tutor: returns "tutor" or null.
+const who = (req) => (read(req, COOKIE) === "tutor" ? "tutor" : null);
+const setCookie = (req, res, name) => write(req, res, COOKIE, name);
+// A student: the cookie holds their student id. Returns the id or null.
+const b64 = (s) => Buffer.from(String(s), "utf8").toString("base64url");
+function whichStudent(req) {
+  const v = read(req, STUDENT);
+  try { return v ? Buffer.from(v, "base64url").toString("utf8") : null; } catch (e) { return null; }
+}
+const setStudent = (req, res, id) => write(req, res, STUDENT, id ? b64(id) : null);
+// Where a student's own things (their words, practice record, Duolingo check-ins) are kept.
+const studentOwner = (id) => "s:" + id;
 
 function send(res, status, body) {
   res.statusCode = status;
@@ -67,4 +81,4 @@ function guard(req, res) {
   return me;
 }
 
-module.exports = { db, who, setCookie, send, same, guard, ownRequest, isSetUp };
+module.exports = { db, who, setCookie, whichStudent, setStudent, studentOwner, send, same, guard, ownRequest, isSetUp };
