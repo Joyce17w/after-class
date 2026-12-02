@@ -1,0 +1,3 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+<defs><clipPath id="k"><path d="M184 150H560L420 512L560 874H184a64 64 0 0 1-64-64V214a64 64 0 0 1 64-64Z"/></clipPath></defs><rect width="1024" height="1024" fill="#F4EFE3"/><path d="M184 150H560L420 512L560 874H184a64 64 0 0 1-64-64V214a64 64 0 0 1 64-64Z" fill="#A3201E"/>
+<text x="600" y="506" text-anchor="middle" dominant-baseline="central" font-family="'PingFang SC',sans-serif" font-weight="600" font-size="640" fill="#A3201E">外</text><text x="600" y="506" text-anchor="middle" dominant-baseline="central" font-family="'PingFang SC',sans-serif" font-weight="600" font-size="640" fill="#F4EFE3" clip-path="url(#k)">外</text></svg>

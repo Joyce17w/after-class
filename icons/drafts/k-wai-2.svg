@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024"><defs><clipPath id="in"><rect x="0" y="0" width="560" height="1024"/></clipPath><clipPath id="out"><rect x="560" y="0" width="464" height="1024"/></clipPath></defs>
+<rect width="1024" height="1024" fill="#FFD43B"/>
+<rect x="80" y="150" width="480" height="724" rx="64" fill="#141414"/>
+<text x="235" y="520" text-anchor="middle" dominant-baseline="central" font-family="'Avenir Next',sans-serif" font-weight="700" font-size="400" fill="#FFD43B">K</text>
+<text x="640" y="506" text-anchor="middle" dominant-baseline="central" font-family="'PingFang SC',sans-serif" font-weight="600" font-size="520" fill="#FFD43B" clip-path="url(#in)">外</text>
+<text x="640" y="506" text-anchor="middle" dominant-baseline="central" font-family="'PingFang SC',sans-serif" font-weight="600" font-size="520" fill="#141414" clip-path="url(#out)">外</text></svg>

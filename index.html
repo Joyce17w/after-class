@@ -89,6 +89,8 @@ svg.i{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-widt
 .btn[disabled]{opacity:.5;cursor:default}
 .btn.sm{padding:4px 10px;font-size:13.5px;border-radius:7px}
 .logo-img{width:28px;height:28px;border-radius:7px;flex:none;display:block}
+button.brand{border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer;width:100%;border-radius:8px}
+button.brand:hover b{text-decoration:underline;text-underline-offset:3px}
 a.btn{text-decoration:none;color:inherit}
 .pick{border:1px solid var(--line);background:var(--surface);border-radius:99px;padding:3px 12px;font-size:13.5px}
 .pick:hover{border-color:var(--muted)}
@@ -1273,7 +1275,7 @@ const sheetTable = (ls, empty) => `<div class="tbl">${ls.length ? `<div class="t
 function shell(main){
   const v = S.view, cur = k => k === v || (k === "sheets" && v === "lesson") || (k === "students" && v === "student"), due = S.ready ? toWrite().length : 0;
   const nav = (k, label, icon, n) => `<button class="navi" data-act="nav" data-id="${k}"${cur(k) ? ' aria-current="page"' : ""}>${ico(icon)}<span>${label}</span>${n ? `<span class="n">${n}</span>` : ""}</button>`;
-  return `<div class="app"><aside class="side"><div class="brand"><img class="logo-img" src="icons/icon-192.png?v=3" alt="" width="28" height="28"><div><b>kewai</b><small>课外 · review sheets</small></div></div>
+  return `<div class="app"><aside class="side"><button class="brand" data-act="nav" data-id="today" aria-label="kewai, go to Today"><img class="logo-img" src="icons/icon-192.png?v=3" alt="" width="28" height="28"><div><b>kewai</b><small>课外 · review sheets</small></div></button>
       <button class="newbtn" data-act="nav" data-id="new">${ico("plus")}<span>New sheet</span><kbd>N</kbd></button>
       <nav class="nav" aria-label="Main">${nav("today", "Today", "today", due)}${nav("sheets", "Sheets", "sheets", allLessons().filter(l => !l.example).length)}${nav("students", "Students", "students", students().filter(s => !s.example).length)}${nav("import", "Import", "import")}</nav>
       <div class="foot">${nav("style", "My style", "style")}<span id="inst" class="inst"></span><span class="saved" id="saved">${esc(savedText)}</span></div></aside>
