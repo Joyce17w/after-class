@@ -397,7 +397,11 @@ label.f{font-size:12.5px}
 .ar .mv{padding:0 0 12px 56px}
 .heroT{border:1px solid var(--line);border-radius:14px;background:var(--surface);padding:16px 18px;display:flex;flex-direction:column;gap:12px;box-shadow:var(--shadow)}
 .heroT .lab{font-size:12.5px;font-weight:600;color:var(--pen)}
-.heroT .hw{display:flex;gap:12px;align-items:center;min-width:0}.heroT .hw b{display:block;font-size:21px;font-weight:600;letter-spacing:-.015em;line-height:1.2}.heroT .hw span{color:var(--muted)}.heroT .hw div>span{display:block}
+.heroT .hw{display:flex;gap:12px;align-items:center;min-width:0}.heroT .hw b{display:block;font-size:21px;font-weight:600;letter-spacing:-.015em;line-height:1.2}.heroT .hw span{color:var(--muted)}.heroT .hw b{color:var(--ink)}.heroT .hw .grow>span{display:block}.heroT .hw .grow{flex:1;min-width:0}
+.hgo{all:unset;box-sizing:border-box;display:flex;flex-direction:column;gap:12px;cursor:pointer;margin:-16px -18px 0;padding:16px 18px 0;border-radius:14px 14px 0 0;-webkit-tap-highlight-color:transparent}
+.hgo:focus-visible{outline:2px solid var(--ink);outline-offset:-3px}
+.hgo:active .hw b,.hgo:hover .hw b{text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}
+.hgo svg.i{flex:none;width:20px;height:20px;color:var(--muted);transform:rotate(-90deg)}
 .heroT .ini{width:44px;height:44px;font-size:17px;border-radius:10px}
 .heroT .mv{padding:0}
 @media (prefers-reduced-motion:reduce){.arh>svg.i{transition:none}}
