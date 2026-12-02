@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- Sticker: "ke" in yellow, 外 big in white, both outlined and stuck on at a tilt. -->
+  <rect width="1024" height="1024" fill="#DC4733"/>
+  <g font-family="'Yuanti SC','PingFang SC',sans-serif" font-weight="700" font-size="660" text-anchor="middle" transform="rotate(5 590 540)">
+    <text x="612" y="566" dominant-baseline="central" fill="#1A1915" stroke="#1A1915" stroke-width="64" stroke-linejoin="round">外</text>
+    <text x="590" y="540" dominant-baseline="central" fill="#FFFDF8" stroke="#1A1915" stroke-width="64" stroke-linejoin="round" paint-order="stroke">外</text>
+  </g>
+  <g font-family="'Cooper Black','Arial Rounded MT Bold',serif" font-size="360" text-anchor="middle" transform="rotate(-10 300 300)">
+    <text x="318" y="318" dominant-baseline="central" fill="#1A1915" stroke="#1A1915" stroke-width="56" stroke-linejoin="round">ke</text>
+    <text x="300" y="300" dominant-baseline="central" fill="#FFC53D" stroke="#1A1915" stroke-width="56" stroke-linejoin="round" paint-order="stroke">ke</text>
+  </g>
+</svg>

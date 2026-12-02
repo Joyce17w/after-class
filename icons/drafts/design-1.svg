@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024"><rect width="1024" height="1024" fill="#FFFDF6"/>
+<rect x="290" y="290" width="640" height="640" fill="#FFF3EF" stroke="#DC4733" stroke-width="22"/>
+<g stroke="#DC4733" stroke-width="10" stroke-dasharray="26 22" opacity=".75"><path d="M610 290V930M290 610H930M290 290L930 930M930 290L290 930"/></g>
+<text x="610" y="604" text-anchor="middle" dominant-baseline="central" font-family="'Kaiti SC',serif" font-weight="900" font-size="560" fill="#1A1915">外</text>
+<text x="300" y="215" text-anchor="middle" dominant-baseline="central" font-family="'Marker Felt',sans-serif" font-weight="700" font-size="360" fill="#DC4733" stroke="#FFFDF6" stroke-width="34" stroke-linejoin="round" paint-order="stroke" transform="rotate(-7 300 215)">ke</text></svg>

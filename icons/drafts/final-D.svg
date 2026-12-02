@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024"><rect width="1024" height="1024" fill="#DC4733"/>
+<rect x="250" y="250" width="700" height="700" rx="40" fill="#FFFDF6" stroke="#1A1915" stroke-width="30"/>
+<g stroke="#DC4733" stroke-width="16" stroke-dasharray="44 34" stroke-linecap="round" opacity=".6"><path d="M600 296V904M296 600H904"/></g>
+<text x="600" y="594" text-anchor="middle" dominant-baseline="central" font-family="'Yuanti SC',sans-serif" font-weight="700" font-size="560" fill="#1A1915">外</text>
+<g font-family="'Arial Rounded MT Bold',sans-serif" font-size="350" text-anchor="middle" transform="rotate(-10 280 200)">
+<text x="296" y="218" dominant-baseline="central" fill="#1A1915" stroke="#1A1915" stroke-width="56" stroke-linejoin="round">ke</text>
+<text x="280" y="200" dominant-baseline="central" fill="#FFC53D" stroke="#1A1915" stroke-width="56" stroke-linejoin="round" paint-order="stroke">ke</text></g></svg>

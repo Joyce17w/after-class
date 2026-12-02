@@ -7,10 +7,10 @@
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#FBF7EE">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="课后">
-<link rel="apple-touch-icon" href="icons/icon-180.png?v=2">
-<link rel="icon" href="icons/icon-192.png?v=2">
-<title>课后</title>
+<meta name="apple-mobile-web-app-title" content="kewai">
+<link rel="apple-touch-icon" href="icons/icon-180.png?v=3">
+<link rel="icon" href="icons/icon-192.png?v=3">
+<title>kewai 课外</title>
 <style>
 :root{--paper:#FBF7EE;--surface:#FFFDF8;--ink:#1A1915;--mut:#6B665B;--line:#E4DCCB;--red:#DC4733;--green:#1B7560;--soft:#F3EDDF;
   --kai:"Kaiti SC","Kaiti TC","STKaiti","KaiTi","BiauKai","DFKai-SB","Songti SC","SimSun",serif}
@@ -207,7 +207,7 @@ async function start() {
   const tab = new URLSearchParams(location.search).get("tab");
   if (VIEWS[tab]) S.view = tab;
   document.documentElement.lang = "en";
-  document.title = D.tutor.brand || "课后";
+  document.title = D.tutor.brand || "kewai 课外";
   render();
   const dl = D.own.duolink;      // bring a connected Duolingo profile up to date, quietly
   if (dl && Date.now() - (dl.at || 0) > 3 * 3600e3) call("POST", "api/duolingo", {}).then((r) => (r.ok ? r.json() : null)).then((j) => { if (j && j.duo) { D.own.duolink = j.duo; if (S.view === "today") render(); } }, () => {});

@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024"><rect width="1024" height="1024" fill="#1B7560"/>
+<path d="M150 90H520a80 80 0 0 1 80 80V330a80 80 0 0 1-80 80H400L300 520 320 410H150a80 80 0 0 1-80-80V170a80 80 0 0 1 80-80Z" fill="#FFC53D" stroke="#10201C" stroke-width="28" stroke-linejoin="round"/>
+<text x="335" y="245" text-anchor="middle" dominant-baseline="central" font-family="'Arial Rounded MT Bold',sans-serif" font-size="250" fill="#10201C">ke</text>
+<text x="640" y="640" text-anchor="middle" dominant-baseline="central" font-family="'Yuanti SC',sans-serif" font-weight="700" font-size="620" fill="#FFFDF6" stroke="#10201C" stroke-width="50" stroke-linejoin="round" paint-order="stroke">外</text></svg>
