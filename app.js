@@ -1099,11 +1099,11 @@ function viewStudent(){
   const s = docs[S.studentId]; if (!s) return viewStudents();
   const ls = lessonsOf(s.id), bank = knownWords(s.id, null), ideas = ((ls.find(l => !l.prep) || {}).nextIdeas || []).slice(0, 3);
   const b = f => `id="s-${f}" data-sbind="${f}" data-sid="${s.id}"`;
-  return `<div class="page narrow"><div><button class="btn sm quiet" data-act="nav" data-id="students">${ico("back")}Students</button></div>
+  return `<div class="page narrow"><div class="toprow"><button class="btn sm quiet" data-act="nav" data-id="students">${ico("back")}Students</button>${portal() && !s.example && s.id ? `<a class="peek" href="s?as=${encodeURIComponent(s.id)}">${ico("eye")}${esc(s.name)}'s view</a>` : ""}</div>
     ${S.justAdded === s.id ? `<div class="banner"><p>${esc(s.name)} is added. This is what was understood. Change anything that's off.</p></div>` : ""}
     ${unreadNotes(s.id).length ? `<div class="banner newnotes"><div><b>New from ${esc(s.name)}</b>${unreadNotes(s.id).map(n => `<div><p><span class="hint">${n.kind === "hw" ? "Answer" + (n.title ? " for " + esc(n.title) : "") : "Question for class"}, ${esc(fmtDate(n.date))}</span><br>${esc(String(n.text))}</p>${noteReplyUi(s, n, "b")}</div>`).join("")}</div>
       <div class="actions"><button class="btn sm" data-act="notes-topic">Add to next class</button><button class="btn sm primary" data-act="notes-read">Mark as read</button></div></div>` : ""}
-    <div class="ph"><div class="who grow">${ini(s)}<div><h1>${esc(s.name)}</h1><p>${esc(levelName(s))}${s.example ? ", sample student" : ""}</p></div>${portal() && !s.example && s.id ? `<a class="eye" href="s?as=${encodeURIComponent(s.id)}" aria-label="See what ${esc(s.name)} sees" title="See what ${esc(s.name)} sees">${ico("eye")}</a>` : ""}</div>
+    <div class="ph"><div class="who grow">${ini(s)}<div><h1>${esc(s.name)}</h1><p>${esc(levelName(s))}${s.example ? ", sample student" : ""}</p></div></div>
       <button class="btn" data-act="profile-toggle" aria-expanded="${!!(S.profileOpen || S.justAdded === s.id)}">${S.profileOpen || S.justAdded === s.id ? "Close profile" : "Edit profile"}</button><button class="btn" data-act="import-for" data-id="${s.id}">Import past lessons</button><button class="btn primary" data-act="sheet-for" data-id="${s.id}">${ico("plus")}New sheet</button></div>
     ${!(S.profileOpen || S.justAdded === s.id) ? "" : `<div class="card" id="profile"><h2>${esc(s.name)}'s profile</h2><div class="row"><label class="f">Name<input ${b("name")} value="${esc(s.name)}"></label>
         <label class="f">Level<select ${b("level")}>${s.levelUnset ? `<option value="" selected>Set it from the first class</option>` : ""}${opts(LEVELS, s.levelUnset ? "" : s.level)}</select></label>
