@@ -1444,7 +1444,7 @@ const portal = () => (window.kehouLocal && window.kehouLocal.portal && window.ke
 function portalLoad(sid){
   const P = portal(); if (!P) return;
   S.portal[sid] = Object.assign(S.portal[sid] || {}, { loading: true, err: "" });
-  P.get(sid).then(r => { S.portal[sid] = { token: r.token, code: r.code, own: r.own || {} }; }, () => { S.portal[sid] = { err: "Couldn't load this just now." }; }).then(() => { if (S.view === "student" && S.studentId === sid) render(); });
+  P.get(sid).then(r => { S.portal[sid] = { token: r.token, code: r.code, slug: r.slug, own: r.own || {} }; }, () => { S.portal[sid] = { err: "Couldn't load this just now." }; }).then(() => { if (S.view === "student" && S.studentId === sid) render(); });
 }
 function portalCard(s, ls){
   if (!portal() || s.example) return "";
@@ -1463,7 +1463,9 @@ function portalCard(s, ls){
   const keys = Object.keys(box), knownN = keys.filter(k => box[k] && box[k].b >= 3).length, last = days[days.length - 1];
   const gap = last ? Math.round((new Date(today() + "T00:00") - new Date(last + "T00:00")) / 864e5) : -1;
   const pic = duo && typeof duo.img === "string" && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(duo.img) ? duo.img : "";
-  h += `<label class="f">Their link<input id="plink" readonly value="${esc(portal().link(st.token))}" onfocus="this.select()"></label>
+  h += `<label class="f">One-tap link (opens without the code)<input id="plink" readonly value="${esc(portal().link(st.token))}" onfocus="this.select()"></label>
+    ${st.slug ? (S.slugEdit === s.id ? `<div class="slot"><label class="f">Their address: ${esc(location.host)}/<input id="slug-in" value="${esc(st.slug)}" autocapitalize="off" autocomplete="off" spellcheck="false" style="width:12em"></label><button class="btn sm primary" data-act="slug-save">Save</button><button class="btn sm quiet" data-act="slug-edit">Never mind</button></div><p class="hint">Small letters, numbers and dashes, at least two characters.</p>`
+      : `<p>Their address: <b style="font-size:17px">${esc(portal().address(st.slug))}</b> <button class="btn sm" data-act="slug-copy">Copy</button> <button class="btn sm quiet" data-act="slug-edit">Change</button></p><p class="hint">Easy to say or type. It asks for their code the first time, then remembers them.</p>`) : ""}
     ${st.code ? `<p>Their code for the front door: <b style="font-size:17px;letter-spacing:.08em">${esc(String(st.code).slice(0, 4))}-${esc(String(st.code).slice(4))}</b></p>` : ""}
     <div class="actions"><button class="btn sm primary" data-act="portal-copy">Copy link</button><button class="btn sm" data-act="portal-make">Replace with a new link</button><button class="btn sm" data-act="portal-off">Turn off</button></div>
     <p class="hint">Anyone with this link or code can open ${name}'s side, so send it only to them. A new link stops the old link and code working.</p>
@@ -1605,7 +1607,7 @@ const ACT = {
   "del-student"(id){ lessonsOf(id).forEach(l => remove(l.id)); remove(id); S.view = "students"; },
   "portal-load"(){ portalLoad(S.studentId); },
   "portal-make"(){ const sid = S.studentId, P = portal(); if (!P) return;
-    P.make(sid).then(r => { S.portal[sid] = Object.assign(S.portal[sid] || {}, { token: r.token, code: r.code, err: "" }); toast("Link ready. Copy it and send it to them."); }, () => toast("Couldn't make the link. Check your connection.")).then(render); return "norender"; },
+    P.make(sid).then(r => { S.portal[sid] = Object.assign(S.portal[sid] || {}, { token: r.token, code: r.code, slug: r.slug, err: "" }); toast("Link ready. Copy it and send it to them."); }, () => toast("Couldn't make the link. Check your connection.")).then(render); return "norender"; },
   "portal-off"(){ const sid = S.studentId, P = portal(); if (!P) return;
     P.off(sid).then(() => { S.portal[sid] = Object.assign(S.portal[sid] || {}, { token: null }); toast("Their side is off. The link no longer works."); }, () => toast("Couldn't turn it off. Check your connection.")).then(render); return "norender"; },
   "portal-copy"(){ const el = $("#plink"); if (!el) return "norender";
@@ -1644,6 +1646,12 @@ const ACT = {
   "inbox-open"(sid){ const st = settings(), ids = ((S.inbox || {})[sid] || []).map(n => n.id);
     st.seenNotes = (st.seenNotes || []).concat(ids.filter(i => (st.seenNotes || []).indexOf(i) < 0)).slice(-400); save("settings");
     delete S.portal[sid]; S.studentId = sid; S.view = "student"; setTimeout(() => { const el = $("#portal"); if (el) el.scrollIntoView({ block: "start" }); }, 0); },
+  "slug-edit"(){ S.slugEdit = S.slugEdit === S.studentId ? "" : S.studentId; },
+  "slug-copy"(){ const st = S.portal[S.studentId] || {}; if (!st.slug) return "norender";
+    (navigator.clipboard ? navigator.clipboard.writeText("https://" + portal().address(st.slug)) : Promise.reject()).then(() => toast("Address copied."), () => toast("Couldn't copy the address.")); return "norender"; },
+  "slug-save"(){ const sid = S.studentId, P = portal(), v = ($("#slug-in").value || "").trim().toLowerCase(); if (!P) return "norender";
+    P.rename(sid, v).then(r => { S.portal[sid].slug = r.slug; S.slugEdit = ""; toast("Address changed. The old one no longer works."); },
+      e => toast(e && e.code === "taken" ? "Another student already has that address." : e && e.code === "bad_slug" ? "Use small letters, numbers and dashes, at least two characters." : "Couldn't change it. Check your connection.")).then(render); return "norender"; },
   "send-pick"(){ S.sendPick = !S.sendPick; },
   "send-to"(sid){ S.sendPick = false; S.studentId = sid; S.view = "student"; setTimeout(() => { const el = $("#send"); if (el) el.scrollIntoView({ block: "start" }); const t = $("#sx-text"); if (t) t.focus({ preventScroll: true }); }, 0); },
   "send-note"(){

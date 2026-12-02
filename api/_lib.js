@@ -17,6 +17,7 @@ function db() {
     create table if not exists student_links (
       student_id text primary key, token text not null unique, created_at timestamptz not null default now());
     alter table student_links add column if not exists code text unique;
+    alter table student_links add column if not exists slug text unique;
     alter table login_fails add column if not exists kind text not null default 'tutor';
   `).catch((e) => { made = null; throw e; });
   return made.then(() => pool);
@@ -74,6 +75,23 @@ function acting(req) {
 // A short code a student can type at the front door, without look-alike letters.
 const newCode = () => Array.from({ length: 8 }, () => "ABCDEFGHJKMNPQRSTUVWXYZ23456789"[crypto.randomInt(31)]).join("");
 
+// A student's short address: kewai.app/<slug>. Made from their name; the tutor can change it.
+const RESERVED = ["s", "api", "icons", "www", "tutor", "admin", "index", "student", "students", "sw", "manifest", "sheet", "platform", "login", "signin", "app", "home", "help", "about"];
+const okSlug = (t) => /^[a-z0-9][a-z0-9-]{1,29}$/.test(t) && RESERVED.indexOf(t) < 0;
+const slugOf = (name) => String(name || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 24);
+// Picks a free address for a student and saves it on their link.
+async function giveSlug(pool, id) {
+  const st = await pool.query("select data->>'name' as name from docs where owner = 'tutor' and id = $1", [id]);
+  let base = slugOf(st.rows[0] && st.rows[0].name);
+  if (base.length < 2 || !okSlug(base)) base = (base && base.length >= 2 ? base + "-" : "student-") + crypto.randomBytes(2).toString("hex");
+  for (let n = 1; n < 50; n++) {
+    const slug = n === 1 ? base : base + "-" + n;
+    const taken = await pool.query("select 1 from student_links where slug = $1 and student_id <> $2", [slug, id]);
+    if (!taken.rows[0]) { await pool.query("update student_links set slug = $2 where student_id = $1", [id, slug]); return slug; }
+  }
+  return null;
+}
+
 function send(res, status, body) {
   res.statusCode = status;
   res.setHeader("Content-Type", "application/json; charset=utf-8");
@@ -93,4 +111,4 @@ function guard(req, res) {
   return me;
 }
 
-module.exports = { acting, newCode, db, who, setCookie, whichStudent, setStudent, studentOwner, send, same, guard, ownRequest, isSetUp };
+module.exports = { okSlug, giveSlug, acting, newCode, db, who, setCookie, whichStudent, setStudent, studentOwner, send, same, guard, ownRequest, isSetUp };

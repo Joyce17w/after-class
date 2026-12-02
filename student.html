@@ -173,6 +173,8 @@ if (!/^(cards|choose|listen|type|match|build)$/.test(S.mode)) S.mode = "cards";
 const num = (n) => Number(n || 0).toLocaleString("en");
 
 /* ---------- talking to the server ---------- */
+const SLUG = (/^\/([a-z0-9][a-z0-9-]{1,29})\/?$/.exec(location.pathname) || [])[1] === "s" ? "" : ((/^\/([a-z0-9][a-z0-9-]{1,29})\/?$/.exec(location.pathname) || [])[1] || "");      // kewai.app/<their address>
+const ME = "api/student" + (SLUG ? "?slug=" + encodeURIComponent(SLUG) : "");
 const AS = new URLSearchParams(location.search).get("as") || "";          // the tutor, looking at this student's side
 const call = (method, path, body) => fetch(path + (AS ? (path.indexOf("?") < 0 ? "?" : "&") + "as=" + encodeURIComponent(AS) : ""), { method, credentials: "same-origin", cache: "no-store", keepalive: method === "PUT" && JSON.stringify(body || "").length < 60000,
   headers: body ? { "Content-Type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
@@ -195,7 +197,7 @@ async function start() {
   const k = /[#&]k=([\w-]+)/.exec(location.hash || "");
   try {
     if (k && !AS) { const r = await call("POST", "api/student", { token: k[1] }); if (!r.ok && r.status !== 401) throw 0; }
-    const r = await call("GET", "api/student");
+    const r = await call("GET", ME);
     if (r.status === 401) return gate();
     if (r.status === 404 && AS) { $("#app").innerHTML = `<h1>That student isn't here any more</h1><p class="sub"><a href="./">Back to my side</a></p>`; return; }
     if (!r.ok) throw 0;
@@ -227,7 +229,7 @@ async function refresh() {
   const P = S.P;
   if (!D || Date.now() - loadedAt < 15000 || Date.now() - lastSave < 5000 || (S.view === "practice" && P && P.i < P.queue.length)) return;
   if (/INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || "")) return;
-  try { const r = await call("GET", "api/student"); if (r.status === 401) { D = null; return gate(); } if (!r.ok) return; take(await r.json()); render(); } catch (e) {}
+  try { const r = await call("GET", ME); if (r.status === 401) { D = null; return gate(); } if (!r.ok) return; take(await r.json()); render(); } catch (e) {}
 }
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
 function gate(msg) {
@@ -242,7 +244,7 @@ async function useCode() {
   const code = ($("#code").value || "").trim(); if (!code) return gate("Type your code first.");
   try {
     const r = await call("POST", "api/student", { code });
-    if (r.ok) { location.replace("s"); return; }
+    if (r.ok) { const j = await r.json().catch(() => ({})); location.replace("/" + (j.slug || "s")); return; }
     gate(r.status === 429 ? "Too many tries. Wait 15 minutes, then try again." : r.status === 401 ? "That code isn't right. Check it with your tutor." : "That didn't work just now. Try again in a minute.");
   } catch (e) { gate("No connection. Check the internet and try again."); }
 }

@@ -290,6 +290,11 @@
       get: function (sid) { return invite("GET", sid); },
       make: function (sid) { return invite("POST", sid); },
       off: function (sid) { return invite("DELETE", sid); },
+      rename: function (sid, slug) {
+        return api("api/invite?student=" + encodeURIComponent(sid), { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ slug: slug }) })
+          .then(function (r) { if (r.status === 401) return expired(); return r.json().then(function (j) { if (!r.ok) throw { code: j.error || "failed" }; return j; }); });
+      },
+      address: function (slug) { return location.host + "/" + slug; },
       link: function (token) { return location.origin + "/s#k=" + token; }
     },
     hasKey: function () { return cloud || !!getKey(); },

@@ -27,21 +27,24 @@ module.exports = async (req, res) => {
       // A typed code is short, so wrong tries are counted.
       const tries = await pool.query("select count(*)::int as n from login_fails where kind = 'student' and at > now() - interval '15 minutes'");
       if (tries.rows[0].n >= 20) return send(res, 429, { error: "too_many" });
-      const { rows } = code.length === 8 ? await pool.query("select student_id from student_links where code = $1", [code]) : { rows: [] };
+      const { rows } = code.length === 8 ? await pool.query("select student_id, slug from student_links where code = $1", [code]) : { rows: [] };
       if (!rows[0]) {
         await pool.query("insert into login_fails (kind) values ('student')");
         await pool.query("delete from login_fails where at < now() - interval '1 day'");
         return send(res, 401, { error: "bad_code" });
       }
       setStudent(req, res, rows[0].student_id);
-      return send(res, 200, { ok: true });
+      return send(res, 200, { ok: true, slug: rows[0].slug || "" });
     }
     if (req.method === "DELETE") { setStudent(req, res, null); return send(res, 200, { ok: true }); }
     const me = acting(req);
     if (!me) return send(res, 401, { error: "signed_out" });
     const id = me.id;
     // The student must still exist and, for the student, their side must still be switched on.
-    const on = await pool.query("select 1 from student_links where student_id = $1", [id]);
+    const on = await pool.query("select slug from student_links where student_id = $1", [id]);
+    // Someone else's address on a shared phone: ask for the code instead of showing the wrong student's page.
+    const want = String((req.query && req.query.slug) || "");
+    if (want && !me.admin && on.rows[0] && on.rows[0].slug !== want) return send(res, 401, { error: "other_student" });
     const st = await pool.query("select data from docs where owner = 'tutor' and id = $1 and data->>'kind' = 'student'", [id]);
     if (!st.rows[0]) return send(res, me.admin ? 404 : 401, { error: "link_off" });
     if (!on.rows[0] && !me.admin) { setStudent(req, res, null); return send(res, 401, { error: "link_off" }); }
@@ -63,6 +66,7 @@ module.exports = async (req, res) => {
         tutor: { brand: t.brand || "", signoff: t.signoff || "", accent: t.accent || "ink" },
         sheets: ls.rows.filter((r) => r.data.shared === true).map(sheet).sort(byDate),
         own: mine,
+        slug: (on.rows[0] && on.rows[0].slug) || "",
       };
       if (me.admin) { out.admin = true; out.live = !!on.rows[0]; out.hidden = ls.rows.filter((r) => r.data.shared !== true && r.data.review).map(sheet).sort(byDate); }
       return send(res, 200, out);
