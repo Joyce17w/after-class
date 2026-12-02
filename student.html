@@ -128,6 +128,10 @@ h2{font-size:17px;font-weight:600}
   #app.wide{max-width:960px}
   .stack.home{display:grid;grid-template-columns:1fr 1fr;align-items:start}
 }
+.hrow{flex-direction:row;align-items:center;gap:8px;padding:10px 14px 10px 6px;user-select:none;-webkit-user-select:none}
+.grip{touch-action:none;cursor:grab;border:0;background:none;font-size:24px;line-height:1;color:var(--mut);padding:10px 12px;min-height:44px;border-radius:8px}
+.hrow.drag{border-color:var(--ink);box-shadow:5px 5px 0 var(--ink);position:relative;z-index:2}
+.hrow.drag .grip{cursor:grabbing}
 /* forms */
 label.f{display:flex;flex-direction:column;gap:4px;font-size:14px;color:var(--mut);flex:1 1 140px}
 input,textarea,select{border:1.5px solid var(--line);border-radius:10px;padding:10px 12px;background:#fff;color:var(--ink);font-size:16px;width:100%}
@@ -411,8 +415,8 @@ function vToday() {
   if (cs.length) { const w = cs[Math.floor(startOfDay() / 864e5) % cs.length];
     C.word = `<div class="box"><p class="small mut">Word of the day</p><p class="zh" lang="zh" style="font-size:54px;line-height:1.15">${esc(w.h)}</p><p><span style="color:var(--red)">${esc(w.p)}</span> ${esc(w.m)}</p>${canSay ? `<div><button class="say" data-act="say-word" data-id="${esc(w.h)}">Listen</button></div>` : ""}</div>`; }
   const P = homePrefs();
-  if (S.custom) return head + `<p class="sub">Choose what shows on your Home, and in what order. It's the same on your phone and your laptop.</p><div class="stack">${P.order.map((k, n) => { const off = P.hidden.indexOf(k) >= 0;
-      return `<div class="box" style="flex-direction:row;align-items:center;gap:8px${off ? ";opacity:.55" : ""}"><b class="grow">${HOME[k]}</b><button class="btn plain" data-act="home-move" data-id="${k}:-1" aria-label="Move ${HOME[k]} up"${n === 0 ? " disabled" : ""}>↑</button><button class="btn plain" data-act="home-move" data-id="${k}:1" aria-label="Move ${HOME[k]} down"${n === P.order.length - 1 ? " disabled" : ""}>↓</button><button class="btn plain" data-act="home-hide" data-id="${k}" style="min-width:76px">${off ? "Show" : "Hide"}</button></div>`; }).join("")}</div>
+  if (S.custom) return head + `<p class="sub">Drag to put your Home in the order you like, and hide what you don't use. It's the same on your phone and your laptop.</p><div class="stack" id="hlist">${P.order.map((k) => { const off = P.hidden.indexOf(k) >= 0;
+      return `<div class="box hrow" data-k="${k}" style="${off ? "opacity:.55" : ""}"><button class="grip" aria-label="Move ${HOME[k]}. Drag, or use the up and down arrow keys.">⠿</button><b class="grow">${HOME[k]}</b><button class="btn plain" data-act="home-hide" data-id="${k}" style="min-width:76px">${off ? "Show" : "Hide"}</button></div>`; }).join("")}</div>
     <div style="margin-top:16px"><button class="btn go" data-act="custom">Done</button></div>`;
   return head + `<div class="stack home">${P.order.filter((k) => C[k] && P.hidden.indexOf(k) < 0).map((k) => C[k]).join("")}</div><p style="margin-top:14px"><button class="back" data-act="custom">Customise this page</button></p>`;
 }
@@ -505,8 +509,11 @@ function vMine() {
         ${S.imp.rows.length > 5 ? `<span class="mut small">and ${S.imp.rows.length - 5} more</span>` : ""}
         <div class="row" style="margin-top:8px"><button class="btn go" data-act="imp-add">Add ${S.imp.rows.length === 1 ? "it" : "all " + S.imp.rows.length}</button><button class="btn plain" data-act="imp-cancel">Cancel</button></div></div>`
     : `<details${S.impOpen ? " open" : ""}><summary>Bring in flashcards you already have</summary>
-      <p class="mut small">From Anki, Quizlet, Pleco, a spreadsheet, or your notes. Export or copy them as text, then choose the file or paste below. You'll see what was found before anything is added.</p>
-      <label class="f" style="margin:8px 0">A file (.txt, .csv or .tsv)<input id="c-file" type="file" accept=".txt,.csv,.tsv,text/plain,text/csv,text/tab-separated-values"></label>
+      <p class="mut small">From Anki, Quizlet, Pleco, a spreadsheet, a document or your notes. You'll see what was found before anything is added.</p>
+      <label class="f" style="margin:8px 0">A file: PDF, Word, Excel, CSV or text<input id="c-file" type="file" accept=".pdf,.docx,.xlsx,.txt,.csv,.tsv,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/plain,text/csv,text/tab-separated-values"></label>
+      <p class="mut small">On a phone, the file chooser also shows Google Drive and iCloud if you use them.</p>
+      <div class="row" style="align-items:flex-end;margin:8px 0"><label class="f">Or a Google Docs or Sheets link<input id="c-link" inputmode="url" autocapitalize="off" autocomplete="off" placeholder="https://docs.google.com/…"></label><button class="btn plain" data-act="card-link"${S.busy === "imp" ? " disabled" : ""}>${S.busy === "imp" ? "Reading…" : "Read it"}</button></div>
+      <p class="mut small">The Google file has to be shared as "Anyone with the link".</p>
       <textarea id="c-list" rows="5" aria-label="Or paste your flashcards" placeholder="Or paste them here, one card per line:&#10;苹果, píngguǒ, apple"></textarea><div style="margin-top:8px"><button class="btn plain" data-act="card-list">Look through these</button></div></details>`}
     ${items.length ? `<div class="words">${items.map((c) => `<div class="word"><span class="h">${esc(c.h)}</span><span class="grow"><span class="p">${esc(c.p)}</span> ${esc(c.m)}</span><button class="x" data-act="card-del" data-id="${esc(c.id)}" aria-label="Remove ${esc(c.h)}">×</button></div>`).join("")}</div>` : ""}</div>`;
   h += `<div class="box"><h2>Duolingo</h2>`;
@@ -670,8 +677,6 @@ const ACT = {
   code() { useCode(); return false; },
   accent(id) { kewaiAccent.set(id); },
   custom() { S.custom = !S.custom; window.scrollTo(0, 0); },
-  "home-move"(id) { const [k, d] = id.split(":"), P = homePrefs(), a = P.order, n = a.indexOf(k), m = n + (+d); if (m < 0 || m >= a.length) return false;
-    a[n] = a[m]; a[m] = k; D.own.prefs.order = a; D.own.prefs.hidden = P.hidden; keep("prefs", true); },
   "home-hide"(id) { const P = homePrefs(), n = P.hidden.indexOf(id); if (n < 0) P.hidden.push(id); else P.hidden.splice(n, 1);
     D.own.prefs.order = P.order; D.own.prefs.hidden = P.hidden; keep("prefs", true); },
   "say-word"(id) { say(id); return false; },
@@ -747,6 +752,14 @@ const ACT = {
     if (!addCards([{ h, p: $("#c-p").value, m: $("#c-m").value }])) { toast("That word is already in your list."); return false; }
   },
   "card-list"() { return lookThrough($("#c-list").value); },
+  "card-link"() {
+    const url = ($("#c-link").value || "").trim(); if (!url) { toast("Paste the link first."); return false; }
+    S.busy = "imp"; S.impOpen = true;
+    const WHY = { not_google: "That isn't a Google Docs or Sheets link.", private: "That file isn't shared by link. In Google, press Share and choose \"Anyone with the link\", or download it and choose the file here.", too_big: "That file is too big to read." };
+    call("GET", "api/gdoc?url=" + encodeURIComponent(url)).then(async (r) => { const j = await r.json().catch(() => ({})); S.busy = "";
+      if (!r.ok) toast(WHY[j.error] || "Couldn't reach Google just now. Try again, or download the file and choose it here."); else lookThrough(j.text || "");
+      if (S.view === "mine") render(); }, () => { S.busy = ""; toast("Couldn't connect. Check your connection."); if (S.view === "mine") render(); });
+  },
   "imp-add"() { const n = addCards(S.imp.rows); S.imp = null; S.impOpen = false; toast(n ? "Added " + n + (n === 1 ? " word." : " words.") + " They're in your practice now." : "You already had all of those."); },
   "imp-cancel"() { S.imp = null; S.impOpen = true; },
   "card-del"(id) { D.own.cards.items = D.own.cards.items.filter((c) => c.id !== id); keep("cards", true); },
@@ -779,17 +792,93 @@ const ACT = {
     return false;
   }
 };
+// Dragging a row in "Customise this page". Works with a finger or a mouse; the arrow keys do the same from the keyboard.
+let drag = null;
+function saveOrder() { const P = homePrefs(); D.own.prefs.order = [].map.call(document.querySelectorAll("#hlist .hrow"), (r) => r.dataset.k); D.own.prefs.hidden = P.hidden; keep("prefs", true); }
+document.addEventListener("pointerdown", (ev) => {
+  const g = ev.target.closest && ev.target.closest(".grip"); if (!g) return;
+  drag = { row: g.closest(".hrow"), id: ev.pointerId }; drag.row.classList.add("drag");
+  try { g.setPointerCapture(ev.pointerId); } catch (e) {} ev.preventDefault();
+});
+document.addEventListener("pointermove", (ev) => {
+  if (!drag || ev.pointerId !== drag.id) return;
+  const list = drag.row.parentNode, next = [].find.call(list.querySelectorAll(".hrow"), (r) => r !== drag.row && ev.clientY < r.getBoundingClientRect().top + r.offsetHeight / 2);
+  if (next) { if (next !== drag.row.nextElementSibling) list.insertBefore(drag.row, next); } else if (drag.row !== list.lastElementChild) list.appendChild(drag.row);
+});
+const drop = (ev) => { if (!drag || ev.pointerId !== drag.id) return; drag.row.classList.remove("drag"); drag = null; saveOrder(); };
+document.addEventListener("pointerup", drop); document.addEventListener("pointercancel", drop);
+document.addEventListener("keydown", (ev) => {
+  const g = ev.target.closest && ev.target.closest(".grip"); if (!g || (ev.key !== "ArrowUp" && ev.key !== "ArrowDown")) return;
+  ev.preventDefault(); const row = g.closest(".hrow"), list = row.parentNode, to = ev.key === "ArrowUp" ? row.previousElementSibling : row.nextElementSibling; if (!to) return;
+  list.insertBefore(row, ev.key === "ArrowUp" ? to : to.nextElementSibling); saveOrder(); g.focus();
+});
 document.addEventListener("click", (ev) => {
   const el = ev.target.closest && ev.target.closest("[data-act]"); if (!el || !ACT[el.dataset.act]) return;
   if (!D && el.dataset.act !== "reload" && el.dataset.act !== "code") return;
   if (ACT[el.dataset.act](el.dataset.id) !== false) render();
 });
+/* ---------- reading files people already have: PDF, Word, Excel, plain text ---------- */
+// Word and Excel files are zip folders of XML. This opens one and returns the named parts.
+async function unzip(buf, want) {
+  const dv = new DataView(buf), u8 = new Uint8Array(buf), dec = new TextDecoder(), out = {};
+  let i = buf.byteLength - 22; while (i >= 0 && dv.getUint32(i, true) !== 0x06054b50) i--;
+  if (i < 0) throw new Error("not a zip");
+  const n = dv.getUint16(i + 10, true); let p = dv.getUint32(i + 16, true);
+  for (let k = 0; k < n && dv.getUint32(p, true) === 0x02014b50; k++) {
+    const method = dv.getUint16(p + 10, true), size = dv.getUint32(p + 20, true), nl = dv.getUint16(p + 28, true), el = dv.getUint16(p + 30, true), cl = dv.getUint16(p + 32, true), off = dv.getUint32(p + 42, true);
+    const name = dec.decode(u8.subarray(p + 46, p + 46 + nl));
+    if (want.test(name)) {
+      const start = off + 30 + dv.getUint16(off + 26, true) + dv.getUint16(off + 28, true), data = u8.subarray(start, start + size);
+      out[name] = dec.decode(method === 0 ? data : await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer());
+    }
+    p += 46 + nl + el + cl;
+  }
+  return out;
+}
+const xml = (t) => new DOMParser().parseFromString(t, "application/xml");
+async function docxText(buf) {
+  const part = (await unzip(buf, /^word\/document\.xml$/))["word/document.xml"]; if (!part) throw new Error("no text");
+  const lines = [], para = (p) => { let t = ""; (function go(n) { [].forEach.call(n.childNodes, (c) => { if (c.nodeName === "w:t") t += c.textContent; else if (c.nodeName === "w:tab") t += "\t"; else if (c.nodeName === "w:br") t += "\n"; else go(c); }); })(p); return t; };
+  (function walk(n) { [].forEach.call(n.childNodes, (c) => {
+    if (c.nodeName === "w:tbl") [].forEach.call(c.getElementsByTagName("w:tr"), (tr) => lines.push([].map.call(tr.getElementsByTagName("w:tc"), (tc) => [].map.call(tc.getElementsByTagName("w:p"), para).join(" ").trim()).join("\t")));
+    else if (c.nodeName === "w:p") lines.push(para(c)); else walk(c); }); })(xml(part).documentElement);
+  return lines.join("\n");
+}
+async function xlsxText(buf) {
+  const parts = await unzip(buf, /^xl\/(sharedStrings\.xml|worksheets\/sheet\d+\.xml)$/), names = Object.keys(parts).filter((n) => /sheet\d+\.xml$/.test(n)).sort();
+  if (!names.length) throw new Error("no sheet");
+  const strings = parts["xl/sharedStrings.xml"] ? [].map.call(xml(parts["xl/sharedStrings.xml"]).getElementsByTagName("si"), (si) => [].map.call(si.getElementsByTagName("t"), (t) => t.textContent).join("")) : [];
+  const col = (ref) => { let n = 0; for (const ch of String(ref).replace(/\d/g, "")) n = n * 26 + ch.charCodeAt(0) - 64; return n - 1; };
+  return [].map.call(xml(parts[names[0]]).getElementsByTagName("row"), (row) => { const cells = [];
+    [].forEach.call(row.getElementsByTagName("c"), (c) => { const v = c.getElementsByTagName("v")[0], is = c.getElementsByTagName("is")[0];
+      cells[col(c.getAttribute("r"))] = (c.getAttribute("t") === "s" ? strings[+(v && v.textContent)] : is ? is.textContent : v ? v.textContent : "") || ""; });
+    return Array.from(cells, (x) => (x || "").replace(/\s+/g, " ")).join("\t"); }).join("\n");
+}
+async function pdfText(buf) {
+  const base = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/", lib = await import(base + "build/pdf.min.mjs");
+  lib.GlobalWorkerOptions.workerSrc = base + "build/pdf.worker.min.mjs";
+  const doc = await lib.getDocument({ data: buf, cMapUrl: base + "cmaps/", cMapPacked: true }).promise, lines = [];
+  for (let n = 1; n <= Math.min(doc.numPages, 60); n++) {
+    const items = (await (await doc.getPage(n)).getTextContent()).items.filter((it) => it.str && it.str.trim()), rows = {};
+    items.forEach((it) => { const y = Math.round(it.transform[5] / 4); (rows[y] = rows[y] || []).push(it); });
+    Object.keys(rows).sort((a, b) => b - a).forEach((y) => { let line = "", end = null;
+      rows[y].sort((a, b) => a.transform[4] - b.transform[4]).forEach((it) => { const x = it.transform[4];
+        line += (end === null ? "" : x - end > 14 ? "\t" : x - end > 2 ? " " : "") + it.str.trim(); end = x + (it.width || 0); });
+      lines.push(line); });
+  }
+  return lines.join("\n").normalize("NFKC");      // PDFs often store 女 and 儿 as look-alike radical symbols; this turns them back into the real characters
+}
 document.addEventListener("change", (ev) => {
   if (ev.target.id !== "c-file" || !ev.target.files[0]) return;
-  const f = ev.target.files[0];
-  if (f.size > 2e6) { toast("That file is too big. Export just the cards as text."); return; }
-  f.text().then((t) => { if (/\u0000/.test(t.slice(0, 2000))) { toast("That isn't a text file. In the other app, export the cards as text or CSV."); return; } if (lookThrough(t) !== false) render(); },
-    () => toast("Couldn't read that file."));
+  const f = ev.target.files[0], name = f.name.toLowerCase(), kind = /\.pdf$/.test(name) || f.type === "application/pdf" ? "pdf" : /\.docx$/.test(name) ? "docx" : /\.xlsx$/.test(name) ? "xlsx" : /\.(doc|xls|pages|numbers|key|pptx?)$/.test(name) ? "old" : "text";
+  if (kind === "old") { toast("That kind of file can't be read here. Save it as PDF, .docx or .xlsx first."); return; }
+  if (f.size > (kind === "text" ? 2e6 : 15e6)) { toast("That file is too big to read here."); return; }
+  toast("Reading " + f.name + "…");
+  (kind === "text" ? f.text() : f.arrayBuffer().then(kind === "pdf" ? pdfText : kind === "docx" ? docxText : xlsxText)).then((t) => {
+    if (kind === "text" && /\u0000/.test(t.slice(0, 2000))) { toast("That isn't a text file. Try it as PDF, Word or Excel."); return; }
+    if (kind === "pdf" && !String(t).trim()) { toast("That PDF is a picture of the page, so there is no text in it to read."); return; }
+    if (lookThrough(t) !== false) render();
+  }, () => toast(kind === "pdf" ? "Couldn't read that PDF. Check your connection and try again." : "Couldn't read that file."));
 });
 document.addEventListener("change", (ev) => { if (ev.target.id === "src") { S.src = ev.target.value; render(); const el = $("#src"); if (el) el.focus(); } });
 document.addEventListener("keydown", (ev) => {
