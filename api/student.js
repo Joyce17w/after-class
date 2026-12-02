@@ -8,7 +8,7 @@
 // A student never receives the tutor's class notes, plans, or notes about them.
 const { db, send, acting, setStudent, studentOwner, ownRequest } = require("./_lib");
 
-const LIMIT = { cards: 300e3, progress: 400e3, duo: 2500e3, notes: 200e3 };
+const LIMIT = { cards: 300e3, progress: 400e3, duo: 2500e3, notes: 200e3, prefs: 20e3 };
 
 module.exports = async (req, res) => {
   if (!ownRequest(req)) return send(res, 403, { error: "forbidden" });

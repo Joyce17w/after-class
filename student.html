@@ -124,6 +124,10 @@ h2{font-size:17px;font-weight:600}
 #pv .note a{color:inherit}
 .sw{width:44px;height:44px;border-radius:50%;border:3px solid var(--surface);background:var(--c);box-shadow:0 0 0 1.5px var(--line)}
 .sw[aria-pressed="true"]{box-shadow:0 0 0 3px var(--ink)}
+@media (min-width:860px){
+  #app.wide{max-width:960px}
+  .stack.home{display:grid;grid-template-columns:1fr 1fr;align-items:start}
+}
 /* forms */
 label.f{display:flex;flex-direction:column;gap:4px;font-size:14px;color:var(--mut);flex:1 1 140px}
 input,textarea,select{border:1.5px solid var(--line);border-radius:10px;padding:10px 12px;background:#fff;color:var(--ink);font-size:16px;width:100%}
@@ -171,7 +175,7 @@ const GAP = [0, 1, 3, 7, 16, 35];          // days until a word comes back, by h
 const KNOWN = 3, SESSION = 20;
 
 let D = null, trad = false;
-const S = { view: "today", sheet: null, P: null, front: "h", src: "", mode: "cards", busy: "", duoName: "" };
+const S = { imp: null, impOpen: false, view: "today", sheet: null, P: null, front: "h", src: "", mode: "cards", busy: "", duoName: "" };
 try { S.front = localStorage.getItem("kehou-front") === "m" ? "m" : "h"; S.mode = localStorage.getItem("kehou-mode") || "cards"; } catch (e) {}
 if (!/^(cards|choose|listen|type|match|build)$/.test(S.mode)) S.mode = "cards";
 const num = (n) => Number(n || 0).toLocaleString("en");
@@ -223,6 +227,7 @@ function take(j) {
   D.hidden = D.hidden || [];
   D.own = D.own || {};
   D.own.notes = Object.assign({ items: [] }, D.own.notes);
+  D.own.prefs = Object.assign({}, D.own.prefs);
   D.own.cards = Object.assign({ items: [] }, D.own.cards);
   D.own.progress = Object.assign({ box: {}, days: {} }, D.own.progress);
   D.own.duo = Object.assign({ entries: [] }, D.own.duo);
@@ -375,10 +380,12 @@ const duoFigs = (dl) => { const g = duoGain(dl); return `<div class="fig"><div><
 /* ---------- views ---------- */
 function vToday() {
   const cs = deck(), due = cs.filter(isDue), last = D.sheets[0], st = streak(), kn = known(cs), days = D.own.progress.days, dl = D.own.duolink;
-  let h = `<h1><span class="zh">${esc(D.student.name || "")}${D.student.name ? "，" : ""}你好</span></h1><div class="stack">`;
+  const head = `<h1><span class="zh">${esc(D.student.name || "")}${D.student.name ? "，" : ""}你好</span></h1>`, C = {};
+  let h = "";
   if (!cs.length) h += `<div class="box"><h2>No words yet</h2><p class="mut">Words from your class sheets show up here to practise. You can also add your own under On my own.</p></div>`;
   else if (due.length) h += `<div class="box due"><p class="big">${due.length}</p><p>${due.length === 1 ? "word" : "words"} to review today</p><div class="row"><button class="btn go" data-act="go">Start</button><button class="btn plain" data-act="tab" data-id="practice">Choose an exercise</button></div></div>`;
   else h += `<div class="box"><h2>All caught up</h2><p class="mut">Nothing to review today.${nextBack(cs) ? " The next words come back " + nextBack(cs) + "." : ""}</p><div><button class="btn plain" data-act="tab" data-id="practice">Practise anyway</button></div></div>`;
+  C.due = h; h = "";
   if (cs.length) {
     const wk = [], DAY = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
     for (let i = 6; i >= 0; i--) { const d = new Date(); d.setDate(d.getDate() - i); wk.push(d); }
@@ -387,6 +394,7 @@ function vToday() {
       <p class="small mut">${st ? "Practised " + st + (st === 1 ? " day" : " days") + " in a row." : "Practise today to start a run."}</p>
       <div class="bar" aria-hidden="true"><i style="width:${Math.round(100 * kn / cs.length)}%"></i></div><p class="small mut">${kn} of ${cs.length} words known well</p></div>`;
   }
+  C.week = h; h = "";
   if (last) {
     h += `<div class="box"><p class="small mut">${last.extra ? "New from your tutor" : "Latest class"}, ${esc(nice(last.date))}</p><h2>${esc(last.review.title || "Class review")}</h2>`;
     if (last.extra && last.review.note) h += `<p class="pre">${esc(String(last.review.note).slice(0, 160))}${String(last.review.note).length > 160 ? "…" : ""}</p>`;
@@ -396,10 +404,26 @@ function vToday() {
         <details><summary>${sent.length ? "Send something more" : "Want to send your answer? Only if you like"}</summary><textarea id="n-hw" rows="3" aria-label="Your answer"></textarea><div style="margin-top:8px"><button class="btn plain" data-act="note" data-id="hw:${esc(last.id)}">Send to my tutor</button></div></details>`; }
     h += `<div class="row"><button class="btn" data-act="sheet" data-id="${esc(last.id)}">Open the sheet</button>${sheetWords(last.id).length ? `<button class="btn plain" data-act="sheet-practice" data-id="${esc(last.id)}">Practise its words</button>` : ""}</div></div>`;
   } else h += `<div class="box"><h2>No class sheets yet</h2><p class="mut">Your review sheets will appear here after class.</p></div>`;
+  C.latest = h; h = "";
   if (dl) h += `<div class="box"><h2>Duolingo</h2>${duoFigs(dl)}</div>`;
   else h += `<div class="box"><h2>Use Duolingo too?</h2><p class="mut">Connect it and your streak shows up here.</p><div><button class="btn plain" data-act="tab" data-id="mine">Connect Duolingo</button></div></div>`;
-  return h + `</div>`;
+  C.duo = h;
+  if (cs.length) { const w = cs[Math.floor(startOfDay() / 864e5) % cs.length];
+    C.word = `<div class="box"><p class="small mut">Word of the day</p><p class="zh" lang="zh" style="font-size:54px;line-height:1.15">${esc(w.h)}</p><p><span style="color:var(--red)">${esc(w.p)}</span> ${esc(w.m)}</p>${canSay ? `<div><button class="say" data-act="say-word" data-id="${esc(w.h)}">Listen</button></div>` : ""}</div>`; }
+  const P = homePrefs();
+  if (S.custom) return head + `<p class="sub">Choose what shows on your Home, and in what order. It's the same on your phone and your laptop.</p><div class="stack">${P.order.map((k, n) => { const off = P.hidden.indexOf(k) >= 0;
+      return `<div class="box" style="flex-direction:row;align-items:center;gap:8px${off ? ";opacity:.55" : ""}"><b class="grow">${HOME[k]}</b><button class="btn plain" data-act="home-move" data-id="${k}:-1" aria-label="Move ${HOME[k]} up"${n === 0 ? " disabled" : ""}>↑</button><button class="btn plain" data-act="home-move" data-id="${k}:1" aria-label="Move ${HOME[k]} down"${n === P.order.length - 1 ? " disabled" : ""}>↓</button><button class="btn plain" data-act="home-hide" data-id="${k}" style="min-width:76px">${off ? "Show" : "Hide"}</button></div>`; }).join("")}</div>
+    <div style="margin-top:16px"><button class="btn go" data-act="custom">Done</button></div>`;
+  return head + `<div class="stack home">${P.order.filter((k) => C[k] && P.hidden.indexOf(k) < 0).map((k) => C[k]).join("")}</div><p style="margin-top:14px"><button class="back" data-act="custom">Customise this page</button></p>`;
 }
+const HOME = { due: "Words to review", week: "My week", latest: "Latest from class", word: "Word of the day", duo: "Duolingo" };
+function homePrefs() {
+  const p = D.own.prefs, keys = Object.keys(HOME);
+  const order = (Array.isArray(p.order) ? p.order : []).filter((k, n, a) => HOME[k] && a.indexOf(k) === n);
+  keys.forEach((k) => { if (order.indexOf(k) < 0) order.push(k); });
+  return { order, hidden: (Array.isArray(p.hidden) ? p.hidden : []).filter((k) => HOME[k]) };
+}
+
 function vSheets() {
   if (S.sheet) {
     const sh = D.sheets.concat(D.hidden).find((x) => x.id === S.sheet);
@@ -476,7 +500,14 @@ function vMine() {
   let h = `<h1>On my own</h1><div class="stack"><div class="box"><h2>My words</h2><p class="mut small">Words you want to remember. They join your practice.</p>
     <div class="row"><label class="f">Characters<input class="zh" id="c-h" autocomplete="off" autocapitalize="off" lang="zh"></label><label class="f">Pinyin<input id="c-p" autocomplete="off" autocapitalize="off"></label><label class="f">Meaning<input id="c-m" autocomplete="off"></label></div>
     <div><button class="btn" data-act="card-add">Add word</button></div>
-    <details><summary>Add a whole list</summary><textarea id="c-list" rows="5" placeholder="One word per line: characters, pinyin, meaning&#10;苹果, píngguǒ, apple"></textarea><div style="margin-top:8px"><button class="btn plain" data-act="card-list">Add these</button></div></details>
+    ${S.imp ? `<div class="fb"><b>Found ${S.imp.rows.length} ${S.imp.rows.length === 1 ? "word" : "words"}${S.imp.skipped ? ", skipped " + S.imp.skipped + (S.imp.skipped === 1 ? " line" : " lines") + " with no Chinese" : ""}</b>
+        <div class="words">${S.imp.rows.slice(0, 5).map((c) => `<div class="word"><span class="h">${esc(c.h)}</span><span class="grow"><span class="p">${esc(c.p)}</span> ${esc(c.m)}</span></div>`).join("")}</div>
+        ${S.imp.rows.length > 5 ? `<span class="mut small">and ${S.imp.rows.length - 5} more</span>` : ""}
+        <div class="row" style="margin-top:8px"><button class="btn go" data-act="imp-add">Add ${S.imp.rows.length === 1 ? "it" : "all " + S.imp.rows.length}</button><button class="btn plain" data-act="imp-cancel">Cancel</button></div></div>`
+    : `<details${S.impOpen ? " open" : ""}><summary>Bring in flashcards you already have</summary>
+      <p class="mut small">From Anki, Quizlet, Pleco, a spreadsheet, or your notes. Export or copy them as text, then choose the file or paste below. You'll see what was found before anything is added.</p>
+      <label class="f" style="margin:8px 0">A file (.txt, .csv or .tsv)<input id="c-file" type="file" accept=".txt,.csv,.tsv,text/plain,text/csv,text/tab-separated-values"></label>
+      <textarea id="c-list" rows="5" aria-label="Or paste your flashcards" placeholder="Or paste them here, one card per line:&#10;苹果, píngguǒ, apple"></textarea><div style="margin-top:8px"><button class="btn plain" data-act="card-list">Look through these</button></div></details>`}
     ${items.length ? `<div class="words">${items.map((c) => `<div class="word"><span class="h">${esc(c.h)}</span><span class="grow"><span class="p">${esc(c.p)}</span> ${esc(c.m)}</span><button class="x" data-act="card-del" data-id="${esc(c.id)}" aria-label="Remove ${esc(c.h)}">×</button></div>`).join("")}</div>` : ""}</div>`;
   h += `<div class="box"><h2>Duolingo</h2>`;
   if (dl) h += `<p class="mut small">Connected as ${esc(dl.user)}. Your tutor can see your streak and XP.</p>${duoFigs(dl)}
@@ -506,6 +537,7 @@ function render() {
   const en = { today: "Home", sheets: "Sheets", practice: "Practice", mine: "On my own" };
   const P = S.P, inSession = S.view === "practice" && P && P.i < P.queue.length;
   $("#app").innerHTML = (D.tutor.brand && !inSession ? `<p class="brand">${esc(D.tutor.brand)}</p>` : "") + VIEWS[S.view]();
+  $("#app").classList.toggle("wide", S.view === "today" && !S.custom);
   const bar = $("#admin"); bar.hidden = !D.admin;
   if (D.admin) bar.innerHTML = `<span>You're on ${esc(D.student.name || "this student")}'s side.${D.live ? " Changes you make here show up for them." : " They can't open it yet: they need a link or code from you."}</span><a href="./?student=${encodeURIComponent(AS)}">Back to my side</a>`;
   const nav = $("#tabs"); nav.hidden = inSession;
@@ -555,6 +587,57 @@ function next(right) {                        // move on; a missed word comes ro
   P.i++; P.open = false; P.a = null;
   keep("progress", P.i >= P.queue.length);
 }
+// Reads flashcards exported or copied from other apps: one card per line, in columns split by tabs, commas or semicolons.
+// Works out which column is the characters, which is pinyin and which is the meaning, whatever order they come in.
+function parseCards(text) {
+  const CJK = /[㐀-鿿豈-﫿]/, TONE = /[āáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜ]|[a-zü:][1-5](?![0-9])/i;
+  const SYL = "(?:zh|ch|sh|[bpmfdtnlgkhjqxrzcsyw])?(?:iang|iong|uang|ueng|ang|eng|ing|ong|iao|ian|uai|uan|van|ai|ei|ao|ou|an|en|er|ia|ie|iu|in|ua|uo|ui|un|ve|ue|vn|a|o|e|i|u|v)r?[1-5]?";
+  const PYRE = new RegExp("^(?:" + SYL + "[\\s'’·-]*)+$");
+  const isPy = (c) => PYRE.test(String(c).toLowerCase().replace(/u:|ü/g, "v").normalize("NFD").replace(/[̀-ͯ]/g, "").trim());
+  const strip = (x) => String(x || "").replace(/\[sound:[^\]]*\]/g, " ").replace(/<[^>]*>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
+  const split = (l) => { const out = []; let cur = "", q = false; l = l.replace(/\s[-–—=]\s/g, ",");
+    for (let i = 0; i < l.length; i++) { const ch = l[i];
+      if (ch === '"') { if (q && l[i + 1] === '"') { cur += '"'; i++; } else q = !q; }
+      else if (!q && /[,;，；]/.test(ch)) { out.push(cur); cur = ""; } else cur += ch; }
+    out.push(cur); return out; };
+  const lines = String(text || "").replace(/^﻿/, "").split(/\r?\n/).filter((l) => l.trim() && !/^#/.test(l));
+  const tabbed = lines.filter((l) => l.indexOf("\t") >= 0).length > lines.length / 2;
+  const cells = (l) => (tabbed ? l.split("\t") : split(l)).map(strip);
+  // A heading row ("characters, pinyin, meaning" in any order) settles which column is which.
+  let map = null;
+  if (lines.length > 1 && !CJK.test(lines[0])) {
+    const hd = cells(lines[0]).map((c) => c.toLowerCase()), find = (re) => hd.findIndex((c) => re.test(c));
+    const h = find(/character|hanzi|chinese|simplified|traditional|term|word|front|headword/), p = find(/pinyin|pronunc|reading|romani/), m = find(/meaning|definition|english|translation|gloss|back/);
+    if (h >= 0 && (p >= 0 || m >= 0)) map = { h, p, m };
+  }
+  const rows = []; let skipped = 0;
+  lines.forEach((l, n) => {
+    const all = cells(l);
+    if (map && n === 0) return;
+    if (map && CJK.test(all[map.h] || "")) {
+      let h0 = all[map.h], p0 = map.p >= 0 ? all[map.p] || "" : "";
+      const o = /^([\u3400-\u9fff\uf900-\ufaff·\s]+?)\s*[(（\[]\s*([^)）\]]+?)\s*[)）\]]$/.exec(h0);
+      if (!p0 && o && (TONE.test(o[2]) || isPy(o[2]))) { h0 = o[1].trim(); p0 = o[2].trim(); }
+      rows.push({ h: h0, p: p0, m: all.filter((c, i) => c && i !== map.h && i !== map.p).join("; ") }); return; }
+    const cols = all.filter(Boolean), hi = cols.findIndex((c) => CJK.test(c));
+    if (hi < 0) { skipped++; return; }
+    let h = cols[hi], p = ""; const rest = cols.filter((c, i) => i !== hi);
+    const one = /^([㐀-鿿豈-﫿·\s]+?)\s*[(（\[]?\s*([a-zāáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜü][a-zāáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜü:\s\d'’]*?)\s*[)）\]]?$/i.exec(h);
+    if (one && (TONE.test(one[2]) || isPy(one[2]))) { h = one[1].trim(); p = one[2].trim(); }      // "苹果 (píngguǒ)" in one column
+    if (!p) {
+      let pi = rest.findIndex((c) => isPy(c) && TONE.test(c));
+      if (pi < 0 && rest.length >= 2) pi = rest.findIndex(isPy);                                    // pinyin typed without tones
+      if (pi >= 0) p = rest.splice(pi, 1)[0];
+    }
+    rows.push({ h, p, m: rest.join("; ") });
+  });
+  return { rows, skipped };
+}
+function lookThrough(text) {
+  const got = parseCards(text);
+  if (!got.rows.length) { toast(String(text || "").trim() ? "No Chinese characters were found in that. Each card needs the characters." : "Choose a file or paste your cards first."); return false; }
+  S.imp = got;
+}
 function addCards(list) {
   const items = D.own.cards.items, have = {}; items.forEach((c) => { have[c.h] = 1; });
   let n = 0;
@@ -586,6 +669,12 @@ const ACT = {
   reload() { location.reload(); },
   code() { useCode(); return false; },
   accent(id) { kewaiAccent.set(id); },
+  custom() { S.custom = !S.custom; window.scrollTo(0, 0); },
+  "home-move"(id) { const [k, d] = id.split(":"), P = homePrefs(), a = P.order, n = a.indexOf(k), m = n + (+d); if (m < 0 || m >= a.length) return false;
+    a[n] = a[m]; a[m] = k; D.own.prefs.order = a; D.own.prefs.hidden = P.hidden; keep("prefs", true); },
+  "home-hide"(id) { const P = homePrefs(), n = P.hidden.indexOf(id); if (n < 0) P.hidden.push(id); else P.hidden.splice(n, 1);
+    D.own.prefs.order = P.order; D.own.prefs.hidden = P.hidden; keep("prefs", true); },
+  "say-word"(id) { say(id); return false; },
   signout() { call("DELETE", "api/student", {}).then(() => location.replace("./"), () => toast("Couldn't sign out. Check your connection.")); return false; },
   share(id) {
     const on = D.sheets.some((x) => x.id === id), from = on ? D.sheets : D.hidden, to = on ? D.hidden : D.sheets, sh = from.find((x) => x.id === id);
@@ -603,7 +692,7 @@ const ACT = {
     keep("notes", true); toast("Sent.");
   },
   "note-del"(id) { D.own.notes.items = D.own.notes.items.filter((n) => n.id !== id); keep("notes", true); },
-  tab(id) { S.view = id; S.sheet = null; S.P = null; window.scrollTo(0, 0); },
+  tab(id) { S.view = id; S.sheet = null; S.P = null; S.custom = false; window.scrollTo(0, 0); },
   sheets() { S.sheet = null; },
   sheet(id) { S.view = "sheets"; S.sheet = id; window.scrollTo(0, 0); },
   "sheet-practice"(id) { S.src = "s:" + id; S.view = "practice"; S.sheet = null; S.P = null; window.scrollTo(0, 0); },
@@ -657,12 +746,9 @@ const ACT = {
     if (!h.trim()) { toast("Type the characters first."); return false; }
     if (!addCards([{ h, p: $("#c-p").value, m: $("#c-m").value }])) { toast("That word is already in your list."); return false; }
   },
-  "card-list"() {
-    const rows = $("#c-list").value.split("\n").map((l) => l.split(/\t|[,，;；]|\s+-\s+/).map((x) => x.trim())).filter((p) => p[0]);
-    const n = addCards(rows.map((p) => ({ h: p[0], p: p[1], m: p.slice(2).join(", ") })));
-    toast(n ? "Added " + n + (n === 1 ? " word." : " words.") : "Nothing new to add.");
-    if (!n) return false;
-  },
+  "card-list"() { return lookThrough($("#c-list").value); },
+  "imp-add"() { const n = addCards(S.imp.rows); S.imp = null; S.impOpen = false; toast(n ? "Added " + n + (n === 1 ? " word." : " words.") + " They're in your practice now." : "You already had all of those."); },
+  "imp-cancel"() { S.imp = null; S.impOpen = true; },
   "card-del"(id) { D.own.cards.items = D.own.cards.items.filter((c) => c.id !== id); keep("cards", true); },
   "duo-connect"() {
     const name = $("#du").value.trim(); S.duoName = name;
@@ -697,6 +783,13 @@ document.addEventListener("click", (ev) => {
   const el = ev.target.closest && ev.target.closest("[data-act]"); if (!el || !ACT[el.dataset.act]) return;
   if (!D && el.dataset.act !== "reload" && el.dataset.act !== "code") return;
   if (ACT[el.dataset.act](el.dataset.id) !== false) render();
+});
+document.addEventListener("change", (ev) => {
+  if (ev.target.id !== "c-file" || !ev.target.files[0]) return;
+  const f = ev.target.files[0];
+  if (f.size > 2e6) { toast("That file is too big. Export just the cards as text."); return; }
+  f.text().then((t) => { if (/\u0000/.test(t.slice(0, 2000))) { toast("That isn't a text file. In the other app, export the cards as text or CSV."); return; } if (lookThrough(t) !== false) render(); },
+    () => toast("Couldn't read that file."));
 });
 document.addEventListener("change", (ev) => { if (ev.target.id === "src") { S.src = ev.target.value; render(); const el = $("#src"); if (el) el.focus(); } });
 document.addEventListener("keydown", (ev) => {
