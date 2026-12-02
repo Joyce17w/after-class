@@ -664,7 +664,17 @@ function vMine() {
   return h;
 }
 const VIEWS = { today: vToday, sheets: vSheets, practice: vPractice, mine: vMine };
-function render() {
+// Drawing is guarded: if one screen ever fails, the student lands back on Home with their work intact,
+// and never on a blank page.
+function render() { try { draw(); } catch (e) { try { console.error(e); } catch (x) {} crash(); } }
+function crash() {
+  const was = S.view;
+  S.P = null; S.custom = false; S.sheet = null; S.imp = null; S.wipeAsk = false; S.view = "today";
+  if (was !== "today") { try { draw(); toast("That screen had a problem, so you're back on Home. Nothing was lost."); return; } catch (e) {} }
+  $("#tabs").hidden = true;
+  $("#app").innerHTML = `<h1>Something went wrong</h1><p class="sub">What you've done is saved. Reload the page to carry on.</p><div class="stack"><div><button class="btn" data-act="reload">Reload</button></div></div>`;
+}
+function draw() {
   const zh = trad ? { today: "首頁", sheets: "講義", practice: "練習", mine: "自學" } : { today: "首页", sheets: "讲义", practice: "练习", mine: "自学" };
   const en = { today: "Home", sheets: "Sheets", practice: "Practice", mine: "On my own" };
   const P = S.P, inSession = S.view === "practice" && P && P.i < P.queue.length;
@@ -1020,7 +1030,8 @@ document.addEventListener("keydown", (ev) => {
 document.addEventListener("click", (ev) => {
   const el = ev.target.closest && ev.target.closest("[data-act]"); if (!el || !ACT[el.dataset.act]) return;
   if (!D && el.dataset.act !== "reload" && el.dataset.act !== "code") return;
-  if (ACT[el.dataset.act](el.dataset.id) !== false) render();
+  let res; try { res = ACT[el.dataset.act](el.dataset.id); } catch (e) { try { console.error(e); } catch (x) {} return crash(); }
+  if (res !== false) render();
 });
 /* ---------- reading files people already have: PDF, Word, Excel, plain text ---------- */
 // Word and Excel files are zip folders of XML. This opens one and returns the named parts.

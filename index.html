@@ -1462,7 +1462,7 @@ function viewLesson(){
         : `<span class="hint">Who was this class with?</span>${ss.map(x => `<button class="pick" data-act="assign" data-id="${x.id}">${esc(x.name)}</button>`).join("")}<input class="mini" id="newname" placeholder="New student's name" aria-label="New student's name"><button class="btn sm" data-act="assign-new">Add</button>`}
       <span class="grow"></span>
       <div class="seg"><button data-act="try" data-id="edit" aria-pressed="${!S.tryIt}">Edit</button><button data-act="try" data-id="view" aria-pressed="${S.tryIt}">Student view</button></div>
-      <details class="menu"><summary class="btn sm primary">Export<svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></summary><div class="pop" role="menu"><button data-act="pdf" role="menuitem">PDF<small>Print-ready</small></button><button data-act="word" role="menuitem">Word document<small>.docx</small></button><button data-act="download" role="menuitem">Web page<small>Audio and flashcards</small></button><hr><button data-act="copy" role="menuitem">Copy as text<small>For messages</small></button>${inApp ? `<button data-act="print" role="menuitem">Print…</button>` : ""}</div></details></div>
+      <details class="menu"><summary class="btn sm primary">Export<svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></summary><div class="pop" role="menu"><button data-act="pdf" role="menuitem">PDF<small>Print-ready</small></button><button data-act="word" role="menuitem">Word document<small>.docx</small></button>${portal() && s.id && !l.example ? `<button data-act="to-side" role="menuitem">${l.shared ? "Copy their link" : "Send to their page"}<small>Audio, flashcards, practice</small></button>` : `<button data-act="download" role="menuitem">Web page<small>Audio and flashcards</small></button>`}<hr><button data-act="copy" role="menuitem">Copy as text<small>For messages</small></button>${inApp ? `<button data-act="print" role="menuitem">Print…</button>` : ""}</div></details></div>
     <div class="editor"><div style="min-width:0;display:flex;flex-direction:column;gap:12px">
         ${S.textOut ? `<div class="card"><h2>Copy this</h2><textarea id="tout" rows="10" readonly>${esc(S.textOut)}</textarea><div class="actions"><button class="btn" data-act="close-text">Close</button></div></div>` : ""}
         ${l.isNew && s.id ? `<p class="hint">${esc(s.name)} is new, so the level is a guess. Change it in the bar above if it's off.</p>` : ""}
@@ -1600,7 +1600,15 @@ function viewStyle(){
     <div class="card"><label class="f">How you write to students<textarea id="st-voice" data-set="voice" rows="8" placeholder="Paste two or three real messages you've written to students. Drafts copy your sentence length, your punctuation, how warm or brisk you are, and whether you mix Chinese into your English.">${esc(st.voice)}</textarea></label></div>${window.kehouLocal ? window.kehouLocal.card() : ""}</div>`;
 }
 const VIEWS = { today: viewToday, new: viewNew, sheets: viewSheets, students: viewStudents, student: viewStudent, lesson: viewLesson, import: viewImport, style: viewStyle };
+// Drawing is guarded: if one view ever fails, the tutor is taken back to Today, never left on a blank page.
 function render(){
+  try { draw(); }
+  catch (e) { try { console.error(e); } catch (x) {}
+    const was = S.view; S.view = "today"; S.confirm = null; S.move = ""; S.addClass = false; S.sendPick = false;
+    try { if (was === "today") throw e; draw(); toast("That page had a problem, so you're back on Today. Nothing was lost."); }
+    catch (e2) { $("#app").innerHTML = `<div style="max-width:520px;margin:12vh auto;padding:24px;font:16px/1.5 system-ui,sans-serif"><h1 style="font-size:24px;margin:0 0 8px">Something went wrong</h1><p>Your students and sheets are saved. Reload the page to carry on.</p><p><button onclick="location.reload()" style="font:inherit;padding:10px 16px;border-radius:8px;border:1px solid #999;background:#fff;cursor:pointer">Reload</button></p></div>`; } }
+}
+function draw(){
   const app = $("#app");
   if (!S.ready) { app.innerHTML = shell(`<div class="page narrow"><div class="skel" style="width:45%;height:28px"></div><div class="skel" style="height:220px"></div><div class="skel" style="width:70%"></div></div>`); return; }
   app.innerHTML = shell((S.loadErr ? `<div class="page narrow" style="padding-bottom:0"><div class="banner"><p>Your saved sheets can't be reached right now, so lists may be incomplete.</p><button class="btn" data-act="retry">Try again</button></div></div>` : "") + (VIEWS[S.view] || viewNew)());
@@ -1722,6 +1730,17 @@ const ACT = {
       e => toast(e && e.code === "taken" ? "Another student already has that address." : e && e.code === "bad_slug" ? "Use small letters, numbers and dashes, at least two characters." : "Couldn't change it. Check your connection.")).then(render); return "norender"; },
   "app-accent"(id){ kewaiAccent.set(id); },
   "app-theme"(id){ kewaiAccent.setTheme(id); },
+  // The sheet goes on the student's own side, and their address is copied ready to send.
+  "to-side"(){ const l = docs[S.lessonId], s = l && docs[l.studentId], P = portal(); if (!l || !s || !P) return "norender";
+    const was = l.shared; if (!was) { l.shared = true; save(l.id); }
+    const lead = was ? "" : `It's on ${s.name}'s side now. `;
+    const copy = info => { if (!info || !info.token) { toast(lead + `They have no link yet: open ${s.name} under Students to create one.`); return; }
+      const url = info.slug ? "https://" + P.address(info.slug) : P.link(info.token), shown = info.slug ? P.address(info.slug) : "their link";
+      (navigator.clipboard ? navigator.clipboard.writeText(url) : Promise.reject()).then(() => toast(lead + `Copied ${shown}. Paste it wherever you message them.`), () => toast(lead + `Their address is ${shown}.`)); };
+    const st = S.portal[s.id];
+    if (st && st.token !== undefined && !st.err) copy(st);
+    else P.get(s.id).then(r => { S.portal[s.id] = { token: r.token, code: r.code, slug: r.slug, own: tidyOwn(r.own) }; copy(S.portal[s.id]); }, () => toast(lead + "Their link couldn't be fetched just now."));
+  },
   "send-pick"(){ S.sendPick = !S.sendPick; },
   "send-to"(sid){ S.sendPick = false; S.studentId = sid; S.view = "student"; setTimeout(() => { const el = $("#send"); if (el) el.scrollIntoView({ block: "start" }); const t = $("#sx-text"); if (t) t.focus({ preventScroll: true }); }, 0); },
   "send-note"(){
@@ -1798,7 +1817,8 @@ document.addEventListener("click", ev => {
   const t = tgt(ev), el = t && t.closest ? t.closest("[data-act]") : null;
   if (!(t && t.closest && t.closest("details.menu > summary"))) document.querySelectorAll("details.menu[open]").forEach(d => { d.open = false; });
   if (!el) { if (S.confirm) { S.confirm = null; render(); } return; }
-  const res = ACT[el.getAttribute("data-act")] && ACT[el.getAttribute("data-act")](el.getAttribute("data-id"));
+  let res; try { res = ACT[el.getAttribute("data-act")] && ACT[el.getAttribute("data-act")](el.getAttribute("data-id")); }
+  catch (e) { try { console.error(e); } catch (x) {} toast("That didn't work. Try again; nothing was lost."); res = undefined; }
   if (res !== "keep") S.confirm = null;
   if (res !== "norender") render();
 });
