@@ -1388,9 +1388,11 @@ function portalCard(s, ls){
   let h = `<div class="card" id="portal"><h2>${name}'s own page</h2>`;
   if (st.loading && st.token === undefined) return h + `<p class="hint">Loading…</p></div>`;
   if (st.err) return h + `<p class="err">${esc(st.err)}</p><div class="actions"><button class="btn sm" data-act="portal-load">Try again</button></div></div>`;
-  if (!st.token) return h + `<p class="hint">A private page for ${name}: the sheets you choose to share, flashcards built from them, a list for their own words, and Duolingo check-ins. They open it with a link. There is no password and nothing to install.</p>
+  if (!st.token) return h + `<p class="hint">A private page for ${name}: the sheets you choose to share, six kinds of practice built from them, a list for their own words, and their Duolingo streak if they connect it. They open it with a link. There is no password and nothing to install.</p>
     <div class="actions"><button class="btn" data-act="portal-make">Create ${name}'s link</button></div></div>`;
-  const own = st.own || {}, pr = own.progress || {}, box = pr.box || {}, days = Object.keys(pr.days || {}).sort(), cards = (own.cards || {}).items || [], duo = ((own.duo || {}).entries || [])[0];
+  const own = st.own || {}, pr = own.progress || {}, box = pr.box || {}, days = Object.keys(pr.days || {}).sort(), cards = (own.cards || {}).items || [], duo = ((own.duo || {}).entries || [])[0], dl = own.duolink;
+  const dlDays = dl ? Object.keys(dl.days || {}).sort() : [], dlFrom = dlDays.find(d => d >= new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10));
+  const dlGain = dl && dlFrom && dlFrom !== dlDays[dlDays.length - 1] ? Math.max(0, dl.xp - dl.days[dlFrom]) : null, n0 = x => Number(x || 0).toLocaleString("en");
   const keys = Object.keys(box), knownN = keys.filter(k => box[k] && box[k].b >= 3).length, last = days[days.length - 1];
   const gap = last ? Math.round((new Date(today() + "T00:00") - new Date(last + "T00:00")) / 864e5) : -1;
   const pic = duo && typeof duo.img === "string" && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(duo.img) ? duo.img : "";
@@ -1404,7 +1406,8 @@ function portalCard(s, ls){
       <li><span>${last ? `Last practised ${gap === 0 ? "today" : gap === 1 ? "yesterday" : gap + " days ago"}, on ${days.length} ${days.length === 1 ? "day" : "days"} in all` : "Hasn't practised yet"}</span></li>
       ${keys.length ? `<li><span>${keys.length} ${keys.length === 1 ? "word" : "words"} practised, ${knownN} known well</span></li>` : ""}
       ${cards.length ? `<li><span>Added ${cards.length} of their own: ${cards.slice(0, 12).map(c => esc(c.h)).join("、")}${cards.length > 12 ? "…" : ""}</span></li>` : ""}
-      ${duo ? `<li><span>Duolingo: ${esc(String(duo.streak))}-day streak${duo.xp ? ", " + esc(String(duo.xp)) + " XP" : ""} (${esc(String(duo.date))})</span></li>` : ""}
+      ${dl ? `<li><span>Duolingo (${esc(String(dl.user))}): ${n0(dl.streak)}-day streak, ${dl.zh != null ? n0(dl.zh) + " XP in Chinese" : n0(dl.xp) + " XP in total"}${dlGain != null ? ", +" + n0(dlGain) + " this week" : ""}. Checked ${esc(new Date(dl.at || 0).toLocaleDateString("en", { day: "numeric", month: "short" }))}.</span></li>` : ""}
+      ${duo ? `<li><span>Duolingo, logged by hand: ${esc(String(duo.streak))}-day streak${duo.xp ? ", " + esc(String(duo.xp)) + " XP" : ""} (${esc(String(duo.date))})</span></li>` : ""}
     </ul>${pic ? `<details><summary class="hint">Their latest Duolingo screenshot</summary><img src="${pic}" alt="Duolingo screenshot" style="max-width:100%;border-radius:8px;margin-top:8px"></details>` : ""}</div>`;
   return h;
 }

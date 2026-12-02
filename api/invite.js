@@ -4,6 +4,7 @@
 // DELETE ?student= turn the link off
 const crypto = require("crypto");
 const { db, send, guard, studentOwner } = require("./_lib");
+const duo = require("./_duo");
 
 module.exports = async (req, res) => {
   if (!guard(req, res)) return;
@@ -22,6 +23,8 @@ module.exports = async (req, res) => {
     }
     if (req.method !== "GET") return send(res, 405, { error: "method" });
     const link = await pool.query("select token from student_links where student_id = $1", [id]);
+    // Bring a connected Duolingo profile up to date if it was last checked a while ago.
+    try { const d = await duo.read(pool, id); if (d && Date.now() - (d.at || 0) > 3 * 3600e3) await duo.sync(pool, id, ""); } catch (e) {}
     const own = await pool.query("select id, data, updated_at from docs where owner = $1", [studentOwner(id)]);
     const mine = {};
     own.rows.forEach((r) => { mine[r.id] = r.data; });
