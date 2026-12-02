@@ -66,6 +66,8 @@ module.exports = async (req, res) => {
         sheets: ls.rows.filter((r) => r.data.shared === true).map(sheet).sort(byDate),
         own: mine,
         slug: (on.rows[0] && on.rows[0].slug) || "",
+        replies: Object.fromEntries(Object.entries(s.replies && typeof s.replies === "object" && !Array.isArray(s.replies) ? s.replies : {}).slice(-80)
+          .filter(([, v]) => v && typeof v === "object").map(([k, v]) => [String(k).slice(0, 40), { text: String(v.text || "").slice(0, 1000), seen: v.seen === true, at: Number(v.at) || 0 }])),
       };
       if (me.admin) { out.admin = true; out.live = !!on.rows[0]; out.hidden = ls.rows.filter((r) => r.data.shared !== true && r.data.review).map(sheet).sort(byDate); }
       return send(res, 200, out);

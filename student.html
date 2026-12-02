@@ -132,6 +132,46 @@ h2{font-size:17px;font-weight:600}
 .grip{touch-action:none;cursor:grab;border:0;background:none;font-size:24px;line-height:1;color:var(--mut);padding:10px 12px;min-height:44px;border-radius:8px}
 .hrow.drag{border-color:var(--ink);box-shadow:5px 5px 0 var(--ink);position:relative;z-index:2}
 .hrow.drag .grip{cursor:grabbing}
+/* practice: one clear place to start, the rest secondary */
+.hero{background:var(--ink);color:#fff;border-radius:16px;padding:22px 20px;display:flex;flex-direction:column;gap:8px}
+.hero .big{font-size:38px}.hero .small{opacity:.75}.hero p{max-width:46ch}
+.hero .btn.go{border-color:#fff;background:#fff;color:var(--ink);min-width:140px;font-size:17px;margin-top:6px}
+.hero.calm{background:var(--soft);color:var(--ink)}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-top:12px}
+.tile{display:flex;align-items:center;gap:10px;text-align:left;border:1.5px solid var(--line);background:var(--surface);border-radius:12px;padding:12px 14px;min-height:54px;color:var(--ink)}
+.tile:hover{border-color:var(--ink)}
+.tile b{font-weight:600;font-size:15.5px}
+.tile svg{flex:none;color:var(--red)}
+.ticks{display:flex;gap:3px;margin-top:14px}
+.ticks i{flex:1;height:6px;border-radius:99px;background:var(--soft)}
+.ticks i.ok{background:var(--green)}.ticks i.no{background:var(--red)}.ticks i.now{background:var(--ink)}
+.ex{display:flex;flex-direction:column;gap:2px;margin-top:10px;padding-top:10px;border-top:1px dashed var(--line);font-size:15px;color:var(--mut);max-width:34ch}
+.ex .zh{font-size:20px;color:var(--ink)}
+.ex mark{background:none;color:var(--red);font-weight:600}
+.fb .ex{border-top-color:rgba(0,0,0,.12);max-width:none}
+.fc.open{animation:turn .32s cubic-bezier(.2,.7,.2,1)}
+.fc.still{animation:none;cursor:default}
+@keyframes turn{from{transform:perspective(900px) rotateX(-78deg);opacity:.3}to{transform:none;opacity:1}}
+.fb{animation:rise .22s ease-out}
+@keyframes rise{from{transform:translateY(8px);opacity:0}to{transform:none;opacity:1}}
+.say{display:inline-flex;align-items:center;gap:6px}
+.say svg{font-size:17px}
+.play{display:grid;place-items:center;font-size:40px;color:var(--red)}
+.opt{display:flex;align-items:center;gap:12px}
+.opt kbd{flex:none;width:24px;height:24px;border-radius:6px;border:1px solid var(--line);display:grid;place-items:center;font:600 12.5px/1 inherit;color:var(--mut);background:var(--paper)}
+.opt.zh{justify-content:center}.opt.zh kbd{display:none}
+.opt.dim{opacity:.45}
+.pairs .opt{justify-content:center}
+.q .m{font-size:17px;color:var(--mut)}
+@media (hover:none){.opt kbd{display:none}}
+@media (prefers-reduced-motion:reduce){.fc.open,.fb{animation:none}}
+.reply{margin-top:6px;padding:8px 12px;border-left:3px solid var(--red);background:var(--soft);border-radius:0 8px 8px 0;white-space:pre-line;overflow-wrap:anywhere}
+.box.said{border-color:var(--ink)}
+.words.mine .word{padding:7px 0}
+.words.mine .word .h{font-size:21px}
+.words.mine:not(.all):not(.finding) .word:nth-child(n+7){display:none}
+.words.mine.all,.words.mine.finding{max-height:340px;overflow-y:auto;border-bottom:1px solid var(--line);padding-right:4px}
+.word[hidden]{display:none}
 /* forms */
 label.f{display:flex;flex-direction:column;gap:4px;font-size:14px;color:var(--mut);flex:1 1 140px}
 input,textarea,select{border:1.5px solid var(--line);border-radius:10px;padding:10px 12px;background:#fff;color:var(--ink);font-size:16px;width:100%}
@@ -242,6 +282,7 @@ function take(j) {
   D.sheets = arr(D.sheets).map(sheetOk); D.hidden = arr(D.hidden).map(sheetOk);
   D.own.notes = Object.assign({ items: [] }, D.own.notes);
   D.own.prefs = Object.assign({}, D.own.prefs);
+  D.replies = obj(D.replies) ? D.replies : {};
   D.own.cards = Object.assign({ items: [] }, D.own.cards);
   D.own.progress = Object.assign({ box: {}, days: {} }, D.own.progress);
   D.own.duo = Object.assign({ entries: [] }, D.own.duo);
@@ -397,7 +438,7 @@ function vToday() {
   const head = `<h1><span class="zh">${esc(D.student.name || "")}${D.student.name ? "，" : ""}你好</span></h1>`, C = {};
   let h = "";
   if (!cs.length) h += `<div class="box"><h2>No words yet</h2><p class="mut">Words from your class sheets show up here to practise. You can also add your own under On my own.</p></div>`;
-  else if (due.length) h += `<div class="box due"><p class="big">${due.length}</p><p>${due.length === 1 ? "word" : "words"} to review today</p><div class="row"><button class="btn go" data-act="go">Start</button><button class="btn plain" data-act="tab" data-id="practice">Choose an exercise</button></div></div>`;
+  else if (due.length) h += `<div class="box due"><p class="small mut">Today's session</p><p class="big">${WORDS(Math.min(TODAY, due.length))}</p><p>About ${mins(Math.min(TODAY, due.length))} minutes.${due.length > TODAY ? ` ${due.length - TODAY} more are waiting after these, with no rush.` : ""}</p><div class="row"><button class="btn go" data-act="go">Start</button><button class="btn plain" data-act="tab" data-id="practice">Practise another way</button></div></div>`;
   else h += `<div class="box"><h2>All caught up</h2><p class="mut">Nothing to review today.${nextBack(cs) ? " The next words come back " + nextBack(cs) + "." : ""}</p><div><button class="btn plain" data-act="tab" data-id="practice">Practise anyway</button></div></div>`;
   C.due = h; h = "";
   if (cs.length) {
@@ -414,7 +455,7 @@ function vToday() {
     if (last.extra && last.review.note) h += `<p class="pre">${esc(String(last.review.note).slice(0, 160))}${String(last.review.note).length > 160 ? "…" : ""}</p>`;
     if (last.review.homework) h += `<p class="small mut" style="margin-top:6px">Before next class</p><p class="pre">${esc(last.review.homework)}</p>`;
     if (last.review.homework) { const sent = D.own.notes.items.filter((n) => n.kind === "hw" && n.sheet === last.id);
-      h += `${sent.map((n) => `<div class="note"><span class="grow"><span class="small mut">You sent, ${esc(nice(n.date))}</span><p>${esc(n.text)}</p></span></div>`).join("")}
+      h += `${sent.map((n) => `<div class="note"><span class="grow"><span class="small mut">You sent, ${esc(nice(n.date))}</span><p>${esc(n.text)}</p>${replyHtml(n)}</span></div>`).join("")}
         <details><summary>${sent.length ? "Send something more" : "Want to send your answer? Only if you like"}</summary><textarea id="n-hw" rows="3" aria-label="Your answer"></textarea><div style="margin-top:8px"><button class="btn plain" data-act="note" data-id="hw:${esc(last.id)}">Send to my tutor</button></div></details>`; }
     h += `<div class="row"><button class="btn" data-act="sheet" data-id="${esc(last.id)}">Open the sheet</button>${sheetWords(last.id).length ? `<button class="btn plain" data-act="sheet-practice" data-id="${esc(last.id)}">Practise its words</button>` : ""}</div></div>`;
   } else h += `<div class="box"><h2>No class sheets yet</h2><p class="mut">Your review sheets will appear here after class.</p></div>`;
@@ -424,13 +465,17 @@ function vToday() {
   C.duo = h;
   if (cs.length) { const w = cs[Math.floor(startOfDay() / 864e5) % cs.length];
     C.word = `<div class="box"><p class="small mut">Word of the day</p><p class="zh" lang="zh" style="font-size:54px;line-height:1.15">${esc(w.h)}</p><p><span style="color:var(--red)">${esc(w.p)}</span> ${esc(w.m)}</p>${canSay ? `<div><button class="say" data-act="say-word" data-id="${esc(w.h)}">Listen</button></div>` : ""}</div>`; }
-  const P = homePrefs();
+  const P = homePrefs(), nr = D.admin ? [] : newReplies();
+  const said = nr.length ? `<div class="box said"><h2>Your tutor replied</h2>${nr.slice(0, 3).map((n) => `<div><p class="small mut">You wrote: ${esc(String(n.text).slice(0, 80))}${String(n.text).length > 80 ? "…" : ""}</p>${replyHtml(n)}</div>`).join("")}<div><button class="btn plain" data-act="replies-seen">OK</button></div></div>` : "";
   if (S.custom) return head + `<p class="sub">Drag to put your Home in the order you like, and hide what you don't use. It's the same on your phone and your laptop.</p><div class="stack" id="hlist">${P.order.map((k) => { const off = P.hidden.indexOf(k) >= 0;
       return `<div class="box hrow" data-k="${k}" style="${off ? "opacity:.55" : ""}"><button class="grip" aria-label="Move ${HOME[k]}. Drag, or use the up and down arrow keys.">⠿</button><b class="grow">${HOME[k]}</b><button class="btn plain" data-act="home-hide" data-id="${k}" style="min-width:76px">${off ? "Show" : "Hide"}</button></div>`; }).join("")}</div>
     <div style="margin-top:16px"><button class="btn go" data-act="custom">Done</button></div>`;
-  return head + `<div class="stack home">${P.order.filter((k) => C[k] && P.hidden.indexOf(k) < 0).map((k) => C[k]).join("")}</div><p style="margin-top:14px"><button class="back" data-act="custom">Customise this page</button></p>`;
+  return head + (said ? `<div class="stack">${said}</div>` : "") + `<div class="stack home">${P.order.filter((k) => C[k] && P.hidden.indexOf(k) < 0).map((k) => C[k]).join("")}</div><p style="margin-top:14px"><button class="back" data-act="custom">Customise this page</button></p>`;
 }
-const HOME = { due: "Words to review", week: "My week", latest: "Latest from class", word: "Word of the day", duo: "Duolingo" };
+// What the tutor said back to one of the student's notes.
+const replyHtml = (n) => { const r = D.replies[String(n.id).slice(0, 40)]; return !r ? "" : r.text ? `<p class="reply"><b>Your tutor:</b> ${esc(r.text)}</p>` : r.seen ? `<p class="reply mut small">Seen by your tutor</p>` : ""; };
+const newReplies = () => D.own.notes.items.filter((n) => { const r = D.replies[String(n.id).slice(0, 40)]; return r && r.text && r.at > (D.own.prefs.replySeen || 0); });
+const HOME = { due: "Today's session", week: "My week", latest: "Latest from class", word: "Word of the day", duo: "Duolingo" };
 function homePrefs() {
   const p = D.own.prefs, keys = Object.keys(HOME);
   const has = (k) => typeof k === "string" && Object.prototype.hasOwnProperty.call(HOME, k);
@@ -454,52 +499,98 @@ function vSheets() {
   return h;
 }
 const hz = (c) => `<span class="h${[...c.h].length > 4 ? " long" : ""}" lang="zh">${esc(c.h)}</span>`;
-const after = (c, right, py) => `<div class="fb ${right ? "ok" : "no"}" role="status"><b>${right ? "Right" : "Not quite"}</b><span><span class="zh" lang="zh">${esc(c.h)}</span>${py !== false && c.p ? ` <span class="p">${esc(c.p)}</span>` : ""}</span><span>${esc(c.m)}</span></div><button class="btn go next" id="next" data-act="next">Continue</button>`;
+const ICON = {
+  speaker: '<svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4z" fill="currentColor"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/></svg>',
+  cards: '<path d="M8 4.5h10a1.5 1.5 0 0 1 1.5 1.5v11"/><rect x="4.5" y="7.5" width="12" height="12" rx="1.8"/>',
+  choose: '<path d="M4.5 7l1.8 1.8L9.5 5.5M4.5 16l1.8 1.8L9.5 14.5M13 7h6.5M13 16.5h6.5"/>',
+  listen: '<path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/>',
+  type: '<rect x="3.5" y="6.5" width="17" height="11" rx="2"/><path d="M7 10h.01M10.5 10h.01M14 10h.01M17.5 10h.01M8 14h8"/>',
+  match: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
+  build: '<rect x="3.5" y="13" width="7" height="7" rx="1.5"/><rect x="13.5" y="13" width="7" height="7" rx="1.5"/><rect x="8.5" y="4" width="7" height="7" rx="1.5"/>'
+};
+const icon = (k) => `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[k]}</svg>`;
+// A sentence from class that uses the word, so a card shows the word at work and not only on its own.
+let EX = null;
+function exampleFor(h) {
+  if (!EX) { EX = []; const seen = {}, arr = (x) => (Array.isArray(x) ? x : []), add = (e) => { const t = String((e && e.hanzi) || "").trim(); if (t && !seen[t] && [...t].length <= 30) { seen[t] = 1; EX.push({ h: t, m: String(e.meaning || "") }); } };
+    D.sheets.forEach((sh) => { arr(sh.review.sentences).forEach(add); arr(sh.review.grammar).forEach((g) => arr(g && g.examples).forEach(add)); }); }
+  const e = EX.find((x) => x.h !== h && x.h.indexOf(h) >= 0);
+  return e ? `<span class="ex"><span class="zh" lang="zh">${esc(e.h).split(esc(h)).join(`<mark>${esc(h)}</mark>`)}</span>${e.m ? `<span>${esc(e.m)}</span>` : ""}</span>` : "";
+}
+const after = (c, right, py) => `<div class="fb ${right ? "ok" : "no"}" role="status"><b>${right ? "Right" : "Not quite"}</b><span><span class="zh" lang="zh">${esc(c.h)}</span>${py !== false && c.p ? ` <span class="p">${esc(c.p)}</span>` : ""}</span><span>${esc(c.m)}</span>${c.tiles ? "" : exampleFor(c.h)}</div><button class="btn go next" id="next" data-act="next">Continue</button>`;
+// Today's session: a few words at a time, the shakiest first, each asked in the way that suits how well it is known.
+const TODAY = 12;
+function todaysWords() {
+  const cs = deck(), box = D.own.progress.box, latest = D.sheets[0] ? sheetWords(D.sheets[0].id).map((c) => c.key) : [];
+  const rank = (c) => { const b = box[c.key]; return b && b.b === 0 ? 0 : !b && latest.indexOf(c.key) >= 0 ? 1 : b ? 2 : 3; };
+  return cs.filter(isDue).map((c, i) => ({ c, i, r: rank(c), d: (box[c.key] || {}).due || 0 })).sort((a, b) => a.r - b.r || a.d - b.d || a.i - b.i).map((x) => x.c);
+}
+function kindFor(c, seenOnce) {
+  const b = D.own.progress.box[c.key], all = deck(), canChoose = c.m && all.filter((x) => x.m).length >= 4, canListen = canSay && all.length >= 4;
+  if (!b && !seenOnce) return "learn";
+  if (b && b.b >= 3 && c.p) return "type";
+  if (b && b.b >= 2 && canListen) return "listen";
+  return canChoose ? "choose" : "cards";
+}
+const mins = (n) => Math.max(2, Math.round(n * 0.35));
+const WORDS = (n) => n + (n === 1 ? " word" : " words");
 function vPractice() {
   const P = S.P, cs = deck();
   if (!P) {
     fixSrc();
-    const due = cs.filter(isDue), pl = pool(), mine = cs.filter((c) => c.mine).length, hasS = sentences().length > 0;
+    const ready = todaysWords(), pl = pool(), mine = cs.filter((c) => c.mine).length, hasS = sentences().length > 0, n = Math.min(TODAY, ready.length);
     let h = `<h1>Practice</h1>${D.admin ? `<p class="sub">Try anything here. It isn't added to their record.</p>` : ""}`;
     if (!cs.length && !hasS) return h + `<p class="sub">Words from your class sheets show up here. You can also add your own under On my own.</p>`;
-    h += `<p class="sub">${due.length ? due.length + (due.length === 1 ? " word is" : " words are") + " ready to review." : cs.length ? "Nothing is due today." + (nextBack(cs) ? " The next words come back " + nextBack(cs) + "." : "") : ""}</p><div class="stack">`;
+    h += `<div class="stack">`;
+    if (cs.length) h += n ? `<div class="hero"><p class="small">Today's session</p><p class="big">${WORDS(n)}</p><p>About ${mins(n)} minutes. A mix of looking, listening and typing, starting with the words that need it most.</p>
+        <div><button class="btn go" data-act="begin" data-id="mix">Start</button></div>${ready.length > n ? `<p class="small">${ready.length - n} more are waiting after these. There's no rush; they come ${TODAY} at a time.</p>` : ""}</div>`
+      : `<div class="hero calm"><p class="small">Today's session</p><p class="big">All caught up</p><p>Every word is resting until it's time to see it again.${nextBack(cs) ? " The next ones come back " + nextBack(cs) + "." : ""}</p><div><button class="btn plain" data-act="begin" data-id="mix">Practise a few anyway</button></div></div>`;
+    h += `<div><h2>Or practise one way</h2>`;
     if (cs.length) {
-      const o = (v, t) => `<option value="${esc(v)}"${S.src === v ? " selected" : ""}>${esc(t)}</option>`;
-      h += `<label class="f" style="flex:none">Which words<select id="src">${due.length ? o("due", "Due today (" + due.length + ")") : ""}${o("all", "Everything (" + cs.length + ")")}${mine ? o("mine", "My own words (" + mine + ")") : ""}${D.sheets.filter((sh) => sheetWords(sh.id).length).map((sh) => o("s:" + sh.id, nice(sh.date) + ": " + (sh.review.title || "Class review"))).join("")}</select></label>`;
+      const o = (v, t) => `<option value="${esc(v)}"${S.src === v ? " selected" : ""}>${esc(t)}</option>`, from = D.sheets.filter((sh) => sheetWords(sh.id).length);
+      h += `<label class="f" style="flex:none;margin-top:10px">With these words<select id="src">${ready.length ? o("due", "Ready for review (" + ready.length + ")") : ""}${o("all", "All my words (" + cs.length + ")")}${mine ? o("mine", "Words I added (" + mine + ")") : ""}${from.length ? `<optgroup label="From one class">${from.map((sh) => o("s:" + sh.id, nice(sh.date) + ": " + (sh.review.title || "Class review"))).join("")}</optgroup>` : ""}</select></label>
+        <p class="small mut" style="margin-top:6px">"Ready for review" means new words, and words whose rest is over. A word you get right rests longer each time: a day, then three, then a week, and so on.</p>`;
     }
-    h += `<div class="modes">${MODES.filter((m) => canDo(m.id, pl)).map((m) => `<button class="mode" data-act="begin" data-id="${m.id}"><b>${m.t}</b><span>${m.d}</span></button>`).join("")}</div>`;
-    if (cs.length) h += `<div><p class="small mut" style="margin-bottom:6px">Flashcards and Pick the answer show</p><div class="seg" role="group" aria-label="Which side shows first"><button data-act="front" data-id="h" aria-pressed="${S.front === "h"}">Characters first</button><button data-act="front" data-id="m" aria-pressed="${S.front === "m"}">Meaning first</button></div></div>
-      <p class="mut small">${known(cs)} of ${cs.length} words known well. A word you get right comes back after a longer gap each time.</p>`;
+    h += `<div class="tiles">${MODES.filter((m) => canDo(m.id, pl)).map((m) => `<button class="tile" data-act="begin" data-id="${m.id}" title="${m.d}">${icon(m.id)}<b>${m.t}</b></button>`).join("")}</div></div>`;
+    if (cs.length) h += `<details><summary>Options</summary><p class="small mut" style="margin:8px 0 6px">Flashcards and Pick the answer show</p><div class="seg" role="group" aria-label="Which side shows first"><button data-act="front" data-id="h" aria-pressed="${S.front === "h"}">Characters first</button><button data-act="front" data-id="m" aria-pressed="${S.front === "m"}">Meaning first</button></div></details>
+      <div><div class="bar" aria-hidden="true"><i style="width:${Math.round(100 * known(cs) / cs.length)}%"></i></div><p class="mut small" style="margin-top:6px">${known(cs)} of ${cs.length} words known well</p></div>`;
     return h + `</div>`;
   }
   if (P.i >= P.queue.length) {
-    const w = P.mode === "build" ? "sentence" : "word";
-    return `<h1>Done</h1><p class="sub">${P.seen} ${P.seen === 1 ? w : w + "s"} practised, ${P.ok} right first time.</p><div class="stack"><div class="row"><button class="btn go" data-act="tab" data-id="today">Finish</button><button class="btn plain" data-act="round">Another round</button><button class="btn plain" data-act="tab" data-id="practice">A different exercise</button></div></div>`;
+    const w = P.mode === "build" ? "sentence" : "word", st = streak(), miss = P.mode === "match" || P.mode === "build" ? [] : Object.keys(P.missed).map((k) => deck().find((c) => c.key === k)).filter(Boolean).slice(0, 8), left = todaysWords().length;
+    return `<h1>${P.mode === "mix" ? "That's today's session" : "Done"}</h1><div class="stack">
+      <div class="box"><div class="fig"><div><b>${P.seen}</b><span>${P.seen === 1 ? w : w + "s"} practised</span></div><div><b>${P.ok}</b><span>right first time</span></div>${st && !D.admin ? `<div><b>${st}</b><span>${st === 1 ? "day" : "days"} in a row</span></div>` : ""}</div></div>
+      ${miss.length ? `<div class="box"><h2>Worth another look</h2><p class="mut small">These come back tomorrow.</p><div class="words">${miss.map((c) => `<div class="word"><span class="h">${esc(c.h)}</span><span class="grow"><span class="p">${esc(c.p)}</span> ${esc(c.m)}</span>${canSay ? `<button class="say" data-act="say-word" data-id="${esc(c.h)}" aria-label="Listen to ${esc(c.h)}">${ICON.speaker}</button>` : ""}</div>`).join("")}</div></div>` : ""}
+      <div class="row"><button class="btn go" data-act="tab" data-id="today">Finish</button>${P.mode === "mix" ? (left ? `<button class="btn plain" data-act="round">${Math.min(TODAY, left)} more</button>` : "") : `<button class="btn plain" data-act="round">Another round</button>`}<button class="btn plain" data-act="tab" data-id="practice">Something else</button></div></div>`;
   }
-  const M = P.m, at = P.mode === "match" ? P.i + Object.keys(M.doneL).length : P.i, c = P.queue[P.i], a = P.a;
-  let h = `<div class="row"><button class="back" data-act="stop">‹ Stop</button><span class="grow"></span><span class="mut small">${Math.min(at + 1, P.queue.length)} of ${P.queue.length}</span></div>
-    <div class="meter" aria-hidden="true"><i style="width:${Math.round(100 * at / P.queue.length)}%"></i></div>`;
-  if (P.mode === "cards") {
+  const M = P.m, it = P.mode === "match" ? null : P.queue[P.i], kind = it ? it.kind : "match", c = it ? it.c : null, a = P.a, at = P.mode === "match" ? P.i + Object.keys(M.doneL).length : P.i, total = P.queue.length;
+  let h = `<div class="row"><button class="back" data-act="stop">‹ Stop</button><span class="grow"></span><span class="mut small">${Math.min(at + 1, total)} of ${total}</span></div>`;
+  h += total <= 30 && P.mode !== "match" ? `<div class="ticks" aria-hidden="true">${P.queue.map((x, n) => `<i class="${n < P.log.length ? (P.log[n] ? "ok" : "no") : n === P.i ? "now" : ""}"></i>`).join("")}</div>`
+    : `<div class="meter" aria-hidden="true"><i style="width:${Math.round(100 * at / total)}%"></i></div>`;
+  const listenBtn = (label) => (canSay ? `<button class="say" data-act="say" aria-label="${label || "Listen"}">${ICON.speaker}<span>Listen</span></button>` : "");
+  if (kind === "learn") return h + `<p class="sub" style="margin-top:14px">A new one. Take a look, then carry on.</p><div class="fc open still">${hz(c)}<span class="p">${esc(c.p)}</span><span class="m">${esc(c.m)}</span>${exampleFor(c.h)}</div>
+      <div class="row" style="margin-top:14px;justify-content:center">${listenBtn()}</div><button class="btn go next" id="next" data-act="learned">Got it</button>`;
+  if (kind === "cards") {
     const front = S.front === "h" ? hz(c) : `<span class="front-m">${esc(c.m || c.h)}</span>`;
     const backSide = S.front === "h" ? `<span class="p">${esc(c.p)}</span><span class="m">${esc(c.m)}</span>` : `${hz(c)}<span class="p">${esc(c.p)}</span>`;
-    return h + `<button class="fc" data-act="flip" aria-label="${P.open ? "Card, answer showing" : "Card, tap to see the answer"}">${front}${P.open ? backSide : `<span class="tap">Tap to check</span>`}</button>
-      <div class="row" style="margin-top:14px;justify-content:center">${canSay && (P.open || S.front === "h") ? `<button class="say" data-act="say">Listen</button>` : ""}</div>
-      ${P.open ? `<div class="ans"><button class="btn" data-act="again">Again</button><button class="btn ok" data-act="got">Got it</button></div>` : ""}`;
+    return h + `<button class="fc${P.open ? " open" : ""}" data-act="flip" aria-label="${P.open ? "Card, answer showing" : "Card, tap to see the answer"}">${front}${P.open ? backSide + exampleFor(c.h) : `<span class="tap">Tap to turn over</span>`}</button>
+      <div class="row" style="margin-top:14px;justify-content:center">${P.open || S.front === "h" ? listenBtn() : ""}</div>
+      ${P.open ? `<div class="ans"><button class="btn" data-act="again">Not yet</button><button class="btn ok" data-act="got">Knew it</button></div>` : ""}`;
   }
-  if (P.mode === "choose" || P.mode === "listen") {
-    const f = P.mode === "listen" || S.front === "m" ? "h" : "m", os = options(c, f);
-    h += P.mode === "listen" ? `<div class="q"><button class="play" data-act="say" aria-label="Play the word again">Play</button><span class="ask">Which word did you hear?</span></div>`
-      : f === "m" ? `<div class="q">${hz(c)}${canSay ? `<button class="say" data-act="say">Listen</button>` : ""}<span class="ask">What does it mean?</span></div>`
+  if (kind === "choose" || kind === "listen") {
+    const f = kind === "listen" || S.front === "m" ? "h" : "m", os = options(c, f);
+    h += kind === "listen" ? `<div class="q"><button class="play" data-act="say" aria-label="Play the word again">${ICON.speaker}</button><span class="ask">Which word did you hear?</span></div>`
+      : f === "m" ? `<div class="q">${hz(c)}${listenBtn()}<span class="ask">What does it mean?</span></div>`
       : `<div class="q"><span class="front-m">${esc(c.m)}</span><span class="ask">Which characters?</span></div>`;
-    h += `<div class="opts${f === "h" ? " two" : ""}">${os.map((o, i) => `<button class="opt${f === "h" ? " zh" : ""}${a ? (o.key === c.key ? " right" : i === a.pick ? " wrong" : "") : ""}" data-act="pick" data-id="${i}"${f === "h" ? ' lang="zh"' : ""}>${esc(o[f])}</button>`).join("")}</div>`;
+    h += `<div class="opts${f === "h" ? " two" : ""}">${os.map((o, i) => `<button class="opt${f === "h" ? " zh" : ""}${a ? (o.key === c.key ? " right" : i === a.pick ? " wrong" : " dim") : ""}" data-act="pick" data-id="${i}"${f === "h" ? ' lang="zh"' : ""}><kbd aria-hidden="true">${i + 1}</kbd><span>${esc(o[f])}</span></button>`).join("")}</div>`;
     return h + (a ? after(c, a.right) : "");
   }
-  if (P.mode === "type") {
-    h += `<div class="q">${hz(c)}<span class="ask">Type the pinyin. Tones aren't checked.</span></div>`;
+  if (kind === "type") {
+    h += `<div class="q">${hz(c)}${c.m ? `<span class="m">${esc(c.m)}</span>` : ""}<span class="ask">Type how it sounds, in pinyin. Tones aren't checked.</span></div>`;
     if (!a) return h + `<input id="ty" style="margin-top:16px;font-size:20px;text-align:center" aria-label="Pinyin" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done"><button class="btn go next" data-act="check">Check</button>`;
     return h + (a.right ? "" : `<p class="mut" style="margin-top:12px;text-align:center">You typed: ${esc(a.typed)}</p>`) + after(c, a.right);
   }
-  if (P.mode === "match") {
+  if (kind === "match") {
     const t = (side, i, c2, done) => `<button class="opt${side === "L" ? " zh" : ""}${done ? " done" : ""}${M.sel === side + i ? " sel" : ""}${M.bad && M.bad[side === "L" ? 0 : 1] === i ? " wrong" : ""}" data-act="tile" data-id="${side}${i}"${side === "L" ? ' lang="zh"' : ""}${done ? ' tabindex="-1" aria-hidden="true"' : ""}>${esc(side === "L" ? c2.h : c2.m)}</button>`;
     return h + `<p class="sub" style="margin-top:14px">Tap a word, then its meaning.</p><div class="pairs"><div>${M.cards.map((x, i) => t("L", i, x, M.doneL[i])).join("")}</div><div>${M.right.map((x, i) => t("R", i, x, M.doneR[i])).join("")}</div></div>`;
   }
@@ -508,7 +599,7 @@ function vPractice() {
     <div class="line" aria-label="Your sentence">${B.picked.map((ti, k) => `<button class="chip" data-act="unpick" data-id="${k}" lang="zh">${esc(c.tiles[ti])}</button>`).join("")}</div>`;
   if (B.res == null) return h + `<div class="bank">${B.order.map((ti) => { const used = B.picked.indexOf(ti) >= 0; return `<button class="chip${used ? " used" : ""}" data-act="chip" data-id="${ti}" lang="zh"${used ? ' tabindex="-1" aria-hidden="true"' : ""}>${esc(c.tiles[ti])}</button>`; }).join("")}</div>
     <button class="btn go next" data-act="check-build"${B.picked.length < c.tiles.length ? " disabled" : ""}>Check</button>`;
-  return h + `<div class="row" style="margin-top:12px;justify-content:center">${canSay ? `<button class="say" data-act="say">Listen</button>` : ""}</div>` + after(c, B.res, D.student.pinyin === "all");
+  return h + `<div class="row" style="margin-top:12px;justify-content:center">${listenBtn()}</div>` + after(c, B.res, D.student.pinyin === "all");
 }
 function vMine() {
   const items = D.own.cards.items, es = D.own.duo.entries, dl = D.own.duolink, busy = S.busy === "duo";
@@ -526,7 +617,9 @@ function vMine() {
       <div class="row" style="align-items:flex-end;margin:8px 0"><label class="f">Or a Google Docs or Sheets link<input id="c-link" inputmode="url" autocapitalize="off" autocomplete="off" placeholder="https://docs.google.com/…"></label><button class="btn plain" data-act="card-link"${S.busy === "imp" ? " disabled" : ""}>${S.busy === "imp" ? "Reading…" : "Read it"}</button></div>
       <p class="mut small">The Google file has to be shared as "Anyone with the link".</p>
       <textarea id="c-list" rows="5" aria-label="Or paste your flashcards" placeholder="Or paste them here, one card per line:&#10;苹果, píngguǒ, apple"></textarea><div style="margin-top:8px"><button class="btn plain" data-act="card-list">Look through these</button></div></details>`}
-    ${items.length ? `<div class="words">${items.map((c) => `<div class="word"><span class="h">${esc(c.h)}</span><span class="grow"><span class="p">${esc(c.p)}</span> ${esc(c.m)}</span><button class="x" data-act="card-del" data-id="${esc(c.id)}" aria-label="Remove ${esc(c.h)}">×</button></div>`).join("")}</div>` : ""}</div>`;
+    ${items.length ? `<div class="row" style="margin-top:4px"><b class="grow">${WORDS(items.length)} added</b>${items.length > 6 ? `<input id="c-q" type="search" placeholder="Find a word" aria-label="Find a word" autocomplete="off" style="flex:0 1 220px">` : ""}</div>
+      <div class="words mine${S.wordsOpen ? " all" : ""}" id="wlist">${items.map((c) => `<div class="word"><span class="h">${esc(c.h)}</span><span class="grow"><span class="p">${esc(c.p)}</span> ${esc(c.m)}</span><button class="x" data-act="card-del" data-id="${esc(c.id)}" aria-label="Remove ${esc(c.h)}">×</button></div>`).join("")}</div>
+      ${items.length > 6 ? `<div><button class="btn plain" data-act="words-toggle">${S.wordsOpen ? "Show fewer" : "Show all " + items.length}</button></div>` : ""}` : ""}</div>`;
   h += `<div class="box"><h2>Duolingo</h2>`;
   if (dl) h += `<p class="mut small">Connected as ${esc(dl.user)}. Your tutor can see your streak and XP.</p>${duoFigs(dl)}
     ${(dl.courses || []).length ? `<p class="small mut">${dl.courses.map((c) => esc(c.t) + " " + num(c.xp) + " XP").join(", ")}</p>` : ""}
@@ -543,7 +636,7 @@ function vMine() {
   const ns = D.own.notes.items;
   h += `<div class="box"><h2>For class</h2><p class="mut small">Something you want to ask, or go over next time? Jot it here whenever it comes up. There's no need to.</p>
     <textarea id="n-q" rows="3" aria-label="A note for your tutor"></textarea><div><button class="btn plain" data-act="note" data-id="q:">Send to my tutor</button></div>
-    ${ns.length ? `<div>${ns.map((n) => `<div class="note"><span class="grow"><span class="small mut">${n.kind === "hw" ? "Answer for " + esc(n.title || "class") : "Question"}, ${esc(nice(n.date))}</span><p>${esc(n.text)}</p></span><button class="x" data-act="note-del" data-id="${esc(n.id)}" aria-label="Remove this note">×</button></div>`).join("")}</div>` : ""}</div>`;
+    ${ns.length ? `<div>${ns.map((n) => `<div class="note"><span class="grow"><span class="small mut">${n.kind === "hw" ? "Answer for " + esc(n.title || "class") : "Question"}, ${esc(nice(n.date))}</span><p>${esc(n.text)}</p>${replyHtml(n)}</span><button class="x" data-act="note-del" data-id="${esc(n.id)}" aria-label="Remove this note">×</button></div>`).join("")}</div>` : ""}</div>`;
   if (!D.admin && window.kewaiAccent) h += `<div class="box"><h2>My colour</h2><p class="mut small">Pick the colour for your page and its icon. If you've added the page to your home screen, add it again to change the icon there.</p>
     <div class="row">${kewaiAccent.list.map((a) => `<button class="sw" data-act="accent" data-id="${a[0]}" aria-pressed="${kewaiAccent.get() === a[0]}" aria-label="${a[1]}" title="${a[1]}" style="--c:${a[2]}"></button>`).join("")}</div></div>`;
   h += `</div>${D.admin ? "" : `<p style="margin-top:18px"><button class="back" data-act="signout">Sign out on this device</button></p>`}`;
@@ -563,7 +656,7 @@ function render() {
   const pv = $("#pv");
   if (pv) { if (!$("#sheet-css")) { const st = document.createElement("style"); st.id = "sheet-css"; st.textContent = SHEET_CSS; document.head.appendChild(st); } handoutRuntime(pv); }
   if (inSession) {
-    if (P.mode === "listen" && !P.a && P.said !== P.i) { P.said = P.i; say(P.queue[P.i].h); }
+    if (P.mode !== "match" && P.queue[P.i].kind === "listen" && !P.a && P.said !== P.i) { P.said = P.i; say(P.queue[P.i].c.h); }
     const f = $("#next") || $("#ty"); if (f) f.focus({ preventScroll: true });
   }
 }
@@ -571,18 +664,26 @@ function render() {
 /* ---------- doing things ---------- */
 function matchRound() { const P = S.P, cards = P.queue.slice(P.i, P.i + 5); P.m = { cards, right: shuffle(cards.slice()), sel: "", bad: null, doneL: {}, doneR: {}, miss: {} }; }
 function buildSetup() {
-  const P = S.P, n = P.queue[P.i].tiles.length; let order = [...Array(n).keys()];
+  const P = S.P, n = P.queue[P.i].c.tiles.length; let order = [...Array(n).keys()];
   for (let k = 0; k < 6 && order.every((v, i) => v === i); k++) order = shuffle(order);
   P.b = { order, picked: [], res: null };
 }
 function begin(mode) {
   fixSrc();
-  const q = mode === "build" ? shuffle(sentences()).slice(0, 8) : shuffle(fit(mode, pool())).slice(0, mode === "match" ? 15 : SESSION);
+  let q, free = S.src !== "due";
+  if (mode === "mix") {                       // today's session: the words that need it most, each asked the way that suits it
+    let words = todaysWords().slice(0, TODAY); free = false;
+    if (!words.length) { words = shuffle(deck().slice()).slice(0, TODAY); free = true; }
+    q = words.map((c) => ({ c, kind: kindFor(c) }));
+    const sen = shuffle(sentences())[0]; if (sen && q.length >= 4) q.push({ c: sen, kind: "build" });
+  } else if (mode === "build") q = shuffle(sentences()).slice(0, 8).map((c) => ({ c, kind: "build" }));
+  else if (mode === "match") q = shuffle(fit(mode, pool())).slice(0, 15);
+  else q = shuffle(fit(mode, pool())).slice(0, SESSION).map((c) => ({ c, kind: mode }));
   if (!q.length) { toast("Nothing to practise there yet."); return false; }
-  S.P = { mode, queue: q, i: 0, open: false, seen: 0, ok: 0, free: S.src !== "due", missed: {}, a: null, opts: null, optsI: -1, said: -1 };
+  S.P = { mode, queue: q, i: 0, open: false, seen: 0, ok: 0, free, missed: {}, a: null, opts: null, optsI: -1, said: -1, log: [], turn: 0 };
   if (mode === "match") matchRound();
-  if (mode === "build") buildSetup();
-  S.view = "practice"; S.mode = mode; try { localStorage.setItem("kehou-mode", mode); } catch (e) {}
+  if (mode !== "match" && q[0].kind === "build") buildSetup();
+  S.view = "practice"; if (mode !== "mix") { S.mode = mode; try { localStorage.setItem("kehou-mode", mode); } catch (e) {} }
   window.scrollTo(0, 0);
 }
 function bump() {
@@ -600,10 +701,17 @@ function grade(c, right) {                    // record one answer against the w
     pr.box[c.key] = { b, due: startOfDay() + GAP[b] * 864e5 };
   }
 }
-function next(right) {                        // move on; a missed word comes round again
-  const P = S.P; if (!right) P.queue.push(P.queue[P.i]);
+function next(right) {                        // move on; a missed word comes round again, as a straight question
+  const P = S.P, it = P.queue[P.i]; P.turn++;
+  if (!right) P.queue.push({ c: it.c, kind: P.mode === "mix" ? kindFor(it.c, true) : it.kind });
   P.i++; P.open = false; P.a = null;
+  if (P.i < P.queue.length && P.queue[P.i].kind === "build") buildSetup();
   keep("progress", P.i >= P.queue.length);
+}
+// A right answer moves on by itself after a moment; a wrong one waits for the student to read the correction.
+function answered(right) {
+  const P = S.P, turn = P.turn; P.log[P.i] = right;
+  if (right) setTimeout(() => { if (S.P === P && P.turn === turn && P.a && S.view === "practice") { next(true); render(); } }, 900);
 }
 // Reads flashcards exported or copied from other apps: one card per line, in columns split by tabs, commas or semicolons.
 // Works out which column is the characters, which is pinyin and which is the meaning, whatever order they come in.
@@ -697,6 +805,8 @@ const ACT = {
   code() { useCode(); return false; },
   accent(id) { kewaiAccent.set(id); },
   custom() { S.custom = !S.custom; window.scrollTo(0, 0); },
+  "words-toggle"() { S.wordsOpen = !S.wordsOpen; },
+  "replies-seen"() { D.own.prefs.replySeen = Date.now(); const P = homePrefs(); D.own.prefs.order = P.order; D.own.prefs.hidden = P.hidden; keep("prefs", true); },
   "home-hide"(id) { const P = homePrefs(), n = P.hidden.indexOf(id); if (n < 0) P.hidden.push(id); else P.hidden.splice(n, 1);
     D.own.prefs.order = P.order; D.own.prefs.hidden = P.hidden; keep("prefs", true); },
   "say-word"(id) { say(id); return false; },
@@ -721,24 +831,25 @@ const ACT = {
   sheets() { S.sheet = null; },
   sheet(id) { S.view = "sheets"; S.sheet = id; window.scrollTo(0, 0); },
   "sheet-practice"(id) { S.src = "s:" + id; S.view = "practice"; S.sheet = null; S.P = null; window.scrollTo(0, 0); },
-  go() { S.src = "due"; fixSrc(); return begin(S.mode !== "build" && canDo(S.mode, pool()) ? S.mode : "cards"); },
+  go() { return begin("mix"); },
+  learned() { const P = S.P, it = P.queue[P.i]; P.log[P.i] = true; P.queue.splice(Math.min(P.i + 4, P.queue.length), 0, { c: it.c, kind: kindFor(it.c, true) }); P.turn++; P.i++; P.open = false; P.a = null; if (P.queue[P.i].kind === "build") buildSetup(); },
   begin(id) { return begin(id); },
   round() { return begin(S.P.mode); },
   front(id) { S.front = id; try { localStorage.setItem("kehou-front", id); } catch (e) {} },
   flip() { S.P.open = !S.P.open; },
-  say() { say(S.P.queue[S.P.i].h); return false; },
-  again() { grade(S.P.queue[S.P.i], false); next(false); },
-  got() { grade(S.P.queue[S.P.i], true); next(true); },
+  say() { say(S.P.queue[S.P.i].c.h); return false; },
+  again() { S.P.log[S.P.i] = false; grade(S.P.queue[S.P.i].c, false); next(false); },
+  got() { S.P.log[S.P.i] = true; grade(S.P.queue[S.P.i].c, true); next(true); },
   pick(id) {
     const P = S.P; if (P.a) return false;
-    const c = P.queue[P.i], right = P.opts[+id].key === c.key;
-    grade(c, right); P.a = { pick: +id, right };
+    const c = P.queue[P.i].c, right = P.opts[+id].key === c.key;
+    grade(c, right); P.a = { pick: +id, right }; answered(right);
   },
   check() {
     const P = S.P, typed = $("#ty").value.trim(); if (P.a) return false;
     if (!typed) { toast("Type the pinyin first."); return false; }
-    const c = P.queue[P.i], right = pinyinOk(typed, c.p);
-    grade(c, right); P.a = { typed, right };
+    const c = P.queue[P.i].c, right = pinyinOk(typed, c.p);
+    grade(c, right); P.a = { typed, right }; answered(right);
   },
   tile(id) {
     const P = S.P, M = P.m, side = id[0], i = +id.slice(1);
@@ -756,14 +867,14 @@ const ACT = {
   chip(id) { const B = S.P.b; if (B.res != null || B.picked.indexOf(+id) >= 0) return false; B.picked.push(+id); },
   unpick(id) { const B = S.P.b; if (B.res != null) return false; B.picked.splice(+id, 1); },
   "check-build"() {
-    const P = S.P, B = P.b, c = P.queue[P.i]; if (B.res != null || B.picked.length < c.tiles.length) return false;
+    const P = S.P, B = P.b, c = P.queue[P.i].c; if (B.res != null || B.picked.length < c.tiles.length) return false;
     B.res = B.picked.map((t) => c.tiles[t]).join("") === c.tiles.join("");
-    P.seen++; if (B.res) P.ok++; bump(); keep("progress");
+    P.seen++; if (B.res) P.ok++; P.log[P.i] = B.res; bump(); keep("progress");
   },
   next() {
     const P = S.P;
-    if (P.mode !== "build") return next(P.a.right);
-    P.i++; if (P.i < P.queue.length) buildSetup(); else keep("progress", true);
+    if (P.queue[P.i].kind !== "build") return next(P.a.right);
+    P.turn++; P.i++; P.a = null; if (P.i < P.queue.length && P.queue[P.i].kind === "build") buildSetup(); if (P.i >= P.queue.length) keep("progress", true);
   },
   stop() { if (timers.progress) keep("progress", true); S.P = null; },
   "card-add"() {
@@ -906,6 +1017,13 @@ document.addEventListener("change", (ev) => {
     if (lookThrough(t) !== false) render();
   }, () => toast(kind === "pdf" ? "Couldn't read that PDF. Check your connection and try again." : "Couldn't read that file."));
 });
+// Finding a word in a long list: rows are filtered in place as you type.
+document.addEventListener("input", (ev) => {
+  if (ev.target.id !== "c-q") return;
+  const q = ev.target.value.trim().toLowerCase(), list = $("#wlist"); if (!list) return;
+  list.classList.toggle("finding", !!q);
+  [].forEach.call(list.children, (row) => { row.hidden = !!q && row.textContent.toLowerCase().indexOf(q) < 0; });
+});
 document.addEventListener("change", (ev) => { if (ev.target.id === "src") { S.src = ev.target.value; render(); const el = $("#src"); if (el) el.focus(); } });
 document.addEventListener("keydown", (ev) => {
   const id = ev.target.id || "", run = (a, v) => { ev.preventDefault(); if (ACT[a](v) !== false) render(); };
@@ -914,11 +1032,12 @@ document.addEventListener("keydown", (ev) => {
   if (ev.key === "Enter" && id === "code") { ev.preventDefault(); return useCode(); }
   if (ev.key === "Enter" && id === "ty") return run("check");
   const P = S.P; if (!P || S.view !== "practice" || P.i >= P.queue.length || /INPUT|TEXTAREA|SELECT/.test(ev.target.tagName)) return;
-  if (P.mode === "cards") {
+  const kind = P.mode === "match" ? "match" : P.queue[P.i].kind;
+  if (kind === "cards") {
     if (ev.key === " " && ev.target.tagName !== "BUTTON") run("flip");
     else if (P.open && ev.key === "1") run("again");
     else if (P.open && ev.key === "2") run("got");
-  } else if ((P.mode === "choose" || P.mode === "listen") && !P.a && /^[1-4]$/.test(ev.key) && P.opts && P.opts[+ev.key - 1]) run("pick", +ev.key - 1);
+  } else if ((kind === "choose" || kind === "listen") && !P.a && /^[1-4]$/.test(ev.key) && P.opts && P.opts[+ev.key - 1]) run("pick", +ev.key - 1);
 });
 start();
 })();
