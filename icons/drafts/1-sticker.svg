@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- Sticker: 课 and "wai" as two chunky stickers slapped on top of each other. -->
+  <rect width="1024" height="1024" fill="#DC4733"/>
+  <g font-family="'Yuanti SC','PingFang SC',sans-serif" font-weight="700" font-size="640" text-anchor="middle" transform="rotate(-6 440 420)">
+    <text x="462" y="444" dominant-baseline="central" fill="#1A1915" stroke="#1A1915" stroke-width="64" stroke-linejoin="round">课</text>
+    <text x="440" y="420" dominant-baseline="central" fill="#FFFDF8" stroke="#1A1915" stroke-width="64" stroke-linejoin="round" paint-order="stroke">课</text>
+  </g>
+  <g font-family="'Cooper Black','Arial Rounded MT Bold',serif" font-size="330" text-anchor="middle" transform="rotate(-9 650 780)">
+    <text x="668" y="798" dominant-baseline="central" fill="#1A1915" stroke="#1A1915" stroke-width="56" stroke-linejoin="round">wai</text>
+    <text x="650" y="780" dominant-baseline="central" fill="#FFC53D" stroke="#1A1915" stroke-width="56" stroke-linejoin="round" paint-order="stroke">wai</text>
+  </g>
+</svg>

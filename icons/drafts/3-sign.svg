@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- Sign: an oversized 课 running off the edge, "wai" lettered across it like a shop sign. -->
+  <rect width="1024" height="1024" fill="#17443A"/>
+  <text x="430" y="400" text-anchor="middle" dominant-baseline="central" font-family="'Weibei SC','Kaiti SC',serif" font-weight="700" font-size="1000" fill="#FFFDF6">课</text>
+  <text x="610" y="800" text-anchor="middle" dominant-baseline="central" font-family="'SignPainter','Snell Roundhand',cursive" font-size="520" fill="#FF6A3D" stroke="#17443A" stroke-width="46" stroke-linejoin="round" paint-order="stroke" transform="rotate(-8 610 800)">wai</text>
+</svg>

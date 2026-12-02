@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- Notebook: the character printed, the pinyin scribbled over it in a teacher's red marker. -->
+  <rect width="1024" height="1024" fill="#FFFDF6"/>
+  <g stroke="#B9D3E8" stroke-width="7"><path d="M0 250H1024M0 430H1024M0 610H1024M0 790H1024M0 970H1024"/></g>
+  <path d="M150 0V1024" stroke="#F2A49A" stroke-width="8"/>
+  <text x="520" y="470" text-anchor="middle" dominant-baseline="central" font-family="'Hannotate SC','Kaiti SC',serif" font-weight="700" font-size="700" fill="#1A1915" transform="rotate(-3 520 470)">课</text>
+  <g transform="rotate(-11 640 800)">
+    <text x="640" y="800" text-anchor="middle" dominant-baseline="central" font-family="'Marker Felt','Chalkboard SE',sans-serif" font-weight="700" font-size="360" fill="#E5321B" stroke="#FFFDF6" stroke-width="30" stroke-linejoin="round" paint-order="stroke">wài</text>
+    <path d="M380 930 C 500 965, 760 905, 915 935" fill="none" stroke="#E5321B" stroke-width="26" stroke-linecap="round"/>
+  </g>
+</svg>

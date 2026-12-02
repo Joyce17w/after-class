@@ -427,6 +427,18 @@ details.setup[open]>summary{margin-bottom:10px}
   .ph .who~.btn{flex:1 1 0;justify-content:center;white-space:nowrap}
   #qa-name{flex:1 1 100%!important;min-width:0!important}
   #qa-name+.btn{flex:1 1 100%;justify-content:center}
+  /* Today on a phone: the title keeps one line, and each class's buttons sit in their own row under the name */
+  .ph .hide-m{display:none}
+  .ph h1{text-wrap:nowrap}
+  .agr{gap:8px 12px;padding:12px 0}
+  .agr .t{width:72px}
+  .agr .acts{flex:1 1 100%;margin-left:84px;justify-content:flex-start;gap:6px}
+  .agr .acts .btn.quiet,.need .acts .btn.quiet{border-color:var(--line)}
+  .agd{padding-top:16px}
+  .ag>.agd:first-child{padding-top:0}
+  .need .acts{margin-left:0;flex:1 1 100%}
+  .mv{padding-left:84px}
+  .next b{font-size:18px}
 }
 </style>
 </head>
@@ -1306,7 +1318,7 @@ function viewSheets(){
 }
 function viewToday(){
   const now = new Date(), ss = students().filter(s => !s.example), all = classes(0, 7), due = toWrite().filter(c => c.n < 0);
-  const head = `<div class="ph"><div class="grow"><h1>${DAYS[now.getDay()]}, ${now.getDate()} ${MONTHS[now.getMonth()]}</h1></div>${portal() && ss.length ? `<button class="btn" data-act="send-pick">Send something</button>` : ""}<button class="btn primary" data-act="nav" data-id="new">${ico("plus")}New sheet</button></div>`;
+  const head = `<div class="ph"><div class="grow"><h1>${DAYS[now.getDay()]}, ${now.getDate()} ${MONTHS[now.getMonth()]}</h1></div>${portal() && ss.length ? `<button class="btn" data-act="send-pick">Send something</button>` : ""}<button class="btn primary hide-m" data-act="nav" data-id="new">${ico("plus")}New sheet</button></div>`;
   if (!ss.length) return `<div class="page narrow">${head}<div class="card"><h2>Three steps to get going</h2>
       <ol class="steps3"><li><span>Add your students. A name is enough.</span></li><li><span>Give each one their class time, and this page shows your week.</span></li><li><span>After a class, put in your notes and the review sheet is written for you to check.</span></li></ol>
       <div class="actions"><button class="btn primary" data-act="nav" data-id="students">Add a student</button><button class="btn" data-act="nav" data-id="import">Bring in a list</button></div></div></div>`;
