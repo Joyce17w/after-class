@@ -4,6 +4,7 @@
 // DELETE ?student= turn the link off
 const crypto = require("crypto");
 const { db, send, guard, studentOwner, newCode, okSlug, giveSlug } = require("./_lib");
+const { KNOWN } = require("./_shape");
 const duo = require("./_duo");
 
 module.exports = async (req, res) => {
@@ -16,7 +17,7 @@ module.exports = async (req, res) => {
       if (req.method !== "GET") return send(res, 405, { error: "method" });
       const all = await pool.query("select owner, data from docs where id = 'notes' and owner like 's:%'");
       const notes = Object.create(null);
-      all.rows.forEach((r) => { notes[r.owner.slice(2)] = (r.data && Array.isArray(r.data.items) ? r.data.items : []).slice(0, 20); });
+      all.rows.forEach((r) => { notes[r.owner.slice(2)] = (r.data && Array.isArray(r.data.items) ? r.data.items : []).filter((n) => n && typeof n === "object").slice(0, 20); });
       return send(res, 200, { notes });
     }
     if (req.method === "POST") {
@@ -48,7 +49,7 @@ module.exports = async (req, res) => {
     }
     // Bring a connected Duolingo profile up to date if it was last checked a while ago.
     try { const d = await duo.read(pool, id); if (d && Date.now() - (d.at || 0) > 3 * 3600e3) await duo.sync(pool, id, ""); } catch (e) {}
-    const own = await pool.query("select id, data, updated_at from docs where owner = $1", [studentOwner(id)]);
+    const own = await pool.query("select id, data from docs where owner = $1 and id = any($2)", [studentOwner(id), KNOWN]);
     const mine = Object.create(null);
     own.rows.forEach((r) => { mine[r.id] = r.data; });
     return send(res, 200, { token: link.rows[0] ? link.rows[0].token : null, code: link.rows[0] ? link.rows[0].code : null, slug: link.rows[0] ? link.rows[0].slug : null, own: mine });

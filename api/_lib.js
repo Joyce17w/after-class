@@ -54,8 +54,10 @@ function write(req, res, cookie, name) {
   res.setHeader("Set-Cookie", `${cookie}=${v}.${sign(cookie + ":" + v)}; Max-Age=${DAYS * 86400}${base}`);
 }
 // The tutor: returns "tutor" or null.
-const who = (req) => (read(req, COOKIE) === "tutor" ? "tutor" : null);
-const setCookie = (req, res, name) => write(req, res, COOKIE, name);
+// The cookie carries a stamp of the password, so changing the password signs out every browser that used the old one.
+const passStamp = () => crypto.createHmac("sha256", secret()).update("tutor-password:" + (process.env.TUTOR_PASSWORD || "")).digest("base64url").slice(0, 16);
+const who = (req) => { const v = String(read(req, COOKIE) || ""); return process.env.TUTOR_PASSWORD && v.length > 6 && same(v, "tutor~" + passStamp()) ? "tutor" : null; };
+const setCookie = (req, res, name) => write(req, res, COOKIE, name ? "tutor~" + passStamp() : null);
 // A student: the cookie holds their student id and a stamp of the link it was opened with,
 // so replacing a student's link also signs out every browser that used the old one.
 const b64 = (s) => Buffer.from(String(s), "utf8").toString("base64url");
@@ -69,13 +71,29 @@ function studentCookie(req) {
 const stampOk = (req, token) => { const c = studentCookie(req); return !!(c && token && same(c.stamp, stampOf(token))); };
 // Wrong sign-in tries are counted per address, with a wider cap overall, so one person guessing can't lock everyone out.
 const ipOf = (req) => String(req.headers["x-real-ip"] || String(req.headers["x-forwarded-for"] || "").split(",")[0] || (req.socket && req.socket.remoteAddress) || "").trim().slice(0, 64);
-async function tooManyTries(pool, kind, ip, perIp, overall) {
-  const { rows } = await pool.query("select count(*) filter (where ip = $2)::int as mine, count(*)::int as all from login_fails where kind = $1 and at > now() - interval '15 minutes'", [kind, ip]);
-  return rows[0].mine >= perIp || rows[0].all >= overall;
+// One address gets `limit` wrong tries per 15 minutes. The count and the new entry happen under a lock for that
+// address, so a burst of requests sent together cannot slip past, and nobody else's sign-in is affected.
+// `check(client)` returns the result of a correct try, or null for a wrong one.
+async function attempt(pool, kind, ip, limit, check) {
+  const client = await pool.connect();
+  try {
+    await client.query("begin");
+    await client.query("select pg_advisory_xact_lock(hashtext($1))", [kind + "|" + ip]);
+    const { rows } = await client.query("select count(*)::int as n from login_fails where kind = $1 and ip = $2 and at > now() - interval '15 minutes'", [kind, ip]);
+    if (rows[0].n >= limit) { await client.query("rollback"); return { blocked: true }; }
+    const got = await check(client);
+    if (!got) await client.query("insert into login_fails (kind, ip) values ($1, $2)", [kind, ip]);
+    await client.query("commit");
+    if (!got) pool.query("delete from login_fails where at < now() - interval '1 day'").catch(() => {});
+    return { got };
+  } catch (e) { try { await client.query("rollback"); } catch (e2) {} throw e; } finally { client.release(); }
 }
-async function countTry(pool, kind, ip) {
-  await pool.query("insert into login_fails (kind, ip) values ($1, $2)", [kind, ip]);
-  await pool.query("delete from login_fails where at < now() - interval '1 day'");
+// A signed-in student whose link is still the current one, or the tutor acting for a student (?as=). Null otherwise.
+async function currentStudent(pool, req) {
+  const me = acting(req); if (!me) return null;
+  const { rows } = await pool.query("select slug, token from student_links where student_id = $1", [me.id]);
+  if (!me.admin && (!rows[0] || !stampOk(req, rows[0].token))) return null;
+  return { id: me.id, admin: me.admin, link: rows[0] || null };
 }
 function whichStudent(req) {
   const c = studentCookie(req);
@@ -131,4 +149,4 @@ function guard(req, res) {
   return me;
 }
 
-module.exports = { stampOk, ipOf, tooManyTries, countTry, okSlug, giveSlug, acting, newCode, db, who, setCookie, whichStudent, setStudent, studentOwner, send, same, guard, ownRequest, isSetUp };
+module.exports = { stampOk, ipOf, attempt, currentStudent, okSlug, giveSlug, acting, newCode, db, who, setCookie, whichStudent, setStudent, studentOwner, send, same, guard, ownRequest, isSetUp };

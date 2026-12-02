@@ -33,6 +33,8 @@ http.createServer((req, res) => {
     if (err) { res.statusCode = 404; return res.end("Not found"); }
     res.setHeader("Content-Type", TYPES[path.extname(p).slice(1)] || "application/octet-stream");
     res.setHeader("Cache-Control", "no-cache");
+    // the same security headers the host sends, so they are tested here too
+    try { JSON.parse(fs.readFileSync(path.join(root, "vercel.json"), "utf8")).headers.filter((h) => h.source === "/(.*)").forEach((h) => h.headers.forEach((x) => { if (x.key !== "Strict-Transport-Security") res.setHeader(x.key, x.value); })); } catch (e) {}
     res.end(buf);
   });
 }).listen(process.env.PORT || 4174, () => console.log("http://localhost:" + (process.env.PORT || 4174)));

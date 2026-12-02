@@ -175,6 +175,7 @@ const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct
 const nice = (s) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s || ""); return m ? (+m[3]) + " " + MON[+m[2] - 1] + (m[1] !== String(new Date().getFullYear()) ? " " + m[1] : "") : (s || ""); };
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const ACCENTS = { ink: "#1F3A5F", red: "#A8322A", jade: "#1E6B57", plum: "#6B2F5B" };
+const accentOf = (k) => (typeof k === "string" && Object.prototype.hasOwnProperty.call(ACCENTS, k) ? ACCENTS[k] : ACCENTS.ink);
 const GAP = [0, 1, 3, 7, 16, 35];          // days until a word comes back, by how well it's known
 const KNOWN = 3, SESSION = 20;
 
@@ -230,6 +231,13 @@ function take(j) {
   D = j; loadedAt = Date.now();
   D.hidden = D.hidden || [];
   D.own = D.own || {};
+  const obj = (x) => !!x && typeof x === "object" && !Array.isArray(x), arr = (v) => (Array.isArray(v) ? v.filter(obj) : []);
+  ["cards", "notes", "duo", "progress", "prefs"].forEach((k) => { if (!obj(D.own[k])) D.own[k] = {}; });
+  D.own.cards.items = arr(D.own.cards.items); D.own.notes.items = arr(D.own.notes.items); D.own.duo.entries = arr(D.own.duo.entries);
+  if (!obj(D.own.progress.box)) D.own.progress.box = {}; if (!obj(D.own.progress.days)) D.own.progress.days = {};
+  if (!obj(D.own.duolink) || typeof D.own.duolink.user !== "string") delete D.own.duolink; else { if (!obj(D.own.duolink.days)) D.own.duolink.days = {}; D.own.duolink.courses = arr(D.own.duolink.courses); }
+  const sheetOk = (sh) => Object.assign(sh, { review: obj(sh.review) ? sh.review : {} });
+  D.sheets = arr(D.sheets).map(sheetOk); D.hidden = arr(D.hidden).map(sheetOk);
   D.own.notes = Object.assign({ items: [] }, D.own.notes);
   D.own.prefs = Object.assign({}, D.own.prefs);
   D.own.cards = Object.assign({ items: [] }, D.own.cards);
@@ -301,7 +309,7 @@ function sheetHtml(sh) {
   const h2 = (zh, en) => `<h2><span class="zh">${zh}</span><span>${en}</span></h2>`;
   const arr = (x) => (Array.isArray(x) ? x : []);
   const vocab = arr(r.vocab).filter((v) => v.hanzi), sents = arr(r.sentences).filter((x) => x.hanzi), gram = arr(r.grammar).filter((g) => g.pattern || g.explanation), prac = arr(r.practice).filter((p) => p.prompt);
-  let b = `<div class="sheet" style="--ac:${ACCENTS[st.accent] || ACCENTS.ink}" data-voice="${trad ? "zh-TW" : "zh-CN"}"><header class="top">`;
+  let b = `<div class="sheet" style="--ac:${accentOf(st.accent)}" data-voice="${trad ? "zh-TW" : "zh-CN"}"><header class="top">`;
   if (st.brand) b += `<p class="brand">${esc(st.brand)}</p>`;
   b += `<h1>${esc(r.title || "Class review")}</h1><p class="meta">${s.name ? `<span>${esc(s.name)}</span>` : ""}<span>${esc(zhDate(sh.date))}</span></p></header>`;
   b += `<div class="tools">${wordPy ? `<button type="button" data-t="py" data-label="pinyin">Hide pinyin</button>` : ""}<button type="button" data-t="en" data-label="meanings">Hide meanings</button>${vocab.length ? `<button type="button" data-t="cards">Flashcards</button>` : ""}</div>`;
@@ -600,17 +608,26 @@ function next(right) {                        // move on; a missed word comes ro
 function parseCards(text) {
   const CJK = /[㐀-鿿豈-﫿]/, TONE = /[āáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜ]|[a-zü:][1-5](?![0-9])/i;
   const SYL = "(?:zh|ch|sh|[bpmfdtnlgkhjqxrzcsyw])?(?:iang|iong|uang|ueng|ang|eng|ing|ong|iao|ian|uai|uan|van|ai|ei|ao|ou|an|en|er|ia|ie|iu|in|ua|uo|ui|un|ve|ue|vn|a|o|e|i|u|v)r?[1-5]?";
-  const PYRE = new RegExp("^(?:" + SYL + "[\\s'’·-]*)+$");
-  const isPy = (c) => PYRE.test(String(c).toLowerCase().replace(/u:|ü/g, "v").normalize("NFD").replace(/[̀-ͯ]/g, "").trim());
+  const ONE = new RegExp("^" + SYL + "$");
+  // Is this cell pinyin? Each word is checked a syllable at a time, marking which positions can be reached,
+  // so the work grows in step with the length and hostile text cannot stall it.
+  const isPy = (c) => {
+    const t = String(c).toLowerCase().replace(/u:|ü/g, "v").normalize("NFD").replace(/[̀-ͯ]/g, "").trim();
+    if (!t || t.length > 80) return false;
+    return t.split(/[\s'’·-]+/).every((w) => { if (!w) return true; if (w.length > 40) return false;
+      const ok = new Uint8Array(w.length + 1); ok[0] = 1;
+      for (let i = 0; i < w.length; i++) { if (!ok[i]) continue; for (let n = 1; n <= 7 && i + n <= w.length; n++) if (ONE.test(w.slice(i, i + n))) ok[i + n] = 1; }
+      return !!ok[w.length]; });
+  };
   const strip = (x) => String(x || "").replace(/\[sound:[^\]]*\]/g, " ").replace(/<[^>]*>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
   const split = (l) => { const out = []; let cur = "", q = false; l = l.replace(/\s[-–—=]\s/g, ",");
     for (let i = 0; i < l.length; i++) { const ch = l[i];
       if (ch === '"') { if (q && l[i + 1] === '"') { cur += '"'; i++; } else q = !q; }
       else if (!q && /[,;，；]/.test(ch)) { out.push(cur); cur = ""; } else cur += ch; }
     out.push(cur); return out; };
-  const lines = String(text || "").replace(/^﻿/, "").split(/\r?\n/).filter((l) => l.trim() && !/^#/.test(l));
-  const tabbed = lines.filter((l) => l.indexOf("\t") >= 0).length > lines.length / 2;
-  const cells = (l) => (tabbed ? l.split("\t") : split(l)).map(strip);
+  // Long lines and huge files are cut down first, so no pasted or uploaded text can make the page hang.
+  const lines = String(text || "").slice(0, 2e6).replace(/^﻿/, "").split(/\r?\n/).filter((l) => l.trim() && !/^#/.test(l)).slice(0, 5000).map((l) => l.slice(0, 1000));
+  const cells = (l) => (l.indexOf("\t") >= 0 ? l.split("\t") : split(l)).map(strip);       // each line is read by its own separator
   // A heading row ("characters, pinyin, meaning" in any order) settles which column is which.
   let map = null;
   if (lines.length > 1 && !CJK.test(lines[0])) {
@@ -830,7 +847,12 @@ async function unzip(buf, want) {
     const name = dec.decode(u8.subarray(p + 46, p + 46 + nl));
     if (want.test(name)) {
       const start = off + 30 + dv.getUint16(off + 26, true) + dv.getUint16(off + 28, true), data = u8.subarray(start, start + size);
-      out[name] = dec.decode(method === 0 ? data : await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer());
+      if (method === 0) { out[name] = dec.decode(data); }
+      else {                                                   // unpack, giving up if it grows past 30 MB
+        const rd = new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw")).getReader(), bits = []; let got = 0;
+        for (;;) { const { done, value } = await rd.read(); if (done) break; got += value.length; if (got > 3e7) { try { rd.cancel(); } catch (e) {} throw new Error("too big"); } bits.push(value); }
+        out[name] = dec.decode(await new Blob(bits).arrayBuffer());
+      }
     }
     p += 46 + nl + el + cl;
   }
@@ -852,7 +874,8 @@ async function xlsxText(buf) {
   const col = (ref) => { let n = 0; for (const ch of String(ref).replace(/\d/g, "")) n = n * 26 + ch.charCodeAt(0) - 64; return n - 1; };
   return [].map.call(xml(parts[names[0]]).getElementsByTagName("row"), (row) => { const cells = [];
     [].forEach.call(row.getElementsByTagName("c"), (c) => { const v = c.getElementsByTagName("v")[0], is = c.getElementsByTagName("is")[0];
-      cells[col(c.getAttribute("r"))] = (c.getAttribute("t") === "s" ? strings[+(v && v.textContent)] : is ? is.textContent : v ? v.textContent : "") || ""; });
+      const at = col(c.getAttribute("r")); if (!(at >= 0 && at < 40)) return;
+      cells[at] = (c.getAttribute("t") === "s" ? strings[+(v && v.textContent)] : is ? is.textContent : v ? v.textContent : "") || ""; });
     return Array.from(cells, (x) => (x || "").replace(/\s+/g, " ")).join("\t"); }).join("\n");
 }
 async function pdfText(buf) {

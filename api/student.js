@@ -6,9 +6,8 @@
 // The tutor can open any student's side with ?as=<student id>: the same view, plus the sheets not yet shared,
 // and PUT ?doc=share {id, shared} to put a sheet on, or take it off, the student's side.
 // A student never receives the tutor's class notes, plans, or notes about them.
-const { db, send, acting, setStudent, studentOwner, ownRequest, stampOk, ipOf, tooManyTries, countTry } = require("./_lib");
-
-const LIMIT = { cards: 300e3, progress: 400e3, duo: 2500e3, notes: 200e3, prefs: 20e3 };
+const { db, send, acting, setStudent, studentOwner, ownRequest, stampOk, ipOf, attempt } = require("./_lib");
+const { SHAPE, LIMIT, KNOWN } = require("./_shape");
 
 module.exports = async (req, res) => {
   if (!ownRequest(req)) return send(res, 403, { error: "forbidden" });
@@ -25,12 +24,15 @@ module.exports = async (req, res) => {
         return send(res, 200, { ok: true });
       }
       // A typed code is short, so wrong tries are counted.
-      const ip = ipOf(req);
-      if (await tooManyTries(pool, "student", ip, 12, 150)) return send(res, 429, { error: "too_many" });
-      const { rows } = code.length === 8 ? await pool.query("select student_id, slug, token from student_links where code = $1", [code]) : { rows: [] };
-      if (!rows[0]) { await countTry(pool, "student", ip); return send(res, 401, { error: "bad_code" }); }
-      setStudent(req, res, rows[0].student_id, rows[0].token);
-      return send(res, 200, { ok: true, slug: rows[0].slug || "" });
+      const r = await attempt(pool, "student", ipOf(req), 12, async (client) => {
+        if (code.length !== 8) return null;
+        const found = await client.query("select student_id, slug, token from student_links where code = $1", [code]);
+        return found.rows[0] || null;
+      });
+      if (r.blocked) return send(res, 429, { error: "too_many" });
+      if (!r.got) return send(res, 401, { error: "bad_code" });
+      setStudent(req, res, r.got.student_id, r.got.token);
+      return send(res, 200, { ok: true, slug: r.got.slug || "" });
     }
     if (req.method === "DELETE") { setStudent(req, res, null); return send(res, 200, { ok: true }); }
     const me = acting(req);
@@ -53,9 +55,9 @@ module.exports = async (req, res) => {
       const t = (set.rows[0] && set.rows[0].data) || {};
       const ls = await pool.query(
         "select id, data from docs where owner = 'tutor' and data->>'kind' = 'lesson' and data->>'studentId' = $1 and coalesce(data->>'prep', '') <> 'true' and coalesce(data->>'example', '') <> 'true'", [id]);
-      const own = await pool.query("select id, data from docs where owner = $1", [owner]);
+      const own = await pool.query("select id, data from docs where owner = $1 and id = any($2)", [owner, KNOWN]);
       const mine = Object.create(null);
-      own.rows.forEach((r) => { if (Object.prototype.hasOwnProperty.call(LIMIT, r.id) || r.id === "duolink") mine[r.id] = r.data; });
+      own.rows.forEach((r) => { mine[r.id] = r.data; });
       const sheet = (r) => ({ id: r.id, date: r.data.date || "", extra: r.data.extra === true, review: r.data.review || {} });
       const byDate = (a, b) => (a.date < b.date ? 1 : -1);
       const out = {
@@ -78,8 +80,13 @@ module.exports = async (req, res) => {
       }
       // Only the named records exist; "constructor" and the like are not record names.
       if (!Object.prototype.hasOwnProperty.call(LIMIT, doc) || !data || typeof data !== "object" || Array.isArray(data)) return send(res, 400, { error: "bad_request" });
-      const text = JSON.stringify(data);
-      if (text.length > LIMIT[doc]) return send(res, 413, { error: "too_big" });
+      if (Buffer.byteLength(JSON.stringify(data)) > 4e6) return send(res, 413, { error: "too_big" });
+      // The outline must be right before anything is saved, so a garbled request can't wipe a record.
+      const lists = { cards: ["items"], notes: ["items"], duo: ["entries"] }[doc] || [];
+      const isMap = (v) => v && typeof v === "object" && !Array.isArray(v);
+      if (lists.some((k) => !Array.isArray(data[k])) || (doc === "progress" && (!isMap(data.box) || !isMap(data.days)))) return send(res, 400, { error: "bad_request" });
+      const text = JSON.stringify(SHAPE[doc](data));          // rebuilt into the expected shape; anything else is dropped
+      if (Buffer.byteLength(text) > LIMIT[doc]) return send(res, 413, { error: "too_big" });
       await pool.query("insert into docs (owner, id, data) values ($1, $2, $3) on conflict (owner, id) do update set data = excluded.data, updated_at = now()", [owner, doc, text]);
       return send(res, 200, { ok: true });
     }

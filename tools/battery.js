@@ -50,8 +50,16 @@ async function call(j, method, path, body, headers) {
   // ---------- writes: shape, size, origin ----------
   r = await call(A, "PUT", "/api/student?doc=cards", { data: { items: [{ id: "1", h: "外", p: "wài", m: "outside" }] } }); ok("A saves words", r.s === 200);
   for (const d of ["constructor", "__proto__", "toString", "hasOwnProperty", "duolink", "share", "settings", "../x", ""]) { r = await call(A, "PUT", "/api/student?doc=" + encodeURIComponent(d), { data: { a: 1 } }); ok("record name refused: " + d, r.s === 400, r.s); }
-  r = await call(A, "PUT", "/api/student?doc=cards", { data: { items: "x".repeat(400000) } }); ok("oversized words refused", r.s === 413, r.s);
-  r = await call(A, "PUT", "/api/student?doc=prefs", { data: { x: "y".repeat(30000) } }); ok("oversized prefs refused", r.s === 413, r.s);
+  r = await call(A, "PUT", "/api/student?doc=cards", { data: { items: "x".repeat(400000) } }); ok("words that aren't a list refused", r.s === 400, r.s);
+  r = await call(A, "PUT", "/api/student?doc=duo", { data: { entries: [{ id: "big", junk: "z".repeat(4200000) }] } }); ok("4 MB request refused", r.s === 413, r.s);
+  r = await call(A, "PUT", "/api/student?doc=progress", { data: { box: [], days: 5 } }); ok("garbled practice record refused", r.s === 400, r.s);
+  r = await call(A, "PUT", "/api/student?doc=notes", { data: { items: [null, 7, "x", { id: "n1", kind: "<script>", date: "<b>", text: "hi", extra: { deep: 1 } }, { id: "", text: "no id" }] } }); ok("notes with junk entries accepted, cleaned", r.s === 200, r.s);
+  r = await call(A, "PUT", "/api/student?doc=prefs", { data: { order: ["constructor", "duo", "<img>", "duo"], hidden: "x", x: "y".repeat(30000) } }); ok("prefs cleaned", r.s === 200, r.s);
+  r = await call(A, "PUT", "/api/student?doc=duo", { data: { entries: [{ id: "d1", date: "2026-12-01", streak: "9e99", xp: -5, img: "https://evil.example/x.png" }, { id: "d2", streak: 3, img: "javascript:alert(1)" }] } }); ok("check-ins cleaned", r.s === 200, r.s);
+  r = await call(A, "GET", "/api/student"); { const o = r.j.own, n = o.notes.items, e = o.duo.entries;
+    ok("stored notes hold only clean entries", n.length === 1 && n[0].kind === "q" && n[0].date === "" && Object.keys(n[0]).sort().join() === "date,id,kind,sheet,text,title", n);
+    ok("stored prefs hold only known cards", JSON.stringify(o.prefs) === '{"order":["duo"],"hidden":[]}', o.prefs);
+    ok("stored check-ins hold no outside pictures or wild numbers", e.length === 2 && e.every((x) => x.img === "") && e[0].streak === 100000 && e[0].xp === 0, e); }
   r = await call(A, "PUT", "/api/student?doc=cards", "{not json"); ok("broken JSON refused", r.s === 400, r.s);
   r = await call(A, "PUT", "/api/student?doc=cards", [1, 2]); ok("array body refused", r.s === 400, r.s);
   r = await call(A, "PUT", "/api/student?doc=cards", "data=1", { "Content-Type": "application/x-www-form-urlencoded" }); ok("form post refused", r.s === 403, r.s);
@@ -71,7 +79,10 @@ async function call(j, method, path, body, headers) {
   ok("address kept", lb2.slug === lb1.slug, [lb1.slug, lb2.slug]);
   const B2 = jar(); await call(B2, "POST", "/api/student", { token: lb2.token }); ok("new link works", (await call(B2, "GET", "/api/student")).s === 200);
   await call(T, "DELETE", "/api/invite?student=sb", {}); ok("turning the side off ends the session", (await call(B2, "GET", "/api/student")).s === 401);
+  ok("B's cookie can't use the Google reader after the side is off", (await call(B2, "GET", "/api/gdoc?url=https://docs.google.com/document/d/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/edit")).s === 401);
   await call(T, "DELETE", "/api/docs?id=sa", {}); ok("deleting the student ends their session", (await call(A, "GET", "/api/student")).s === 401);
+  r = await call(T, "GET", "/api/invite?student=_all"); ok("deleting the student removes their notes", !r.j.notes.sa, Object.keys(r.j.notes));
+  r = await call(T, "GET", "/api/invite?student=sa"); ok("...and their link and words", r.j.token === null && !r.j.own.cards, r.j);
   await mk("sa", "Ana"); const la3 = (await call(T, "POST", "/api/invite?student=sa", {})).j;
 
   // ---------- guessing limits are per address ----------
@@ -81,6 +92,11 @@ async function call(j, method, path, body, headers) {
   ok("another address is unaffected", (await call(jar(), "POST", "/api/student", { code: la3.code }, { "x-real-ip": "10.1.1.1" })).s === 200);
   for (let i = 0; i < 9; i++) last = (await call(jar(), "POST", "/api/session", { password: "wrong" + i }, { "x-real-ip": "10.8.8.8" })).s;
   ok("password guessing is cut off", last === 429, last);
+  const wave = await Promise.all(Array.from({ length: 60 }, (_, i) => call(jar(), "POST", "/api/session", { password: "burst" + i }, { "x-real-ip": "10.7.7.7" })));
+  ok("a burst of 60 guesses at once gets only 8 real tries", wave.filter((x) => x.s === 401).length === 8 && wave.filter((x) => x.s === 429).length === 52, wave.map((x) => x.s).join(" "));
+  const wave2 = await Promise.all(Array.from({ length: 60 }, (_, i) => call(jar(), "POST", "/api/student", { code: "QQQQ" + (1000 + i) }, { "x-real-ip": "10.6.6.6" })));
+  ok("a burst of 60 code guesses gets only 12 real tries", wave2.filter((x) => x.s === 401).length === 12, wave2.map((x) => x.s).join(" "));
+  ok("heavy guessing elsewhere doesn't block a student", (await call(jar(), "POST", "/api/student", { code: la3.code }, { "x-real-ip": "10.2.2.2" })).s === 200);
   ok("the tutor can still sign in from elsewhere", (await call(jar(), "POST", "/api/session", { password: PW }, { "x-real-ip": "10.0.0.1" })).s === 200);
 
   // ---------- load: many things at once ----------
@@ -94,5 +110,8 @@ async function call(j, method, path, body, headers) {
   console.log("load took", Date.now() - t0, "ms");
   r = await call(T, "GET", "/api/calendar?link=1"); const feed = await call(null, "GET", "/api/calendar?k=" + r.j.k); ok("calendar feed valid", feed.s === 200 && /^BEGIN:VCALENDAR/.test(feed.t) && /END:VCALENDAR\r\n$/.test(feed.t));
 
+  const oldK = r.j.k, k2 = (await call(T, "POST", "/api/calendar", {})).j.k;
+  ok("resetting the calendar address retires the old one", k2 && k2 !== oldK && (await call(null, "GET", "/api/calendar?k=" + oldK)).s === 404 && (await call(null, "GET", "/api/calendar?k=" + k2)).s === 200);
+  ok("a student can't reset the calendar address", (await call(S, "POST", "/api/calendar", {})).s === 401);
   console.log("\n" + pass + " passed, " + fail + " failed"); bad.forEach((b) => console.log("FAILED:", b));
 })().catch((e) => { console.error("battery crashed", e); process.exit(1); });

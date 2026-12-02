@@ -3,9 +3,11 @@
 // GET ?k=<key>  (the calendar app)  every class: weekly ones repeating, cancelled days left out, one-off classes added
 // Times carry no time zone, so the calendar shows them at the same clock time the tutor typed.
 const crypto = require("crypto");
-const { db, send, who, same } = require("./_lib");
+const { db, send, who, same, ownRequest } = require("./_lib");
 
-const key = () => crypto.createHmac("sha256", process.env.SESSION_SECRET || "").update("calendar-feed").digest("base64url").slice(0, 32);
+// The key is made from the server's secret and a counter the tutor can bump ("Reset the address"), which retires the old address.
+const key = (n) => crypto.createHmac("sha256", process.env.SESSION_SECRET || "").update("calendar-feed" + (n ? ":" + n : "")).digest("base64url").slice(0, 32);
+const turn = async (pool) => { const { rows } = await pool.query("select data->>'n' as n from docs where owner = 'sys' and id = 'calendar'"); return rows[0] ? Number(rows[0].n) || 0 : 0; };
 const p2 = (n) => String(n).padStart(2, "0");
 const E = (t) => String(t).replace(/([\;,])/g, "\\$1").replace(/\n/g, "\\n");
 const okTime = (t) => /^\d{2}:\d{2}$/.test(t || ""), okDate = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d || "");
@@ -18,11 +20,19 @@ const plus = (date, n) => { const [y, mo, da] = date.split("-").map(Number); ret
 
 module.exports = async (req, res) => {
   if (!process.env.SESSION_SECRET) return send(res, 503, { error: "not_set_up" });
-  if (req.method !== "GET") return send(res, 405, { error: "method" });
-  if (req.query && req.query.link) return who(req) ? send(res, 200, { k: key() }) : send(res, 401, { error: "signed_out" });
-  if (!same(String((req.query && req.query.k) || ""), key())) return send(res, 404, { error: "not_found" });
   try {
     const pool = await db();
+    if (req.method === "POST") {      // the tutor asks for a new address
+      if (!ownRequest(req)) return send(res, 403, { error: "forbidden" });
+      if (!who(req)) return send(res, 401, { error: "signed_out" });
+      const n = (await turn(pool)) + 1;
+      await pool.query("insert into docs (owner, id, data) values ('sys', 'calendar', $1) on conflict (owner, id) do update set data = excluded.data, updated_at = now()", [JSON.stringify({ n })]);
+      return send(res, 200, { k: key(n) });
+    }
+    if (req.method !== "GET") return send(res, 405, { error: "method" });
+    const now0 = key(await turn(pool));
+    if (req.query && req.query.link) return who(req) ? send(res, 200, { k: now0 }) : send(res, 401, { error: "signed_out" });
+    if (!same(String((req.query && req.query.k) || ""), now0)) return send(res, 404, { error: "not_found" });
     const { rows } = await pool.query("select data from docs where owner = 'tutor' and data->>'kind' = 'student'");
     const from = plus(new Date().toISOString().slice(0, 10), -1), BY = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
     const now = new Date().toISOString().replace(/[-:]/g, "").slice(0, 15) + "Z";

@@ -61,7 +61,7 @@
     return api(path, { method: method, headers: { "Content-Type": "application/json" }, body: text, signal: signal, keepalive: !signal && text.length < 60000 });
   }
   function flag(on) { try { on ? localStorage.setItem(SIGNED, "1") : localStorage.removeItem(SIGNED); } catch (e) {} }
-  function expired() { flag(false); location.reload(); return new Promise(function () {}); }
+  function expired() { flag(false); try { localStorage.removeItem(MIRROR); } catch (e) {} location.reload(); return new Promise(function () {}); }
   function mirror() { try { return JSON.parse(localStorage.getItem(MIRROR) || "null"); } catch (e) { return null; } }
   function setMirror(o) { try { localStorage.setItem(MIRROR, JSON.stringify(o)); } catch (e) {} }
 

@@ -490,12 +490,13 @@ const LEVELS = {
 const PINYIN = { all: "Pinyin on everything", words: "Pinyin on new words only", none: "No pinyin" };
 const PY_DEFAULT = { new: "all", hsk1: "all", hsk2: "all", hsk3: "words", hsk4: "words", hsk5: "none", heritage: "all" };
 const ACCENTS = { ink: "#1F3A5F", red: "#A8322A", jade: "#1E6B57", plum: "#6B2F5B" };
+const accentOf = (k) => (typeof k === "string" && Object.prototype.hasOwnProperty.call(ACCENTS, k) ? ACCENTS[k] : ACCENTS.ink);
 const QUICK = { "Shorter": "Make the whole sheet shorter. Keep every word she taught, but cut explanations and sentences down.",
   "Simpler sentences": "Make the example sentences and practice questions simpler and shorter for this student.",
   "Harder": "Make the example sentences and practice questions a step harder for this student.",
   "More practice": "Add four more practice questions of different kinds on today's material.",
   "Warmer note": "Rewrite the opening note so it is warmer and more personal. Keep it short." };
-const levelName = s => s.levelUnset ? "Level not set yet" : LEVELS[s.level][0];
+const levelName = s => (s.levelUnset || !Object.prototype.hasOwnProperty.call(LEVELS, s.level) ? "Level not set yet" : LEVELS[s.level][0]);
 const emptyReview = () => ({ title: "", note: "", vocab: [], sentences: [], grammar: [], practice: [], homework: "" });
 
 /* ---------- example shown until the first real sheet exists (never saved) ---------- */
@@ -1105,7 +1106,7 @@ function handout(lesson, student, edit){
   const ln = (e, base) => `<div class="ln"><p class="zh"${say(e.hanzi)}${E(base + ".hanzi", "汉字")}>${esc(e.hanzi)}</p>${linePy && (edit || e.pinyin) ? `<p class="py"${E(base + ".pinyin", "pinyin")}>${esc(e.pinyin)}</p>` : ""}${edit || e.meaning ? `<p class="en"${E(base + ".meaning", "meaning")}>${esc(e.meaning)}</p>` : ""}${X(base)}</div>`;
   const h2 = (zh, en) => `<h2><span class="zh">${zh}</span><span>${en}</span></h2>`;
   const vocab = keep(r.vocab, v => v.hanzi), sents = keep(r.sentences, s => s.hanzi), gram = keep(r.grammar, g => g.pattern || g.explanation), prac = keep(r.practice, p => p.prompt);
-  let b = `<div class="sheet" style="--ac:${ACCENTS[st.accent] || ACCENTS.ink}" data-voice="${trad ? "zh-TW" : "zh-CN"}"><header class="top">`;
+  let b = `<div class="sheet" style="--ac:${accentOf(st.accent)}" data-voice="${trad ? "zh-TW" : "zh-CN"}"><header class="top">`;
   if (st.brand) b += `<p class="brand">${esc(st.brand)}</p>`;
   b += `<h1${E("title", "Title")}>${esc(r.title)}</h1><p class="meta">${student.name ? `<span>${esc(student.name)}</span>` : ""}<span>${esc(zhDate(lesson.date))}</span></p></header>`;
   b += `<div class="tools">${wordPy ? `<button type="button" data-t="py" data-label="pinyin">Hide pinyin</button>` : ""}<button type="button" data-t="en" data-label="meanings">Hide meanings</button>${vocab.length ? `<button type="button" data-t="cards">Flashcards</button>` : ""}</div>`;
@@ -1162,7 +1163,7 @@ async function buildPdf(l, s){
 async function buildDocx(l, s){
   await loadScript(XLIB.docx);
   const D = window.docx, st = settings(), r = l.review, trad = s.script === "traditional", wordPy = s.pinyin !== "none", linePy = s.pinyin === "all";
-  const ac = (ACCENTS[st.accent] || ACCENTS.ink).slice(1), mut = "66665F", NONE = { style: D.BorderStyle.NONE, size: 0, color: "FFFFFF" };
+  const ac = (accentOf(st.accent)).slice(1), mut = "66665F", NONE = { style: D.BorderStyle.NONE, size: 0, color: "FFFFFF" };
   const L = trad ? { w: "生詞", s: "句子", g: "語法", p: "練習", h: "作業" } : { w: "生词", s: "句子", g: "语法", p: "练习", h: "作业" };
   const tr = (text, o) => String(text == null ? "" : text).split("\n").map((t, i) => new D.TextRun(Object.assign({ text: t, break: i ? 1 : 0 }, o)));
   const P = (text, run, para) => new D.Paragraph(Object.assign({ children: tr(text, run) }, para));
@@ -1333,7 +1334,7 @@ function viewSheets(){
     <div id="sheetrows">${sheetRows()}</div></div>`;
 }
 // Notes students sent (answers, questions for class) that the tutor hasn't marked as read.
-const unreadNotes = sid => ((S.inbox || {})[sid] || []).filter(n => n && (settings().seenNotes || []).indexOf(n.id) < 0);
+const unreadNotes = sid => { const l = (S.inbox || {})[sid]; return (Array.isArray(l) ? l : []).filter(n => isObj(n) && (settings().seenNotes || []).indexOf(String(n.id).slice(0, 40)) < 0); };
 const unreadAll = () => students().reduce((n, s) => n + unreadNotes(s.id).length, 0);
 function loadInbox(){
   if (!portal()) return;
@@ -1388,7 +1389,7 @@ function viewToday(){
     ${!anyTimes ? `<div class="card"><h2>When do you teach them?</h2><p class="hint">Give each student their usual time and this page shows your week: who is next, what is planned, and which classes still need a review sheet.</p>
       <div class="chips">${unset.map(s => `<button class="pick" data-act="student-times" data-id="${s.id}">${esc(s.name)}</button>`).join("")}</div></div>` : `<details class="card setup"><summary>Calendar and class times</summary>
       ${feed ? `<p class="hint">Subscribe once and your phone's calendar follows this page on its own: moved classes, cancelled days and one-off classes included.</p>
-        <div class="actions"><a class="btn" href="${esc(feed)}">Subscribe in Apple Calendar</a><button class="btn quiet" data-act="cal-copy">Copy the address</button></div>
+        <div class="actions"><a class="btn" href="${esc(feed)}">Subscribe in Apple Calendar</a><button class="btn quiet" data-act="cal-copy">Copy the address</button><button class="btn quiet" data-act="cal-reset">Reset the address</button></div>
         <p class="hint">When the phone asks, switch off Remove Alerts to keep the reminder 15 minutes before. The phone checks for changes on its own timer, so a change can take up to an hour or so to show. If you added classes from a file before, delete those from your calendar first or they will show twice.</p>`
       : `<p class="hint">Puts every class into your calendar, repeating weekly, with an alert 15 minutes before. Do it again after you change a time.</p><div class="actions"><button class="btn" data-act="cal-export">Add my classes to Calendar</button></div>`}
       ${unset.length ? `<p style="margin-top:6px">No class time yet:</p><div class="chips">${unset.map(s => `<button class="pick" data-act="student-times" data-id="${s.id}">${esc(s.name)}</button>`).join("")}</div>` : ""}</details>`}</div>`;
@@ -1469,16 +1470,29 @@ const portal = () => (window.kehouLocal && window.kehouLocal.portal && window.ke
 function portalLoad(sid){
   const P = portal(); if (!P) return;
   S.portal[sid] = Object.assign(S.portal[sid] || {}, { loading: true, err: "" });
-  P.get(sid).then(r => { S.portal[sid] = { token: r.token, code: r.code, slug: r.slug, own: r.own || {} }; }, () => { S.portal[sid] = { err: "Couldn't load this just now." }; }).then(() => { if (S.view === "student" && S.studentId === sid) render(); });
+  P.get(sid).then(r => { S.portal[sid] = { token: r.token, code: r.code, slug: r.slug, own: tidyOwn(r.own) }; }, () => { S.portal[sid] = { err: "Couldn't load this just now." }; }).then(() => { if (S.view === "student" && S.studentId === sid) render(); });
+}
+// Whatever a student's records contain, this card must still draw, and the controls for their link must stay reachable.
+const isObj = x => !!x && typeof x === "object" && !Array.isArray(x);
+function tidyOwn(own){
+  own = isObj(own) ? own : {}; const o = k => (isObj(own[k]) ? own[k] : {}), arr = v => (Array.isArray(v) ? v.filter(isObj) : []);
+  return { cards: { items: arr(o("cards").items) }, notes: { items: arr(o("notes").items) }, duo: { entries: arr(o("duo").entries) },
+    progress: { box: isObj(o("progress").box) ? o("progress").box : {}, days: isObj(o("progress").days) ? o("progress").days : {} },
+    duolink: isObj(own.duolink) && typeof own.duolink.user === "string" ? Object.assign({}, own.duolink, { days: isObj(own.duolink.days) ? own.duolink.days : {}, courses: arr(own.duolink.courses) }) : null };
 }
 function portalCard(s, ls){
+  try { return portalCardInner(s, ls); }
+  catch (e) { return `<div class="card" id="portal"><h2>${esc(s.name || "This student")}'s side</h2><p class="err">Their activity can't be shown right now.</p>
+    <div class="actions"><button class="btn sm" data-act="portal-load">Try again</button><button class="btn sm" data-act="portal-make">Replace their link</button><button class="btn sm" data-act="portal-off">Turn off their side</button></div></div>`; }
+}
+function portalCardInner(s, ls){
   if (!portal() || s.example) return "";
   const p = S.portal[s.id]; if (!p) { portalLoad(s.id); }
   const st = S.portal[s.id], name = esc(s.name || "this student"), sheets = ls.filter(l => !l.prep), on = sheets.filter(l => l.shared).length;
   const side = s.id ? `<p class="hint" style="margin-bottom:6px">Step into ${name}'s side to see it as they do, and change it for them.</p><div class="actions">${[["today", "首页 Home"], ["sheets", "讲义 Sheets"], ["practice", "练习 Practice"], ["mine", "自学 On my own"]].map(t => `<a class="btn sm" href="s?as=${encodeURIComponent(s.id)}&tab=${t[0]}">${t[1]}</a>`).join("")}</div>` : "";
   let h = `<div class="card" id="portal"><h2>${name}'s side</h2>${side}`;
   if (st.loading && st.token === undefined) return h + `<p class="hint">Loading…</p></div>`;
-  if (st.err) return h + `<p class="err">${esc(st.err)}</p><div class="actions"><button class="btn sm" data-act="portal-load">Try again</button></div></div>`;
+  if (st.err) return h + `<p class="err">${esc(st.err)}</p><div class="actions"><button class="btn sm" data-act="portal-load">Try again</button><button class="btn sm" data-act="portal-make">Replace their link</button><button class="btn sm" data-act="portal-off">Turn off their side</button></div></div>`;
   if (!st.token) return h + `<p class="hint">${name} can't open it yet. Their side is a private page: the sheets you choose to share, six kinds of practice built from them, a list for their own words, and their Duolingo streak if they connect it. They open it with a link, or with a short code at the front door. There is nothing to install.</p>
     <div class="actions"><button class="btn" data-act="portal-make">Create ${name}'s link</button></div></div>`;
   const own = st.own || {}, pr = own.progress || {}, box = pr.box || {}, days = Object.keys(pr.days || {}).sort(), cards = (own.cards || {}).items || [], duo = ((own.duo || {}).entries || [])[0], dl = own.duolink;
@@ -1672,10 +1686,11 @@ const ACT = {
     if (!s || !/^\d{4}-\d{2}-\d{2}$/.test(nd || "") || !validTime(nt) || nd < today()) { toast("Pick the student, day and time."); return "norender"; }
     (s.extras = s.extras || []).push({ id: newId("k"), date: nd, time: nt, mins }); save(s.id); S.addClass = false; toast("Class added.");
   },
+  "cal-reset"(){ fetch("api/calendar", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: "{}" }).then(r => (r.ok ? r.json() : Promise.reject())).then(j => { S.calKey = j.k; toast("New address made. The old one has stopped working, so subscribe again on your phone."); render(); }, () => toast("Couldn't reset it. Check your connection.")); return "norender"; },
   "cal-copy"(){ const t = "webcal://" + location.host + "/api/calendar?k=" + S.calKey;
     (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => toast("Address copied."), () => toast("Couldn't copy. Use the Subscribe button instead.")); return "norender"; },
   "inbox-open"(sid){ S.studentId = sid; S.view = "student"; window.scrollTo(0, 0); },
-  "notes-read"(){ const st = settings(), ids = unreadNotes(S.studentId).map(n => n.id);
+  "notes-read"(){ const st = settings(), ids = unreadNotes(S.studentId).map(n => String(n.id).slice(0, 40));
     st.seenNotes = (st.seenNotes || []).concat(ids).slice(-400); save("settings"); toast("Marked as read. They stay on this page under Notes."); },
   "notes-topic"(){ const ns = unreadNotes(S.studentId); if (!ns.length) return;
     S.prepTopic = [S.prepTopic.trim(), "They asked to go over: " + ns.map(n => String(n.text).trim()).join("; ")].filter(Boolean).join("\n");

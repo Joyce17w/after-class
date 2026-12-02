@@ -1,0 +1,30 @@
+// What a student's own records may contain. Anything a student's browser sends is rebuilt into this shape
+// before it is stored, so a record can never hold something the pages don't expect.
+const str = (v, max) => (typeof v === "string" ? v : typeof v === "number" ? String(v) : "").slice(0, max);
+const int = (v, max) => { const n = Math.round(Number(v)); return Number.isFinite(n) && n >= 0 ? Math.min(n, max) : 0; };
+const list = (v, max) => (Array.isArray(v) ? v : []).filter((x) => x && typeof x === "object" && !Array.isArray(x)).slice(0, max);
+const day = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(v) ? v : "");
+const IMG = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
+const HOME = ["due", "week", "latest", "word", "duo"];
+
+const SHAPE = {
+  cards: (d) => ({ items: list(d.items, 800).map((c) => ({ id: str(c.id, 40), h: str(c.h, 40), p: str(c.p, 80), m: str(c.m, 160) })).filter((c) => c.h) }),
+  notes: (d) => ({ items: list(d.items, 60).map((n) => ({ id: str(n.id, 40), date: day(n.date), kind: n.kind === "hw" ? "hw" : "q", sheet: str(n.sheet, 200), title: str(n.title, 200), text: str(n.text, 2000) })).filter((n) => n.id && n.text) }),
+  duo: (d) => ({ entries: list(d.entries, 40).map((e, i) => ({ id: str(e.id, 40), date: day(e.date), streak: int(e.streak, 100000), xp: int(e.xp, 100000000),
+    img: i < 3 && typeof e.img === "string" && e.img.length <= 600000 && IMG.test(e.img) ? e.img : "" })).filter((e) => e.id) }),
+  progress: (d) => {
+    const box = {}, days = {}, b = d.box && typeof d.box === "object" && !Array.isArray(d.box) ? d.box : {}, dd = d.days && typeof d.days === "object" && !Array.isArray(d.days) ? d.days : {};
+    Object.keys(b).slice(0, 3000).forEach((k) => { const v = b[k]; if (k.length <= 60 && k.slice(0, 2) === "w:" && v && typeof v === "object") box[k] = { b: int(v.b, 5), due: int(v.due, 1e14) }; });
+    Object.keys(dd).filter(day).slice(-200).forEach((k) => { days[k] = int(dd[k], 100000); });
+    return { box, days };
+  },
+  prefs: (d) => {
+    const pick = (v) => (Array.isArray(v) ? v : []).filter((k, n, a) => HOME.indexOf(k) >= 0 && a.indexOf(k) === n);
+    return { order: pick(d.order), hidden: pick(d.hidden) };
+  },
+};
+// Bytes each record may take once stored. Together they stay well under what one response can carry.
+const LIMIT = { cards: 300e3, progress: 400e3, duo: 2000e3, notes: 250e3, prefs: 2e3 };
+const KNOWN = Object.keys(LIMIT).concat("duolink");
+
+module.exports = { SHAPE, LIMIT, KNOWN };
