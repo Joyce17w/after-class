@@ -10,8 +10,10 @@
     "ios": "sh tools/www.sh && npx cap sync ios && npx cap open ios"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.15.0",
     "@capacitor/cli": "^8.6.3",
     "@capacitor/core": "^9.0.0",
-    "@capacitor/ios": "^9.0.0"
+    "@capacitor/ios": "^9.0.0",
+    "pg": "^8.23.1"
   }
 }

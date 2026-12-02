@@ -4,6 +4,10 @@
 //   sample    - drafting, through the Anthropic API with the key saved on this device
 //   downloads - saving or sharing a finished file
 // Everything else (students, sheets, settings) is kept by the app in this browser's storage.
+//
+// When the site is served with its own server (the functions in api/), it uses that instead:
+// you sign in once, students and sheets are kept in the account's database, and drafting
+// goes through the server, so no key is typed into the device.
 (function () {
   if (window.claude && window.claude.use) return;
 
@@ -47,13 +51,103 @@
     return { code: "failed", message: msg };
   }
 
-  async function run(input, opts) {
-    opts = opts || {};
-    var key = getKey();
-    if (!key) throw { code: "no_key" };
-    var Anthropic = await loadSdk();
-    var client = new Anthropic({ apiKey: key, dangerouslyAllowBrowser: true });
+  // ---------- account mode: sign-in, storage and drafting through this site's server ----------
+  var MIRROR = "kehou-cloud", SIGNED = "kehou-signed";
+  var cloud = false, cache = null;
+  function api(path, o) { return fetch(path, Object.assign({ credentials: "same-origin", cache: "no-store" }, o)); }
+  function send(method, path, body, signal) {
+    return api(path, { method: method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}), signal: signal });
+  }
+  function flag(on) { try { on ? localStorage.setItem(SIGNED, "1") : localStorage.removeItem(SIGNED); } catch (e) {} }
+  function expired() { flag(false); location.reload(); return new Promise(function () {}); }
+  function mirror() { try { return JSON.parse(localStorage.getItem(MIRROR) || "null"); } catch (e) { return null; } }
+  function setMirror(o) { try { localStorage.setItem(MIRROR, JSON.stringify(o)); } catch (e) {} }
 
+  function askSignIn() {
+    return new Promise(function (done) {
+      function show() {
+        var box = document.createElement("div");
+        box.id = "signin";
+        box.innerHTML = '<style>#signin{position:fixed;inset:0;z-index:1000;background:#FBF7EE;display:grid;place-items:center;padding:24px;font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#1A1915}' +
+          '#signin form{width:100%;max-width:340px;display:grid;gap:14px}#signin h1{font-size:26px;margin:0;font-weight:650}#signin p{margin:0;color:#5E5A50}' +
+          '#signin input{font:inherit;padding:12px 14px;border:1.5px solid #CFC8B8;border-radius:10px;background:#fff;width:100%;box-sizing:border-box}' +
+          '#signin button{font:inherit;font-weight:600;padding:12px 14px;border:0;border-radius:10px;background:#DC4733;color:#fff;cursor:pointer}' +
+          '#signin button:disabled{opacity:.6}#signin input:focus-visible,#signin button:focus-visible{outline:3px solid #1B7560;outline-offset:2px}#signin .err{color:#B3261E;min-height:1.5em}</style>' +
+          '<form><h1>课后 After-Class</h1><p>Sign in to open your students and sheets.</p>' +
+          '<input type="text" name="username" value="tutor" autocomplete="username" hidden>' +
+          '<label>Password<input type="password" name="password" autocomplete="current-password" required></label>' +
+          '<button type="submit">Sign in</button><p class="err" role="alert"></p></form>';
+        document.body.appendChild(box);
+        var form = box.querySelector("form"), err = box.querySelector(".err"), btn = box.querySelector("button"), pw = form.password;
+        pw.focus();
+        form.addEventListener("submit", function (ev) {
+          ev.preventDefault(); btn.disabled = true; err.textContent = "";
+          send("POST", "api/session", { password: pw.value }).then(function (r) {
+            if (r.ok) { flag(true); box.remove(); done(true); return; }
+            btn.disabled = false;
+            err.textContent = r.status === 401 ? "That password isn't right." : r.status === 429 ? "Too many tries. Wait 15 minutes, then try again." : "Sign-in isn't working right now. Try again in a minute.";
+            pw.select();
+          }, function () { btn.disabled = false; err.textContent = "No connection. Check the internet and try again."; });
+        });
+      }
+      document.body ? show() : document.addEventListener("DOMContentLoaded", show);
+    });
+  }
+
+  // Resolves true when this page has a server and the tutor is signed in.
+  var ready = (/^https?:$/.test(location.protocol)
+    ? api("api/session").then(function (r) {
+        return r.ok && /json/.test(r.headers.get("content-type") || "") ? r.json() : null;
+      }).then(function (s) {
+        if (!s || s.app !== "after-class" || !s.ready) return false;
+        if (s.signedIn) { flag(true); return true; }
+        return askSignIn();
+      }, function () { try { return localStorage.getItem(SIGNED) === "1" && !!mirror(); } catch (e) { return false; } })
+    : Promise.resolve(false)
+  ).then(function (v) { cloud = !!v; return cloud; });
+
+  // The same shape the app already uses for account storage inside Claude.
+  var collection = {
+    limit: function () { return collection; },
+    get: async function () {
+      var all;
+      try {
+        var r = await api("api/docs");
+        if (r.status === 401) return expired();
+        if (!r.ok) throw 0;
+        all = {}; (await r.json()).docs.forEach(function (d) { all[d.id] = d.data; });
+        setMirror(all);
+      } catch (e) {
+        all = mirror();            // offline: show the last copy this device saw
+        if (!all) throw { code: "offline" };
+      }
+      cache = all;
+      return { docs: Object.keys(all).map(function (id) { return { id: id, data: function () { return all[id]; } }; }) };
+    },
+    doc: function (id) {
+      var path = "api/docs?id=" + encodeURIComponent(id);
+      return {
+        set: async function (data) {
+          var r = await send("PUT", path, { data: data });
+          if (r.status === 401) return expired();
+          if (!r.ok) throw { code: "failed" };
+          if (cache) { cache[id] = data; setMirror(cache); }
+        },
+        delete: async function () {
+          var r = await send("DELETE", path);
+          if (r.status === 401) return expired();
+          if (!r.ok) throw { code: "failed" };
+          if (cache) { delete cache[id]; setMirror(cache); }
+        }
+      };
+    }
+  };
+  var account = {
+    db: { collection: function () { return collection; } },
+    user: { id: function () { return Promise.resolve("tutor"); } }
+  };
+
+  async function buildMessages(input, opts) {
     var messages = typeof input === "string"
       ? [{ role: "user", content: input }]
       : input.map(function (m) { return { role: m.role, content: m.content }; });
@@ -66,6 +160,48 @@
       parts.push({ type: "text", text: String(last.content) });
       last.content = parts;
     }
+    return messages;
+  }
+
+  async function runCloud(input, opts) {
+    var messages = await buildMessages(input, opts);
+    var body = { messages: messages, effort: EFFORT[opts.modelTier] || EFFORT.default };
+    if (JSON.stringify(body).length > 4200000) throw { code: "prompt_too_large" };
+    var r;
+    try { r = await send("POST", "api/draft", body, opts.signal); }
+    catch (e) { throw { code: opts.signal && opts.signal.aborted ? "cancelled" : "offline" }; }
+    if (r.status === 401) return expired();
+    if (r.status === 413) throw { code: "prompt_too_large" };
+    if (!r.ok) { var j = null; try { j = await r.json(); } catch (e) {} throw { code: (j && j.error) || "failed" }; }
+    var reader = r.body.getReader(), dec = new TextDecoder(), buf = "", text = "", end = null;
+    try {
+      for (;;) {
+        var step = await reader.read();
+        if (step.done) break;
+        buf += dec.decode(step.value, { stream: true });
+        var i;
+        while ((i = buf.indexOf("\n")) >= 0) {
+          var ln = buf.slice(0, i); buf = buf.slice(i + 1);
+          if (!ln) continue;
+          var o = JSON.parse(ln);
+          if (o.d) { text += o.d; if (opts.onText) { try { opts.onText({ text: text, delta: o.d }); } catch (e) {} } }
+          else end = o;
+        }
+      }
+    } catch (e) { throw { code: opts.signal && opts.signal.aborted ? "cancelled" : "offline" }; }
+    if (!end) throw { code: "offline" };
+    if (end.error) throw { code: end.error };
+    return { text: text, truncated: !!end.truncated };
+  }
+
+  async function run(input, opts) {
+    opts = opts || {};
+    if (cloud) return runCloud(input, opts);
+    var key = getKey();
+    if (!key) throw { code: "no_key" };
+    var Anthropic = await loadSdk();
+    var client = new Anthropic({ apiKey: key, dangerouslyAllowBrowser: true });
+    var messages = await buildMessages(input, opts);
 
     var text = "";
     try {
@@ -128,17 +264,24 @@
   };
 
   var services = { sample: sample, downloads: downloads };
-  window.claude = { use: function (name) { return Promise.resolve(services[name] || null); } };
+  window.claude = { use: function (name) { return ready.then(function (on) { return services[name] || (on && account[name]) || null; }); } };
 
   // ---------- "This device" card on the My style page ----------
   var esc = function (s) { return String(s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); };
   var note = "";
+  function everything() { return cloud ? JSON.stringify(cache || {}) : (localStorage.getItem(DATA) || "{}"); }
   function count() {
-    try { var o = JSON.parse(localStorage.getItem(DATA) || "{}"), n = 0; for (var k in o) if (o[k] && o[k].kind === "lesson") n++; return n; } catch (e) { return 0; }
+    try { var o = JSON.parse(everything()), n = 0; for (var k in o) if (o[k] && o[k].kind === "lesson") n++; return n; } catch (e) { return 0; }
   }
   window.kehouLocal = {
-    hasKey: function () { return !!getKey(); },
+    hasKey: function () { return cloud || !!getKey(); },
     card: function () {
+      if (cloud) return '<div class="card" id="local-card"><h2>Your account</h2>' +
+        '<p class="hint">You\'re signed in. Students and sheets are saved to your account, so they are the same on every device you sign in on. Drafting is included; there is no key to add.</p>' +
+        '<div class="actions"><button class="btn sm" data-local="backup">Save a backup</button>' +
+        '<label class="btn sm" style="cursor:pointer">Bring in a backup<input id="local-restore" type="file" accept="application/json,.json" hidden></label>' +
+        '<button class="btn sm" data-local="signout">Sign out</button></div>' +
+        (note ? '<p class="hint" role="status">' + esc(note) + "</p>" : "") + "</div>";
       var k = getKey();
       return '<div class="card" id="local-card"><h2>This device</h2>' +
         '<label class="f">Anthropic API key, for drafting<input id="local-key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="' + (k ? "Saved. Paste a new key to replace it." : "sk-ant-…") + '"></label>' +
@@ -183,6 +326,13 @@
       el.files[0].text().then(function (t) {
         var inc = JSON.parse(t), cur = {};
         if (!inc || typeof inc !== "object" || Array.isArray(inc)) throw 0;
+        if (cloud) {
+          var ids = Object.keys(inc).filter(function (k) { return inc[k] && typeof inc[k] === "object" && (k === "settings" || inc[k].kind); });
+          if (!ids.length) throw 0;
+          repaint("Bringing in " + ids.length + " items…");
+          return ids.reduce(function (p, id) { return p.then(function () { return collection.doc(id).set(inc[id]); }); }, Promise.resolve())
+            .then(function () { location.reload(); }, function () { repaint("Some of the backup couldn't be saved. Check the connection and try again."); });
+        }
         try { cur = JSON.parse(localStorage.getItem(DATA) || "{}"); } catch (e) {}
         var n = 0;
         for (var k in inc) if (inc[k] && typeof inc[k] === "object" && (k === "settings" || inc[k].kind)) { cur[k] = inc[k]; n++; }
@@ -197,9 +347,15 @@
     if (!b) return;
     var act = b.getAttribute("data-local");
     if (act === "forget") { setKey(""); repaint("Key removed from this device."); }
+    if (act === "signout") {
+      send("DELETE", "api/session").then(function () {
+        flag(false); try { localStorage.removeItem(MIRROR); } catch (e) {}
+        location.reload();
+      }, function () { repaint("Couldn't sign out. Check the connection."); });
+    }
     if (act === "backup") {
       var d = new Date(), stamp = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
-      downloads.save({ filename: "after-class backup " + stamp + ".json", data: localStorage.getItem(DATA) || "{}" })
+      downloads.save({ filename: "after-class backup " + stamp + ".json", data: everything() })
         .then(function () { repaint("Backup saved (" + count() + " sheets)."); }, function () {});
     }
   });
