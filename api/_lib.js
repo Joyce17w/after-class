@@ -19,6 +19,7 @@ function db() {
     alter table student_links add column if not exists code text unique;
     alter table student_links add column if not exists slug text unique;
     alter table login_fails add column if not exists kind text not null default 'tutor';
+    alter table login_fails add column if not exists ip text not null default '';
   `).catch((e) => { made = null; throw e; });
   return made.then(() => pool);
 }
@@ -55,13 +56,32 @@ function write(req, res, cookie, name) {
 // The tutor: returns "tutor" or null.
 const who = (req) => (read(req, COOKIE) === "tutor" ? "tutor" : null);
 const setCookie = (req, res, name) => write(req, res, COOKIE, name);
-// A student: the cookie holds their student id. Returns the id or null.
+// A student: the cookie holds their student id and a stamp of the link it was opened with,
+// so replacing a student's link also signs out every browser that used the old one.
 const b64 = (s) => Buffer.from(String(s), "utf8").toString("base64url");
-function whichStudent(req) {
-  const v = read(req, STUDENT);
-  try { return v ? Buffer.from(v, "base64url").toString("utf8") : null; } catch (e) { return null; }
+const stampOf = (token) => crypto.createHash("sha256").update(String(token)).digest("base64url").slice(0, 16);
+function studentCookie(req) {
+  const [idPart, stamp] = String(read(req, STUDENT) || "").split("~");
+  if (!idPart || !stamp) return null;
+  try { return { id: Buffer.from(idPart, "base64url").toString("utf8"), stamp }; } catch (e) { return null; }
 }
-const setStudent = (req, res, id) => write(req, res, STUDENT, id ? b64(id) : null);
+// True when the student's cookie was made from the link that is current now.
+const stampOk = (req, token) => { const c = studentCookie(req); return !!(c && token && same(c.stamp, stampOf(token))); };
+// Wrong sign-in tries are counted per address, with a wider cap overall, so one person guessing can't lock everyone out.
+const ipOf = (req) => String(req.headers["x-real-ip"] || String(req.headers["x-forwarded-for"] || "").split(",")[0] || (req.socket && req.socket.remoteAddress) || "").trim().slice(0, 64);
+async function tooManyTries(pool, kind, ip, perIp, overall) {
+  const { rows } = await pool.query("select count(*) filter (where ip = $2)::int as mine, count(*)::int as all from login_fails where kind = $1 and at > now() - interval '15 minutes'", [kind, ip]);
+  return rows[0].mine >= perIp || rows[0].all >= overall;
+}
+async function countTry(pool, kind, ip) {
+  await pool.query("insert into login_fails (kind, ip) values ($1, $2)", [kind, ip]);
+  await pool.query("delete from login_fails where at < now() - interval '1 day'");
+}
+function whichStudent(req) {
+  const c = studentCookie(req);
+  return c ? c.id : null;
+}
+const setStudent = (req, res, id, token) => write(req, res, STUDENT, id && token ? b64(id) + "~" + stampOf(token) : null);
 // Where a student's own things (their words, practice record, Duolingo check-ins) are kept.
 const studentOwner = (id) => "s:" + id;
 
@@ -111,4 +131,4 @@ function guard(req, res) {
   return me;
 }
 
-module.exports = { okSlug, giveSlug, acting, newCode, db, who, setCookie, whichStudent, setStudent, studentOwner, send, same, guard, ownRequest, isSetUp };
+module.exports = { stampOk, ipOf, tooManyTries, countTry, okSlug, giveSlug, acting, newCode, db, who, setCookie, whichStudent, setStudent, studentOwner, send, same, guard, ownRequest, isSetUp };

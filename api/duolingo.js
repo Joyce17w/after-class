@@ -2,7 +2,7 @@
 // POST {username}   connect a public Duolingo profile by its username
 // POST {}           check the connected profile again
 // DELETE            disconnect
-const { db, send, acting, ownRequest } = require("./_lib");
+const { db, send, acting, ownRequest, stampOk } = require("./_lib");
 const duo = require("./_duo");
 
 module.exports = async (req, res) => {
@@ -12,8 +12,8 @@ module.exports = async (req, res) => {
   const id = me.id;
   try {
     const pool = await db();
-    const on = await pool.query("select 1 from student_links where student_id = $1", [id]);
-    if (!on.rows[0] && !me.admin) return send(res, 401, { error: "link_off" });
+    const on = await pool.query("select token from student_links where student_id = $1", [id]);
+    if (!me.admin && (!on.rows[0] || !stampOk(req, on.rows[0].token))) return send(res, 401, { error: "link_off" });
     if (req.method === "DELETE") { await duo.drop(pool, id); return send(res, 200, { duo: null }); }
     if (req.method !== "POST") return send(res, 405, { error: "method" });
     const typed = req.body && req.body.username;

@@ -6,7 +6,7 @@
 // The tutor can open any student's side with ?as=<student id>: the same view, plus the sheets not yet shared,
 // and PUT ?doc=share {id, shared} to put a sheet on, or take it off, the student's side.
 // A student never receives the tutor's class notes, plans, or notes about them.
-const { db, send, acting, setStudent, studentOwner, ownRequest } = require("./_lib");
+const { db, send, acting, setStudent, studentOwner, ownRequest, stampOk, ipOf, tooManyTries, countTry } = require("./_lib");
 
 const LIMIT = { cards: 300e3, progress: 400e3, duo: 2500e3, notes: 200e3, prefs: 20e3 };
 
@@ -21,19 +21,15 @@ module.exports = async (req, res) => {
         if (token.length < 20 || token.length > 100) return send(res, 401, { error: "bad_link" });
         const { rows } = await pool.query("select student_id from student_links where token = $1", [token]);
         if (!rows[0]) return send(res, 401, { error: "bad_link" });
-        setStudent(req, res, rows[0].student_id);
+        setStudent(req, res, rows[0].student_id, token);
         return send(res, 200, { ok: true });
       }
       // A typed code is short, so wrong tries are counted.
-      const tries = await pool.query("select count(*)::int as n from login_fails where kind = 'student' and at > now() - interval '15 minutes'");
-      if (tries.rows[0].n >= 20) return send(res, 429, { error: "too_many" });
-      const { rows } = code.length === 8 ? await pool.query("select student_id, slug from student_links where code = $1", [code]) : { rows: [] };
-      if (!rows[0]) {
-        await pool.query("insert into login_fails (kind) values ('student')");
-        await pool.query("delete from login_fails where at < now() - interval '1 day'");
-        return send(res, 401, { error: "bad_code" });
-      }
-      setStudent(req, res, rows[0].student_id);
+      const ip = ipOf(req);
+      if (await tooManyTries(pool, "student", ip, 12, 150)) return send(res, 429, { error: "too_many" });
+      const { rows } = code.length === 8 ? await pool.query("select student_id, slug, token from student_links where code = $1", [code]) : { rows: [] };
+      if (!rows[0]) { await countTry(pool, "student", ip); return send(res, 401, { error: "bad_code" }); }
+      setStudent(req, res, rows[0].student_id, rows[0].token);
       return send(res, 200, { ok: true, slug: rows[0].slug || "" });
     }
     if (req.method === "DELETE") { setStudent(req, res, null); return send(res, 200, { ok: true }); }
@@ -41,13 +37,14 @@ module.exports = async (req, res) => {
     if (!me) return send(res, 401, { error: "signed_out" });
     const id = me.id;
     // The student must still exist and, for the student, their side must still be switched on.
-    const on = await pool.query("select slug from student_links where student_id = $1", [id]);
+    const on = await pool.query("select slug, token from student_links where student_id = $1", [id]);
     // Someone else's address on a shared phone: ask for the code instead of showing the wrong student's page.
     const want = String((req.query && req.query.slug) || "");
     if (want && !me.admin && on.rows[0] && on.rows[0].slug !== want) return send(res, 401, { error: "other_student" });
     const st = await pool.query("select data from docs where owner = 'tutor' and id = $1 and data->>'kind' = 'student'", [id]);
     if (!st.rows[0]) return send(res, me.admin ? 404 : 401, { error: "link_off" });
-    if (!on.rows[0] && !me.admin) { setStudent(req, res, null); return send(res, 401, { error: "link_off" }); }
+    // The student's side must be switched on, and their browser must have come in through the link that is current now.
+    if (!me.admin && (!on.rows[0] || !stampOk(req, on.rows[0].token))) { setStudent(req, res, null); return send(res, 401, { error: "link_off" }); }
     const owner = studentOwner(id);
 
     if (req.method === "GET") {
@@ -57,8 +54,8 @@ module.exports = async (req, res) => {
       const ls = await pool.query(
         "select id, data from docs where owner = 'tutor' and data->>'kind' = 'lesson' and data->>'studentId' = $1 and coalesce(data->>'prep', '') <> 'true' and coalesce(data->>'example', '') <> 'true'", [id]);
       const own = await pool.query("select id, data from docs where owner = $1", [owner]);
-      const mine = {};
-      own.rows.forEach((r) => { mine[r.id] = r.data; });
+      const mine = Object.create(null);
+      own.rows.forEach((r) => { if (Object.prototype.hasOwnProperty.call(LIMIT, r.id) || r.id === "duolink") mine[r.id] = r.data; });
       const sheet = (r) => ({ id: r.id, date: r.data.date || "", extra: r.data.extra === true, review: r.data.review || {} });
       const byDate = (a, b) => (a.date < b.date ? 1 : -1);
       const out = {
@@ -79,7 +76,8 @@ module.exports = async (req, res) => {
           [String((data && data.id) || ""), id, data && data.shared ? "true" : "false"]);
         return send(res, r.rowCount ? 200 : 404, { ok: !!r.rowCount });
       }
-      if (!LIMIT[doc] || !data || typeof data !== "object" || Array.isArray(data)) return send(res, 400, { error: "bad_request" });
+      // Only the named records exist; "constructor" and the like are not record names.
+      if (!Object.prototype.hasOwnProperty.call(LIMIT, doc) || !data || typeof data !== "object" || Array.isArray(data)) return send(res, 400, { error: "bad_request" });
       const text = JSON.stringify(data);
       if (text.length > LIMIT[doc]) return send(res, 413, { error: "too_big" });
       await pool.query("insert into docs (owner, id, data) values ($1, $2, $3) on conflict (owner, id) do update set data = excluded.data, updated_at = now()", [owner, doc, text]);

@@ -21,7 +21,12 @@ module.exports = async (req, res) => {
       return send(res, 200, { ok: true });
     }
     if (req.method === "DELETE") {
-      await pool.query("delete from docs where owner = $1 and id = $2", [me, id]);
+      const gone = await pool.query("delete from docs where owner = $1 and id = $2 returning data->>'kind' as kind", [me, id]);
+      // Deleting a student also closes their side and removes everything they kept there.
+      if (gone.rows[0] && gone.rows[0].kind === "student") {
+        await pool.query("delete from student_links where student_id = $1", [id]);
+        await pool.query("delete from docs where owner = $1", ["s:" + id]);
+      }
       return send(res, 200, { ok: true });
     }
     return send(res, 405, { error: "method" });

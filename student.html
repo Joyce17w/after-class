@@ -423,9 +423,10 @@ function vToday() {
 const HOME = { due: "Words to review", week: "My week", latest: "Latest from class", word: "Word of the day", duo: "Duolingo" };
 function homePrefs() {
   const p = D.own.prefs, keys = Object.keys(HOME);
-  const order = (Array.isArray(p.order) ? p.order : []).filter((k, n, a) => HOME[k] && a.indexOf(k) === n);
+  const has = (k) => typeof k === "string" && Object.prototype.hasOwnProperty.call(HOME, k);
+  const order = (Array.isArray(p.order) ? p.order : []).filter((k, n, a) => has(k) && a.indexOf(k) === n);
   keys.forEach((k) => { if (order.indexOf(k) < 0) order.push(k); });
-  return { order, hidden: (Array.isArray(p.hidden) ? p.hidden : []).filter((k) => HOME[k]) };
+  return { order, hidden: (Array.isArray(p.hidden) ? p.hidden : []).filter(has) };
 }
 
 function vSheets() {
@@ -528,7 +529,7 @@ function vMine() {
     <div class="row"><label class="f">Streak, in days<input id="d-streak" type="number" inputmode="numeric" min="0"></label><label class="f">Total XP (optional)<input id="d-xp" type="number" inputmode="numeric" min="0"></label></div>
     <label class="f" style="margin-top:8px">Screenshot (optional)<input id="d-img" type="file" accept="image/*"></label>
     <div style="margin-top:10px"><button class="btn plain" data-act="duo-add">Save check-in</button></div>
-    ${es.length ? `<div style="margin-top:10px">${es.map((e) => `<div class="duo">${e.img ? `<button class="x" style="padding:0;margin:0" data-act="img" data-id="${esc(e.id)}" aria-label="Open screenshot"><img src="${esc(e.img)}" alt=""></button>` : ""}<span class="grow"><b>${esc(String(e.streak))}-day streak</b>${e.xp ? ", " + esc(String(e.xp)) + " XP" : ""}<br><span class="mut small">${esc(nice(e.date))}</span></span><button class="x" data-act="duo-del" data-id="${esc(e.id)}" aria-label="Remove this check-in">×</button></div>`).join("")}</div>` : ""}</details></div>`;
+    ${es.length ? `<div style="margin-top:10px">${es.map((e) => `<div class="duo">${/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(e.img || "") ? `<button class="x" style="padding:0;margin:0" data-act="img" data-id="${esc(e.id)}" aria-label="Open screenshot"><img src="${esc(e.img)}" alt=""></button>` : ""}<span class="grow"><b>${esc(String(e.streak))}-day streak</b>${e.xp ? ", " + esc(String(e.xp)) + " XP" : ""}<br><span class="mut small">${esc(nice(e.date))}</span></span><button class="x" data-act="duo-del" data-id="${esc(e.id)}" aria-label="Remove this check-in">×</button></div>`).join("")}</div>` : ""}</details></div>`;
   const ns = D.own.notes.items;
   h += `<div class="box"><h2>For class</h2><p class="mut small">Something you want to ask, or go over next time? Jot it here whenever it comes up. There's no need to.</p>
     <textarea id="n-q" rows="3" aria-label="A note for your tutor"></textarea><div><button class="btn plain" data-act="note" data-id="q:">Send to my tutor</button></div>
@@ -785,7 +786,7 @@ const ACT = {
   },
   "duo-del"(id) { D.own.duo.entries = D.own.duo.entries.filter((e) => e.id !== id); keep("duo", true); },
   img(id) {
-    const e = D.own.duo.entries.find((x) => x.id === id); if (!e || !e.img) return false;
+    const e = D.own.duo.entries.find((x) => x.id === id); if (!e || !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(e.img || "")) return false;
     const ov = document.createElement("button"); ov.className = "view-img"; ov.style.border = "0"; ov.setAttribute("aria-label", "Close screenshot");
     const im = document.createElement("img"); im.src = e.img; im.alt = "Duolingo screenshot"; ov.appendChild(im);
     ov.addEventListener("click", () => ov.remove()); document.body.appendChild(ov); ov.focus();
