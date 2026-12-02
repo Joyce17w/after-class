@@ -1876,7 +1876,7 @@ document.addEventListener("input", ev => {
     s[f] = el.value; save(s.id); if (S.view === "lesson" && $("#pv")) mountSheet(); return;
   }
   const l = docs[S.lessonId]; if (!l) return;
-  if (el.hasAttribute("data-share")) { l.shared = el.checked; save(l.id); toast(el.checked ? "On their side now." : "Taken off their side."); return; }
+  if (el.hasAttribute("data-share")) { l.shared = el.checked; save(l.id); toast(el.checked ? "On their side now." : "Removed from their side. You still have it."); return; }
   if (el.hasAttribute("data-lbind")) { l[el.getAttribute("data-lbind")] = el.value; save(l.id); if (el.id === "f-date") mountSheet(); return; }
   if (el.hasAttribute("data-e")) {
     const p = el.getAttribute("data-e").split("."); let t = l;

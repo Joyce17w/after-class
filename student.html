@@ -507,7 +507,7 @@ function vSheets() {
   let h = `<h1>Class sheets</h1>`;
   const row = (sh, on) => { const n = ((sh.review.vocab) || []).filter((v) => v.hanzi).length;
     const b = `<button class="item" data-act="sheet" data-id="${esc(sh.id)}"><span class="d">${esc(nice(sh.date))}</span><span><b>${esc(sh.review.title || "Class review")}</b><span>${n ? n + (n === 1 ? " word" : " words") : ""}</span></span></button>`;
-    return D.admin ? `<div class="shr">${b}<button class="btn plain" data-act="share" data-id="${esc(sh.id)}">${on ? "Take off" : "Put on their side"}</button></div>` : b; };
+    return D.admin ? `<div class="shr">${b}<button class="btn plain" data-act="share" data-id="${esc(sh.id)}">${on ? "Remove" : "Put on their side"}</button></div>` : b; };
   if (!D.sheets.length) h += `<p class="sub">${D.admin ? "Nothing is on their side yet." : "Your review sheets will appear here after class."}</p>`;
   else h += `<div class="list">${D.sheets.map((sh) => row(sh, true)).join("")}</div>`;
   if (D.admin && D.hidden.length) h += `<h2 style="margin-top:28px">Not on their side</h2><p class="sub">Only you can see these.</p><div class="list">${D.hidden.map((sh) => row(sh, false)).join("")}</div>`;
@@ -876,7 +876,7 @@ const ACT = {
     const on = D.sheets.some((x) => x.id === id), from = on ? D.sheets : D.hidden, to = on ? D.hidden : D.sheets, sh = from.find((x) => x.id === id);
     if (!sh) return false;
     from.splice(from.indexOf(sh), 1); to.push(sh); to.sort((a, b) => (a.date < b.date ? 1 : -1));
-    call("PUT", "api/student?doc=share", { data: { id, shared: !on } }).then((r) => { if (!r.ok) throw 0; toast(on ? "Taken off their side." : "On their side now."); })
+    call("PUT", "api/student?doc=share", { data: { id, shared: !on } }).then((r) => { if (!r.ok) throw 0; toast(on ? "Removed from their side. You still have it on yours." : "On their side now."); })
       .catch(() => { toast("Couldn't save that. Check your connection."); loadedAt = 0; lastSave = 0; refresh(); });
   },
   note(id) {
