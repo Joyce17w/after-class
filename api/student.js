@@ -6,36 +6,46 @@
 // The tutor can open any student's side with ?as=<student id>: the same view, plus the sheets not yet shared,
 // and PUT ?doc=share {id, shared} to put a sheet on, or take it off, the student's side.
 // A student never receives the tutor's class notes, plans, or notes about them.
-const { db, send, acting, live, setStudent, studentOwner, ownRequest, stampOk, ipOf, attempt } = require("./_lib");
+const { seedDemo, demoCode } = require("./_demo");
+const { demoView, spaceOk, isDemo, setSpace, demoOn, feedKey, db, send, acting, live, setStudent, studentOwner, ownRequest, stampOk, ipOf, attempt } = require("./_lib");
 const { SHAPE, LIMIT, KNOWN, mergeProgress } = require("./_shape");
 
 module.exports = async (req, res) => {
   if (!ownRequest(req)) return send(res, 403, { error: "forbidden" });
   try {
-    const pool = await db();
     if (req.method === "POST") {
+      // A link or code is looked for among the real students first, then in the demo space.
+      const real = await db(req, "real"), demo = demoOn() ? await db(req, "demo") : null;
+      const enter = (space, row) => { setSpace(req, res, space); setStudent(req, res, row.student_id, row.token); return send(res, 200, { ok: true, slug: row.slug || "" }); };
       const token = String((req.body && req.body.token) || "");
       const code = String((req.body && req.body.code) || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
       if (token) {
         if (token.length < 20 || token.length > 100) return send(res, 401, { error: "bad_link" });
-        const { rows } = await pool.query("select student_id, slug from student_links where token = $1", [token]);
-        if (!rows[0]) return send(res, 401, { error: "bad_link" });
-        setStudent(req, res, rows[0].student_id, token);
-        return send(res, 200, { ok: true, slug: rows[0].slug || "" });
+        const q = "select student_id, slug, token from student_links where token = $1";
+        const a = (await real.query(q, [token])).rows[0]; if (a) return enter("", a);
+        const b = demo && (await demo.query(q, [token])).rows[0]; if (b) return enter("demo", b);
+        return send(res, 401, { error: "bad_link" });
       }
       // A typed code is short, so wrong tries are counted.
-      const r = await attempt(pool, "student", ipOf(req), 12, async (client) => {
+      const r = await attempt(real, "student", ipOf(req), 12, async (client) => {
         if (code.length !== 8) return null;
-        const found = await client.query("select student_id, slug, token from student_links where code = $1", [code]);
-        return found.rows[0] || null;
+        const q = "select student_id, slug, token from student_links where code = $1";
+        const found = await client.query(q, [code]);
+        if (found.rows[0]) return { space: "", row: found.rows[0] };
+        if (!demo) return null;
+        const dv = demoView(client);
+        if (code === demoCode()) await seedDemo(dv);
+        const d = await dv.query(q, [code]);
+        return d.rows[0] ? { space: "demo", row: d.rows[0] } : null;
       });
       if (r.blocked) return send(res, 429, { error: "too_many" });
       if (!r.got) return send(res, 401, { error: "bad_code" });
-      setStudent(req, res, r.got.student_id, r.got.token);
-      return send(res, 200, { ok: true, slug: r.got.slug || "" });
+      return enter(r.got.space, r.got.row);
     }
-    if (req.method === "DELETE") { setStudent(req, res, null); return send(res, 200, { ok: true }); }
+    if (req.method === "DELETE") { setStudent(req, res, null); setSpace(req, res, ""); return send(res, 200, { ok: true }); }
+    const pool = await db(req);
     const me = acting(req);
+    if (!spaceOk(req)) return send(res, 401, { error: "signed_out" });
     if (!me || (me.admin && !(await live(pool, req)))) return send(res, 401, { error: "signed_out" });
     const id = me.id;
     // The student must still exist and, for the student, their side must still be switched on.
@@ -71,6 +81,8 @@ module.exports = async (req, res) => {
         own: mine,
         ver,                                                   // when each record last changed, so a stale copy is never saved over a newer one
         slug: (on.rows[0] && on.rows[0].slug) || "",
+        cal: on.rows[0] ? feedKey(on.rows[0].token) : "", id,   // their calendar address: api/calendar?u=<id>&sk=<cal>
+        demo: isDemo(req) || undefined,
         replies: Object.fromEntries(Object.entries(s.replies && typeof s.replies === "object" && !Array.isArray(s.replies) ? s.replies : {}).slice(-80)
           .filter(([k, v]) => /^[A-Za-z0-9-]{1,40}$/.test(k) && v && typeof v === "object").map(([k, v]) => [String(k).slice(0, 40), { text: String(v.text || "").slice(0, 1000), seen: v.seen === true, at: Number(v.at) || 0 }])),
       };

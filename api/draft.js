@@ -26,7 +26,7 @@ function code(e, aborted) {
 module.exports = async (req, res) => {
   const me = guard(req, res); if (!me) return;
   if (req.method !== "POST") return send(res, 405, { error: "method" });
-  try { if (!(await live(await db(), req))) return send(res, 401, { error: "signed_out" }); } catch (e) { return send(res, 500, { error: "failed" }); }
+  try { if (!(await live(await db(req), req))) return send(res, 401, { error: "signed_out" }); } catch (e) { return send(res, 500, { error: "failed" }); }
   if (!process.env.ANTHROPIC_API_KEY) return send(res, 503, { error: "no_key" });
   const b = req.body || {};
   const ok = Array.isArray(b.messages) && b.messages.length && b.messages.every((m) =>

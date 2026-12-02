@@ -5,7 +5,7 @@ const { db, send, guard, live } = require("./_lib");
 module.exports = async (req, res) => {
   const me = guard(req, res); if (!me) return;
   try {
-    const pool = await db();
+    const pool = await db(req);
     if (!(await live(pool, req))) return send(res, 401, { error: "signed_out" });
     if (req.method === "GET") {
       const { rows } = await pool.query("select id, data from docs where owner = $1", [me]);

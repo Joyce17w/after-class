@@ -12,7 +12,7 @@ module.exports = async (req, res) => {
   const id = String((req.query && req.query.student) || "");
   if (!id || id.length > 200) return send(res, 400, { error: "bad_id" });
   try {
-    const pool = await db();
+    const pool = await db(req);
     if (!(await live(pool, req))) return send(res, 401, { error: "signed_out" });
     if (id === "_all") {      // every student's notes to the tutor, for the tutor's Today page
       if (req.method !== "GET") return send(res, 405, { error: "method" });

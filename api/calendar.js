@@ -1,12 +1,13 @@
 // The tutor's classes as a calendar a phone can subscribe to, so changes made in the app reach the calendar on their own.
 // GET ?link=1   (tutor, signed in)  the key that goes in the subscription address
 // GET ?k=<key>  (the calendar app)  every class: weekly ones repeating, cancelled days left out, one-off classes added
-// Times carry no time zone, so the calendar shows them at the same clock time the tutor typed.
+// GET ?u=<student id>&sk=<key>  (a student's calendar app)  that one student's classes, in the tutor's time zone
+// In the tutor's own feed, times carry no time zone, so the calendar shows them at the same clock time the tutor typed.
 const crypto = require("crypto");
-const { db, send, live, same, ownRequest } = require("./_lib");
+const { db, send, live, same, ownRequest, isDemo, demoOn, feedKey } = require("./_lib");
 
 // The key is made from the server's secret and a counter the tutor can bump ("Reset the address"), which retires the old address.
-const key = (n) => crypto.createHmac("sha256", process.env.SESSION_SECRET || "").update("calendar-feed" + (n ? ":" + n : "")).digest("base64url").slice(0, 32);
+const key = (n, demo) => crypto.createHmac("sha256", process.env.SESSION_SECRET || "").update((demo ? "demo-" : "") + "calendar-feed" + (n ? ":" + n : "")).digest("base64url").slice(0, 32);
 const turn = async (pool) => { const { rows } = await pool.query("select data->>'n' as n from docs where owner = 'sys' and id = 'calendar'"); return rows[0] ? Number(rows[0].n) || 0 : 0; };
 const p2 = (n) => String(n).padStart(2, "0");
 const E = (t) => String(t).replace(/([\;,])/g, "\\$1").replace(/\n/g, "\\n");
@@ -21,32 +22,46 @@ const plus = (date, n) => { const [y, mo, da] = date.split("-").map(Number); ret
 module.exports = async (req, res) => {
   if (!process.env.SESSION_SECRET) return send(res, 503, { error: "not_set_up" });
   try {
-    const pool = await db();
+    let pool = await db(req);
     if (req.method === "POST") {      // the tutor asks for a new address
       if (!ownRequest(req)) return send(res, 403, { error: "forbidden" });
       if (!(await live(pool, req))) return send(res, 401, { error: "signed_out" });
       const n = (await turn(pool)) + 1;
       await pool.query("insert into docs (owner, id, data) values ('sys', 'calendar', $1) on conflict (owner, id) do update set data = excluded.data, updated_at = now()", [JSON.stringify({ n })]);
-      return send(res, 200, { k: key(n) });
+      return send(res, 200, { k: key(n, isDemo(req)) });
     }
     if (req.method !== "GET") return send(res, 405, { error: "method" });
-    const now0 = key(await turn(pool));
-    if (req.query && req.query.link) return (await live(pool, req)) ? send(res, 200, { k: now0 }) : send(res, 401, { error: "signed_out" });
-    if (!same(String((req.query && req.query.k) || ""), now0)) return send(res, 404, { error: "not_found" });
-    const { rows } = await pool.query("select data from docs where owner = 'tutor' and data->>'kind' = 'student'");
+    const Q = req.query || {};
+    if (Q.link) return (await live(pool, req)) ? send(res, 200, { k: key(await turn(pool), isDemo(req)) }) : send(res, 401, { error: "signed_out" });
+    // A calendar app sends no sign-in, so the key alone says whose feed this is and which space it is in.
+    const real = await db(req, "real"), demo = demoOn() ? await db(req, "demo") : null;
+    let only = "", zone = "";
+    if (Q.u || Q.sk) {
+      const u = String(Q.u || "").slice(0, 200), sk = String(Q.sk || ""), q = "select token from student_links where student_id = $1";
+      const a = (await real.query(q, [u])).rows[0], b = demo && (await demo.query(q, [u])).rows[0];
+      if (a && same(sk, feedKey(a.token))) pool = real; else if (b && same(sk, feedKey(b.token))) pool = demo; else return send(res, 404, { error: "not_found" });
+      only = u;
+      const set = await pool.query("select data->>'tz' as tz from docs where owner = 'tutor' and id = 'settings'");
+      zone = set.rows[0] && /^[A-Za-z_]+(\/[A-Za-z0-9_+-]+){1,2}$/.test(set.rows[0].tz || "") ? ";TZID=" + set.rows[0].tz : "";
+    } else {
+      const k = String(Q.k || "");
+      if (same(k, key(await turn(real)))) pool = real; else if (demo && same(k, key(await turn(demo), true))) pool = demo; else return send(res, 404, { error: "not_found" });
+    }
+    const { rows } = only ? await pool.query("select data from docs where owner = 'tutor' and data->>'kind' = 'student' and id = $1", [only])
+      : await pool.query("select data from docs where owner = 'tutor' and data->>'kind' = 'student'");
     const from = plus(new Date().toISOString().slice(0, 10), -1), BY = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
     const now = new Date().toISOString().replace(/[-:]/g, "").slice(0, 15) + "Z";
-    const out = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//After-Class//EN", "CALSCALE:GREGORIAN", "X-WR-CALNAME:Mandarin classes", "REFRESH-INTERVAL;VALUE=DURATION:PT30M", "X-PUBLISHED-TTL:PT30M"];
+    const out = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//After-Class//EN", "CALSCALE:GREGORIAN", "X-WR-CALNAME:" + (only ? "Chinese classes" : "Mandarin classes"), "REFRESH-INTERVAL;VALUE=DURATION:PT30M", "X-PUBLISHED-TTL:PT30M"];
     const loc = (x, s) => { const p = String(x.place || (x.where === "person" ? s.usual : "") || "").replace(/[\r\n]+/g, " ").trim().slice(0, 300); return p ? ["LOCATION:" + E(p)].concat(x.where !== "person" && /^https:\/\/\S+$/.test(p) ? ["URL:" + p] : []) : (x.where === "person" ? [] : ["LOCATION:Online"]); };
-    const ev = (uid, date, time, mins, name, extra) => out.push("BEGIN:VEVENT", "UID:" + uid + "@after-class", "DTSTAMP:" + now, "DTSTART:" + stampOf(date, time), "DTEND:" + stampOf(date, time, mins), ...extra,
-      "SUMMARY:" + E("Mandarin with " + name), "BEGIN:VALARM", "ACTION:DISPLAY", "DESCRIPTION:" + E("Mandarin with " + name), "TRIGGER:-PT15M", "END:VALARM", "END:VEVENT");
+    const ev = (uid, date, time, mins, name, extra) => out.push("BEGIN:VEVENT", "UID:" + uid + "@after-class", "DTSTAMP:" + now, "DTSTART" + zone + ":" + stampOf(date, time), "DTEND" + zone + ":" + stampOf(date, time, mins), ...extra,
+      "SUMMARY:" + E(only ? "Chinese class" : "Mandarin with " + name), "BEGIN:VALARM", "ACTION:DISPLAY", "DESCRIPTION:" + E(only ? "Chinese class" : "Mandarin with " + name), "TRIGGER:-PT15M", "END:VALARM", "END:VEVENT");
     rows.forEach(({ data: s }) => {
       if (!s || s.example) return;
       const name = s.name || "a student", skips = (Array.isArray(s.skips) ? s.skips : []).filter(okDate);
       (Array.isArray(s.slots) ? s.slots : []).filter((x) => x && okTime(x.time)).forEach((x) => {
         let d = okDate(x.since) && x.since > from ? x.since : from;
         for (let i = 0; i < 7 && dayOf(d) !== +x.day; i++) d = plus(d, 1);
-        const ex = skips.filter((k) => k >= from && dayOf(k) === +x.day).map((k) => "EXDATE:" + stampOf(k, x.time));
+        const ex = skips.filter((k) => k >= from && dayOf(k) === +x.day).map((k) => "EXDATE" + zone + ":" + stampOf(k, x.time));
         ev(x.id, d, x.time, +x.mins || 60, name, ["RRULE:FREQ=WEEKLY;BYDAY=" + BY[+x.day]].concat(ex, loc(x, s)));
       });
       (Array.isArray(s.extras) ? s.extras : []).filter((x) => x && okTime(x.time) && okDate(x.date) && x.date >= from)

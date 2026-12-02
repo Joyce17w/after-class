@@ -54,7 +54,12 @@
   // ---------- account mode: sign-in, storage and drafting through this site's server ----------
   var MIRROR = "kehou-cloud", SIGNED = "kehou-signed";
   var cloud = false, cache = null;
-  function api(path, o) { return fetch(path, Object.assign({ credentials: "same-origin", cache: "no-store" }, o)); }
+  var space = "";             // "real" or "demo" once known; sent with every request so a page never saves into the other space
+  function api(path, o) { o = o || {}; if (space) o.headers = Object.assign({ "X-Space": space }, o.headers); return fetch(path, Object.assign({ credentials: "same-origin", cache: "no-store" }, o)); }
+  function inSpace(demo) { space = demo ? "demo" : "real"; if (!demo || document.getElementById("demo-pill")) return;
+    var p = document.createElement("div"); p.id = "demo-pill"; p.textContent = "Demo space";
+    p.style.cssText = "position:fixed;left:50%;transform:translateX(-50%);top:calc(6px + env(safe-area-inset-top));z-index:50;background:#1f2a24;color:#fff;font:600 12px/1 system-ui,sans-serif;padding:6px 10px;border-radius:999px;pointer-events:none;opacity:.85";
+    document.body.appendChild(p); }
   function send(method, path, body, signal) {
     var text = JSON.stringify(body || {});
     // keepalive lets a small save finish even if the page is left straight afterwards
@@ -86,7 +91,7 @@
         form.addEventListener("submit", function (ev) {
           ev.preventDefault(); btn.disabled = true; err.textContent = "";
           send("POST", "api/session", { password: pw.value }).then(function (r) {
-            if (r.ok) { flag(true); try { localStorage.setItem("kehou-tutor-device", "1"); } catch (e) {} box.remove(); done(true); return; }
+            if (r.ok) { r.json().then(function (j) { return !!(j && j.demo); }, function () { return false; }).then(function (demo) { inSpace(demo); flag(true); try { localStorage.setItem("kehou-tutor-device", "1"); } catch (e) {} box.remove(); done(true); }); return; }
             btn.disabled = false;
             err.textContent = r.status === 401 ? "That password isn't right." : r.status === 429 ? "Too many tries. Wait 15 minutes, then try again." : "Sign-in isn't working right now. Try again in a minute.";
             pw.select();
@@ -103,7 +108,7 @@
         return r.ok && /json/.test(r.headers.get("content-type") || "") ? r.json() : null;
       }).then(function (s) {
         if (!s || s.app !== "after-class" || !s.ready) return false;
-        if (s.signedIn) { flag(true); try { localStorage.setItem("kehou-tutor-device", "1"); } catch (e) {} return true; }
+        if (s.signedIn) { inSpace(!!s.demo); flag(true); try { localStorage.setItem("kehou-tutor-device", "1"); } catch (e) {} return true; }
         // A student who lands on the front door goes straight to their own side.
         var mine = false; try { mine = localStorage.getItem("kehou-tutor-device") === "1"; } catch (e) {}
         if (s.student && !mine && !/[?&]tutor\b/.test(location.search)) { location.replace("s"); return new Promise(function () {}); }

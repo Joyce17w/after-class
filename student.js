@@ -29,7 +29,15 @@ const AS = new URLSearchParams(location.search).get("as") || "";          // the
 // `leaving` marks a save sent as the page closes, which the browser is asked to finish anyway. Browsers only allow a
 // little data to be sent that way at one time, so ordinary saves must not use it.
 const call = (method, path, body, leaving) => fetch(path + (AS ? (path.indexOf("?") < 0 ? "?" : "&") + "as=" + encodeURIComponent(AS) : ""), { method, credentials: "same-origin", cache: "no-store", keepalive: !!leaving,
-  headers: body ? { "Content-Type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
+  headers: Object.assign(D ? { "X-Space": D.demo ? "demo" : "real" } : {}, body ? { "Content-Type": "application/json" } : {}), body: body ? JSON.stringify(body) : undefined });
+// Their classes as a calendar their phone keeps up to date. Apple devices open Calendar; everything else goes to Google Calendar.
+function calLink(){
+  if (!D || !D.cal || D.admin) return "";
+  const feed = "webcal://" + location.host + "/api/calendar?u=" + encodeURIComponent(D.id) + "&sk=" + encodeURIComponent(D.cal), apple = /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent || "");
+  return apple ? `<a class="btn plain" href="${esc(feed)}">Add to my calendar</a>` : `<a class="btn plain" href="https://calendar.google.com/calendar/r?cid=${encodeURIComponent(feed)}" target="_blank" rel="noopener noreferrer">Add to my calendar</a>`;
+}
+function demoPill(){ if (document.getElementById("demo-pill")) return; const p = document.createElement("div"); p.id = "demo-pill"; p.textContent = "Demo space";
+  p.style.cssText = "position:fixed;left:50%;transform:translateX(-50%);top:calc(6px + env(safe-area-inset-top));z-index:50;background:#1f2a24;color:#fff;font:600 12px/1 system-ui,sans-serif;padding:6px 10px;border-radius:999px;pointer-events:none;opacity:.85"; document.body.appendChild(p); }
 let toastT = 0;
 function toast(t) { const el = $("#toast"); el.textContent = t; el.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { el.hidden = true; }, 3200); }
 // Saving. Each record is sent one request at a time: changes made while a save is on its way are gathered into the
@@ -93,7 +101,7 @@ async function start() {
   if (dl && Date.now() - (dl.at || 0) > 3 * 3600e3) call("POST", "api/duolingo", {}).then((r) => (r.ok ? r.json() : null)).then((j) => { if (j && j.duo && D) { D.own.duolink = j.duo; if (S.view === "today") render(true); } }, () => {});
 }
 function take(j) {
-  D = j; loadedAt = Date.now(); EX = null;
+  D = j; loadedAt = Date.now(); EX = null; if (D.demo) demoPill();
   D.ver = j.ver && typeof j.ver === "object" ? j.ver : {};
   D.hidden = D.hidden || [];
   D.own = D.own || {};
@@ -278,7 +286,7 @@ function vToday() {
       const time = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }), link = nc.where !== "person" && /^https:\/\/\S+$/.test(nc.place);
       C.class = `<div class="box"><p class="small mut">Next class</p><h2>${same ? "Today" : tom ? "Tomorrow" : DAYN[d.getDay()] + " " + d.getDate() + " " + MON[d.getMonth()]} at ${esc(time)}</h2>
         <p>${nc.where === "person" ? "In person" + (nc.place ? " at " + esc(nc.place) : "") : "Online"}, ${nc.mins} minutes${nc.other ? `<span class="mut small"> (shown in your local time)</span>` : ""}</p>
-        ${link ? `<div><a class="btn" href="${esc(nc.place)}" target="_blank" rel="noopener noreferrer">Join the class</a></div>` : nc.where === "person" && nc.place ? `<div><a class="btn plain" href="https://maps.apple.com/?q=${encodeURIComponent(nc.place)}" target="_blank" rel="noopener noreferrer">Open in Maps</a></div>` : ""}</div>`; } }
+        <div class="row">${link ? `<a class="btn" href="${esc(nc.place)}" target="_blank" rel="noopener noreferrer">Join the class</a>` : nc.where === "person" && nc.place ? `<a class="btn plain" href="https://maps.apple.com/?q=${encodeURIComponent(nc.place)}" target="_blank" rel="noopener noreferrer">Open in Maps</a>` : ""}${calLink()}</div></div>`; } }
   if (cs.length) {
     const wk = [], DAY = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
     for (let i = 6; i >= 0; i--) { const d = new Date(); d.setDate(d.getDate() - i); wk.push(d); }

@@ -1,28 +1,33 @@
 // GET: is this browser signed in?  POST {password}: sign in.  DELETE: sign out.
-const { db, who, setCookie, whichStudent, send, same, ownRequest, isSetUp, ipOf, attempt, live, round, nextRound } = require("./_lib");
+const { seedDemo } = require("./_demo");
+const { isDemo, setSpace, demoOn, db, who, setCookie, whichStudent, send, same, ownRequest, isSetUp, ipOf, attempt, live, round, nextRound } = require("./_lib");
 
 module.exports = async (req, res) => {
   if (!ownRequest(req)) return send(res, 403, { error: "forbidden" });
   if (req.method === "GET") {
     let signedIn = !!who(req);
-    if (signedIn && isSetUp()) { try { signedIn = await live(await db(), req); } catch (e) {} }       // signed out everywhere since this cookie was made?
-    return send(res, 200, { app: "after-class", ready: isSetUp(), signedIn, student: !!whichStudent(req) });
+    if (signedIn && isSetUp()) { try { signedIn = await live(await db(req), req); } catch (e) {} }       // signed out everywhere since this cookie was made?
+    return send(res, 200, { app: "after-class", ready: isSetUp(), signedIn, student: !!whichStudent(req), demo: isDemo(req) || undefined });
   }
-  if (req.method === "DELETE") { setCookie(req, res, null); return send(res, 200, { signedIn: false }); }
+  if (req.method === "DELETE") { setCookie(req, res, null); setSpace(req, res, ""); return send(res, 200, { signedIn: false }); }
   if (req.method !== "POST") return send(res, 405, { error: "method" });
   if (!isSetUp()) return send(res, 503, { error: "not_set_up" });
   try {
-    const pool = await db();
+    let pool = await db(req);
     if (req.body && req.body.everywhere === true) {        // "Sign out on every device": needs a live session, and ends them all
       if (!(await live(pool, req))) return send(res, 401, { error: "signed_out" });
-      await nextRound(pool); setCookie(req, res, null);
+      await nextRound(pool); setCookie(req, res, null); setSpace(req, res, "");
       return send(res, 200, { signedIn: false });
     }
     const given = String((req.body && req.body.password) || "");
-    const r = await attempt(pool, "tutor", ipOf(req), 8, async () => (given && same(given, process.env.TUTOR_PASSWORD) ? true : null));
+    // Wrong tries are counted in one place whichever space the password is for. The demo password opens only the demo space.
+    const r = await attempt(await db(req, "real"), "tutor", ipOf(req), 8, async () => (!given ? null : same(given, process.env.TUTOR_PASSWORD) ? "real" : demoOn() && same(given, process.env.DEMO_PASSWORD) ? "demo" : null));
     if (r.blocked) return send(res, 429, { error: "too_many" });
     if (!r.got) return send(res, 401, { error: "wrong" });
+    setSpace(req, res, r.got);
+    pool = await db(req);
+    if (r.got === "demo") await seedDemo(pool);
     setCookie(req, res, "tutor", await round(pool, true));
-    return send(res, 200, { signedIn: true });
+    return send(res, 200, { signedIn: true, demo: r.got === "demo" || undefined });
   } catch (e) { return send(res, 500, { error: "failed" }); }
 };

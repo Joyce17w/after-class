@@ -8,7 +8,7 @@ const duo = require("./_duo");
 module.exports = async (req, res) => {
   if (!ownRequest(req)) return send(res, 403, { error: "forbidden" });
   try {
-    const pool = await db();
+    const pool = await db(req);
     const me = await currentStudent(pool, req);
     if (!me) return send(res, 401, { error: "signed_out" });
     const id = me.id;

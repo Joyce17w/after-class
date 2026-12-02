@@ -28,7 +28,7 @@ module.exports = async (req, res) => {
   if (!ownRequest(req)) return send(res, 403, { error: "forbidden" });
   if (req.method !== "POST") return send(res, 405, { error: "method" });
   try {
-    const pool = await db();
+    const pool = await db(req);
     const me = await currentStudent(pool, req);
     if (!me) return send(res, 401, { error: "signed_out" });
     const raw = req.body && req.body.rows;

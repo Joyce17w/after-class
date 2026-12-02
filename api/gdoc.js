@@ -5,7 +5,7 @@ const { db, send, currentStudent } = require("./_lib");
 
 module.exports = async (req, res) => {
   if (req.method !== "GET") return send(res, 405, { error: "method" });
-  try { if (!(await currentStudent(await db(), req))) return send(res, 401, { error: "signed_out" }); } catch (e) { return send(res, 500, { error: "failed" }); }
+  try { if (!(await currentStudent(await db(req), req))) return send(res, 401, { error: "signed_out" }); } catch (e) { return send(res, 500, { error: "failed" }); }
   const m = /^https:\/\/docs\.google\.com\/(document|spreadsheets)\/d\/([A-Za-z0-9_-]{20,80})(?:\/|$|\?|#)/.exec(String((req.query && req.query.url) || "").trim());
   if (!m) return send(res, 400, { error: "not_google" });
   const gid = /[#&?]gid=(\d{1,12})/.exec(String(req.query.url)) || [];
