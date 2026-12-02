@@ -3,7 +3,7 @@
 // POST ?student=   make a link, or replace it with a new one (the old one stops working)
 // DELETE ?student= turn the link off
 const crypto = require("crypto");
-const { db, send, guard, studentOwner, newCode, okSlug, giveSlug } = require("./_lib");
+const { db, send, guard, live, studentOwner, newCode, okSlug, giveSlug } = require("./_lib");
 const { KNOWN } = require("./_shape");
 const duo = require("./_duo");
 
@@ -13,6 +13,7 @@ module.exports = async (req, res) => {
   if (!id || id.length > 200) return send(res, 400, { error: "bad_id" });
   try {
     const pool = await db();
+    if (!(await live(pool, req))) return send(res, 401, { error: "signed_out" });
     if (id === "_all") {      // every student's notes to the tutor, for the tutor's Today page
       if (req.method !== "GET") return send(res, 405, { error: "method" });
       const all = await pool.query("select owner, data from docs where id = 'notes' and owner like 's:%'");

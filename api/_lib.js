@@ -56,8 +56,24 @@ function write(req, res, cookie, name) {
 // The tutor: returns "tutor" or null.
 // The cookie carries a stamp of the password, so changing the password signs out every browser that used the old one.
 const passStamp = () => crypto.createHmac("sha256", secret()).update("tutor-password:" + (process.env.TUTOR_PASSWORD || "")).digest("base64url").slice(0, 16);
-const who = (req) => { const v = String(read(req, COOKIE) || ""); return process.env.TUTOR_PASSWORD && v.length > 6 && same(v, "tutor~" + passStamp()) ? "tutor" : null; };
-const setCookie = (req, res, name) => write(req, res, COOKIE, name ? "tutor~" + passStamp() : null);
+// It also carries a round number: "Sign out on every device" starts a new round, and cookies from an earlier round stop counting.
+const tutorCookie = (req) => { const p = String(read(req, COOKIE) || "").split("~"); return { stamp: p[0] + "~" + (p[1] || ""), round: Number(p[2]) || 0 }; };
+const who = (req) => { const c = tutorCookie(req); return process.env.TUTOR_PASSWORD && c.stamp.length > 6 && same(c.stamp, "tutor~" + passStamp()) ? "tutor" : null; };
+const setCookie = (req, res, name, round) => write(req, res, COOKIE, name ? "tutor~" + passStamp() + "~" + (Number(round) || 0) : null);
+let roundSeen = { n: 0, at: 0 };            // looked up at most every ten seconds
+async function round(pool, fresh) {
+  if (!fresh && Date.now() - roundSeen.at < 10000) return roundSeen.n;
+  const { rows } = await pool.query("select data->>'n' as n from docs where owner = 'sys' and id = 'session'");
+  roundSeen = { n: rows[0] ? Number(rows[0].n) || 0 : 0, at: Date.now() };
+  return roundSeen.n;
+}
+async function nextRound(pool) {
+  const n = (await round(pool, true)) + 1;
+  await pool.query("insert into docs (owner, id, data) values ('sys', 'session', $1) on conflict (owner, id) do update set data = excluded.data, updated_at = now()", [JSON.stringify({ n })]);
+  roundSeen = { n, at: Date.now() }; return n;
+}
+// The tutor, signed in, in the current round.
+const live = async (pool, req) => !!who(req) && tutorCookie(req).round >= await round(pool);
 // A student: the cookie holds their student id and a stamp of the link it was opened with,
 // so replacing a student's link also signs out every browser that used the old one.
 const b64 = (s) => Buffer.from(String(s), "utf8").toString("base64url");
@@ -91,6 +107,7 @@ async function attempt(pool, kind, ip, limit, check) {
 // A signed-in student whose link is still the current one, or the tutor acting for a student (?as=). Null otherwise.
 async function currentStudent(pool, req) {
   const me = acting(req); if (!me) return null;
+  if (me.admin && !(await live(pool, req))) return null;
   const { rows } = await pool.query("select slug, token from student_links where student_id = $1", [me.id]);
   if (!me.admin && (!rows[0] || !stampOk(req, rows[0].token))) return null;
   return { id: me.id, admin: me.admin, link: rows[0] || null };
@@ -149,4 +166,4 @@ function guard(req, res) {
   return me;
 }
 
-module.exports = { stampOk, ipOf, attempt, currentStudent, okSlug, giveSlug, acting, newCode, db, who, setCookie, whichStudent, setStudent, studentOwner, send, same, guard, ownRequest, isSetUp };
+module.exports = { live, round, nextRound, stampOk, ipOf, attempt, currentStudent, okSlug, giveSlug, acting, newCode, db, who, setCookie, whichStudent, setStudent, studentOwner, send, same, guard, ownRequest, isSetUp };

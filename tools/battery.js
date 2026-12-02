@@ -148,5 +148,20 @@ async function call(j, method, path, body, headers) {
     r = await call(S, "PUT", "/api/student?doc=notes", { data: { items: [{ id: "__proto__", text: "x" }, { id: "ok-1A", text: "fine" }, { id: "has space", text: "y" }] } });
     r = await call(S, "GET", "/api/student"); ok("note ids are plain", r.j.own.notes.items.length === 1 && r.j.own.notes.items[0].id === "ok-1A", r.j.own.notes);
   }
+
+  // ---------- sign out on every device ----------
+  {
+    const T2 = jar(); await call(T2, "POST", "/api/session", { password: PW }, { "x-real-ip": "10.0.0.2" });
+    ok("a second device is signed in", (await call(T2, "GET", "/api/docs")).s === 200);
+    ok("a student can't end the tutor's sessions", (await call(S, "POST", "/api/session", { everywhere: true })).s === 401);
+    r = await call(T, "POST", "/api/session", { everywhere: true }); ok("the tutor signs out everywhere", r.s === 200, r.s);
+    await new Promise((res) => setTimeout(res, 10500));           // other running copies of the server notice within ten seconds
+    ok("the other device is signed out", (await call(T2, "GET", "/api/docs")).s === 401);
+    ok("...on every tutor door", (await call(T2, "GET", "/api/invite?student=sa")).s === 401 && (await call(T2, "GET", "/api/student?as=sa")).s === 401 && (await call(T2, "GET", "/api/calendar?link=1")).s === 401 && (await call(T2, "POST", "/api/draft", { messages: [{ role: "user", content: "x" }] })).s === 401);
+    ok("its status says so", (await call(T2, "GET", "/api/session")).j.signedIn === false);
+    const T3 = jar(); await call(T3, "POST", "/api/session", { password: PW }, { "x-real-ip": "10.0.0.3" });
+    ok("signing in again works", (await call(T3, "GET", "/api/docs")).s === 200);
+    ok("students are untouched", (await call(S, "GET", "/api/student")).s === 200);
+  }
   console.log("\n" + pass + " passed, " + fail + " failed"); bad.forEach((b) => console.log("FAILED:", b));
 })().catch((e) => { console.error("battery crashed", e); process.exit(1); });

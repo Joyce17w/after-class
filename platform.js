@@ -304,7 +304,7 @@
         '<p class="hint">You\'re signed in. Students and sheets are saved to your account, so they are the same on every device you sign in on. Drafting is included; there is no key to add.</p>' +
         '<div class="actions"><button class="btn sm" data-local="backup">Save a backup</button>' +
         '<label class="btn sm" style="cursor:pointer">Bring in a backup<input id="local-restore" type="file" accept="application/json,.json" hidden></label>' +
-        '<button class="btn sm" data-local="signout">Sign out</button></div>' +
+        '<button class="btn sm" data-local="signout">Sign out</button><button class="btn sm" data-local="signout-all">Sign out on every device</button></div>' +
         (note ? '<p class="hint" role="status">' + esc(note) + "</p>" : "") + "</div>";
       var k = getKey();
       return '<div class="card" id="local-card"><h2>This device</h2>' +
@@ -371,6 +371,13 @@
     if (!b) return;
     var act = b.getAttribute("data-local");
     if (act === "forget") { setKey(""); repaint("Key removed from this device."); }
+    if (act === "signout-all") {
+      send("POST", "api/session", { everywhere: true }).then(function (r) {
+        if (!r.ok) { repaint("Couldn't do that. Check the connection."); return; }
+        flag(false); try { localStorage.removeItem(MIRROR); } catch (e) {}
+        location.reload();
+      }, function () { repaint("Couldn't do that. Check the connection."); });
+    }
     if (act === "signout") {
       send("DELETE", "api/session").then(function () {
         flag(false); try { localStorage.removeItem(MIRROR); } catch (e) {}

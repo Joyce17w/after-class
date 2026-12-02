@@ -1,11 +1,12 @@
 // The tutor's students, sheets and settings, one row each.
 // GET: everything.  PUT ?id= {data}: save one.  DELETE ?id=: remove one.
-const { db, send, guard } = require("./_lib");
+const { db, send, guard, live } = require("./_lib");
 
 module.exports = async (req, res) => {
   const me = guard(req, res); if (!me) return;
   try {
     const pool = await db();
+    if (!(await live(pool, req))) return send(res, 401, { error: "signed_out" });
     if (req.method === "GET") {
       const { rows } = await pool.query("select id, data from docs where owner = $1", [me]);
       return send(res, 200, { docs: rows });

@@ -9,7 +9,7 @@ try {
     const m = /^([A-Z_]+)=(.*)$/.exec(l.trim()); if (m && !process.env[m[1]]) process.env[m[1]] = m[2].replace(/^"|"$/g, "");
   });
 } catch (e) {}
-const TYPES = { html: "text/html; charset=utf-8", js: "text/javascript", json: "application/json", webmanifest: "application/manifest+json", png: "image/png", svg: "image/svg+xml" };
+const TYPES = { html: "text/html; charset=utf-8", js: "text/javascript", mjs: "text/javascript", json: "application/json", webmanifest: "application/manifest+json", png: "image/png", svg: "image/svg+xml" };
 
 http.createServer((req, res) => {
   const u = new URL(req.url, "http://x");

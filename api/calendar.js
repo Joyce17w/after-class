@@ -3,7 +3,7 @@
 // GET ?k=<key>  (the calendar app)  every class: weekly ones repeating, cancelled days left out, one-off classes added
 // Times carry no time zone, so the calendar shows them at the same clock time the tutor typed.
 const crypto = require("crypto");
-const { db, send, who, same, ownRequest } = require("./_lib");
+const { db, send, live, same, ownRequest } = require("./_lib");
 
 // The key is made from the server's secret and a counter the tutor can bump ("Reset the address"), which retires the old address.
 const key = (n) => crypto.createHmac("sha256", process.env.SESSION_SECRET || "").update("calendar-feed" + (n ? ":" + n : "")).digest("base64url").slice(0, 32);
@@ -24,14 +24,14 @@ module.exports = async (req, res) => {
     const pool = await db();
     if (req.method === "POST") {      // the tutor asks for a new address
       if (!ownRequest(req)) return send(res, 403, { error: "forbidden" });
-      if (!who(req)) return send(res, 401, { error: "signed_out" });
+      if (!(await live(pool, req))) return send(res, 401, { error: "signed_out" });
       const n = (await turn(pool)) + 1;
       await pool.query("insert into docs (owner, id, data) values ('sys', 'calendar', $1) on conflict (owner, id) do update set data = excluded.data, updated_at = now()", [JSON.stringify({ n })]);
       return send(res, 200, { k: key(n) });
     }
     if (req.method !== "GET") return send(res, 405, { error: "method" });
     const now0 = key(await turn(pool));
-    if (req.query && req.query.link) return who(req) ? send(res, 200, { k: now0 }) : send(res, 401, { error: "signed_out" });
+    if (req.query && req.query.link) return (await live(pool, req)) ? send(res, 200, { k: now0 }) : send(res, 401, { error: "signed_out" });
     if (!same(String((req.query && req.query.k) || ""), now0)) return send(res, 404, { error: "not_found" });
     const { rows } = await pool.query("select data from docs where owner = 'tutor' and data->>'kind' = 'student'");
     const from = plus(new Date().toISOString().slice(0, 10), -1), BY = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];

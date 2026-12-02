@@ -1,0 +1,1440 @@
+// kewai 课外: the tutor's side. Loaded by index.html after sheet.js and platform.js.
+(function(){
+"use strict";
+
+/* ---------- small helpers ---------- */
+const $ = (s, r) => (r || document).querySelector(s);
+const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const newId = p => p + "-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const today = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth()+1).padStart(2,"0") + "-" + String(d.getDate()).padStart(2,"0"); };
+const zhDate = iso => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || ""); return m ? m[1] + "年" + (+m[2]) + "月" + (+m[3]) + "日" : (iso || ""); };
+const use = n => (window.claude && window.claude.use) ? window.claude.use(n).catch(() => null) : Promise.resolve(null);
+const tgt = ev => (ev.composedPath && ev.composedPath()[0]) || ev.target;
+const CE = (() => { const d = document.createElement("div"); try { d.contentEditable = "plaintext-only"; } catch (e) {} return d.contentEditable === "plaintext-only" ? "plaintext-only" : "true"; })();
+
+const LEVELS = {
+  new: ["Complete beginner", "Complete beginner. Example sentences of 3 to 7 characters. No grammar jargon at all. Explain everything in the simplest words."],
+  hsk1: ["Beginner (HSK 1)", "Beginner, around HSK 1. Example sentences up to about 8 characters, built from very common words. Explanations of one or two plain sentences."],
+  hsk2: ["Elementary (HSK 2)", "Elementary, around HSK 2. Example sentences up to about 12 characters. Light grammar terms are fine if explained."],
+  hsk3: ["Intermediate (HSK 3)", "Intermediate, around HSK 3. Natural everyday sentences. Short explanations of usage and contrast with similar words."],
+  hsk4: ["Upper intermediate (HSK 4)", "Upper intermediate, around HSK 4. Natural, fuller sentences. Notes on register and near-synonyms are useful."],
+  hsk5: ["Advanced (HSK 5–6)", "Advanced, HSK 5 to 6. Idiomatic, adult sentences. Notes may be partly in Chinese. Point out register, collocation and nuance."],
+  heritage: ["Heritage speaker", "Heritage speaker: understands and speaks at home but reads and writes little. Don't over-explain everyday spoken meaning. Focus on the characters, reading, and where home speech differs from standard Mandarin."]
+};
+const PINYIN = { all: "Pinyin on everything", words: "Pinyin on new words only", none: "No pinyin" };
+const PY_DEFAULT = { new: "all", hsk1: "all", hsk2: "all", hsk3: "words", hsk4: "words", hsk5: "none", heritage: "all" };
+// A title that starts with its own date ("Tue, Nov 10: 比, 更") is shown without it wherever the date already sits beside it.
+const bare = (t) => { const s = String(t || ""), r = s.replace(/^\s*(?:(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*\.?,?\s+)?(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{1,2}(?:st|nd|rd|th)?|\d{1,2}(?:st|nd|rd|th)?\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?|\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[/.]\d{1,2}(?:[/.]\d{2,4})?|\d{1,2}月\d{1,2}[日号])(?:,?\s*\d{4})?\s*[:：\-–—|·,]\s*/i, "").trim(); return r || s.trim(); };
+const ACCENTS = { ink: "#1F3A5F", red: "#A8322A", jade: "#1E6B57", plum: "#6B2F5B" };
+const accentOf = (k) => (typeof k === "string" && Object.prototype.hasOwnProperty.call(ACCENTS, k) ? ACCENTS[k] : ACCENTS.ink);
+const QUICK = { "Shorter": "Make the whole sheet shorter. Keep every word she taught, but cut explanations and sentences down.",
+  "Simpler sentences": "Make the example sentences and practice questions simpler and shorter for this student.",
+  "Harder": "Make the example sentences and practice questions a step harder for this student.",
+  "More practice": "Add four more practice questions of different kinds on today's material.",
+  "Warmer note": "Rewrite the opening note so it is warmer and more personal. Keep it short." };
+const levelName = s => (s.levelUnset || !Object.prototype.hasOwnProperty.call(LEVELS, s.level) ? "Level not set yet" : LEVELS[s.level][0]);
+const emptyReview = () => ({ title: "", note: "", vocab: [], sentences: [], grammar: [], practice: [], homework: "" });
+
+/* ---------- example shown until the first real sheet exists (never saved) ---------- */
+const EX_STUDENT = { id: "ex-student", kind: "student", example: true, name: "Maya", level: "hsk1", script: "simplified", pinyin: "all", lang: "English",
+  about: "Adult learner, travelling to Chengdu in spring. Likes food vocabulary.", memory: ["Forgets measure words", "Says 二 where it should be 两"] };
+const EX_LESSON = { id: "ex-lesson", kind: "lesson", example: true, studentId: "ex-student", date: today(),
+  rawNotes: "Maya today\n咖啡 杯 yao 热/冰\n多少钱\nwo yao yi bei re kafei\nliang not er!! 两杯",
+  review: { title: "Ordering drinks",
+    note: "We practised ordering drinks today. You got 两 right every time. 杯 dropped out a few times, so that is the thing to watch this week.",
+    vocab: [
+      { hanzi: "咖啡", pinyin: "kāfēi", meaning: "coffee", note: "" },
+      { hanzi: "杯", pinyin: "bēi", meaning: "cup, glass", note: "measure word for drinks" },
+      { hanzi: "要", pinyin: "yào", meaning: "to want", note: "" },
+      { hanzi: "热", pinyin: "rè", meaning: "hot", note: "" },
+      { hanzi: "冰", pinyin: "bīng", meaning: "iced; ice", note: "" },
+      { hanzi: "多少钱", pinyin: "duōshao qián", meaning: "how much (money)", note: "" }
+    ],
+    sentences: [
+      { hanzi: "我要一杯热咖啡。", pinyin: "Wǒ yào yì bēi rè kāfēi.", meaning: "I'd like a cup of hot coffee." },
+      { hanzi: "一杯冰咖啡多少钱？", pinyin: "Yì bēi bīng kāfēi duōshao qián?", meaning: "How much is an iced coffee?" }
+    ],
+    grammar: [ { pattern: "number + 杯 + drink", explanation: "Chinese puts a measure word between the number and the thing. For anything in a cup or glass, use 杯. When you count two of something, say 两, not 二.",
+      examples: [ { hanzi: "一杯咖啡", pinyin: "yì bēi kāfēi", meaning: "one coffee" }, { hanzi: "两杯茶", pinyin: "liǎng bēi chá", meaning: "two teas" } ] } ],
+    practice: [
+      { prompt: "Say in Chinese: I want two cups of hot tea.", answer: "我要两杯热茶。Wǒ yào liǎng bēi rè chá." },
+      { prompt: "Ask how much one coffee is.", answer: "一杯咖啡多少钱？" },
+      { prompt: "Fill in the missing word: 我要一＿＿冰咖啡。", answer: "杯" }
+    ],
+    homework: "Order your next coffee out loud in Chinese before you order it in English, even if only you can hear it." },
+  check: [], nextIdeas: ["Add 大杯 / 小杯 and 加糖 / 不加糖", "Role-play paying: 一共…块"] };
+
+/* ---------- state ---------- */
+const docs = {};
+const S = { openRow: "", moveAt: "", inbox: {}, calKey: "", move: "", addClass: false, sendPick: false, sent: "", portal: {}, ready: false, loadErr: false, mode: "", view: "today", forDate: "", q: "", fStudent: "", fKind: "", sheetBy: "", open: {}, studentId: null, lessonId: null, box: "", photos: [], forId: null,
+  tryIt: false, imp: { text: "", files: [], forId: null, busy: null, result: null, err: "" }, adding: false, justAdded: null, confirm: null, busy: null, err: "", revise: "", prepTopic: "", textOut: "", focusPath: "" };
+const settings = () => docs.settings || (docs.settings = { kind: "settings", tutorName: "", brand: "", signoff: "", voice: "", lang: "English", accent: "ink" });
+const students = () => Object.values(docs).filter(d => d.kind === "student").sort((a, b) => a.name.localeCompare(b.name));
+const allLessons = () => Object.values(docs).filter(d => d.kind === "lesson").sort((a, b) => (b.date + b.id).localeCompare(a.date + a.id));
+const lessonsOf = sid => allLessons().filter(d => d.studentId === sid);
+const studentOf = l => docs[l.studentId] || { id: "", name: "", level: (l.guess && l.guess.level) || "hsk1", script: (l.guess && l.guess.script) || "simplified", pinyin: "all", lang: "", memory: [] };
+function tidy(d){
+  if (d.kind === "student" && !Array.isArray(d.memory)) d.memory = [];
+  if (d.kind === "lesson" && d.prep && (!d.plan || Array.isArray(d.plan))) d.plan = { goal: (d.review && d.review.note) || "", warmup: [], words: ((d.review && d.review.vocab) || []).slice(), patterns: [], steps: (Array.isArray(d.plan) ? d.plan : []).map(x => ({ minutes: 0, do: String(x), say: "" })), watch: [], homework: (d.review && d.review.homework) || "" };
+  if (d.kind === "lesson") { d.review = Object.assign(emptyReview(), d.review); d.review.grammar.forEach(g => { if (!Array.isArray(g.examples)) g.examples = parseExamples(g.examples); }); }
+  return d;
+}
+
+/* ---------- storage: private to the signed-in person; falls back to this browser ---------- */
+let col = null; const q = {};
+let savedText = "";
+function setSaved(t){ savedText = t; const el = $("#saved"); if (el) el.textContent = t; }
+function persistLocal(){ try { const out = {}; for (const k in docs) if (!docs[k].example) out[k] = docs[k]; localStorage.setItem("kehou", JSON.stringify(out)); } catch (e) {} }
+function save(id){
+  const d = docs[id]; if (!d || d.example) return;
+  if (!col) { persistLocal(); setSaved("Saved on this device only"); return; }
+  const e = q[id] || (q[id] = {});
+  setSaved("Saving…"); clearTimeout(e.t); e.t = setTimeout(() => flush(id), 700);
+}
+// Leaving the page (for a student's side, say) must not drop a save that was still waiting.
+window.addEventListener("pagehide", () => { for (const id in q) if (q[id].t) { clearTimeout(q[id].t); q[id].t = 0; flush(id); } });
+async function flush(id){
+  if (q[id]) q[id].t = 0;
+  const e = q[id]; if (!docs[id]) return;
+  if (e.writing) { e.again = true; return; }
+  e.writing = true;
+  try { await col.doc(id).set(JSON.parse(JSON.stringify(docs[id]))); setSaved("Saved"); }
+  catch (err) { setSaved(err && err.code === "quota_exceeded" ? "Storage is full. Delete old sheets to keep saving." : "Couldn't save. Check your connection."); }
+  e.writing = false;
+  if (e.again) { e.again = false; flush(id); }
+}
+function remove(id){
+  const d = docs[id]; delete docs[id]; if (!d || d.example) return;
+  if (!col) { persistLocal(); return; }
+  if (q[id]) clearTimeout(q[id].t);
+  col.doc(id).delete().catch(() => setSaved("Couldn't delete. Check your connection."));
+}
+function dropExample(){ Object.keys(docs).forEach(k => { if (docs[k].example) delete docs[k]; }); if (S.forId && !docs[S.forId]) S.forId = null; }
+async function load(){
+  S.loadErr = false;
+  try {
+    const [db, user] = await Promise.all([use("db"), use("user")]);
+    const me = user ? await user.id() : null;
+    if (db && me) {
+      col = db.collection("data/users/" + me);
+      const snap = await Promise.race([col.limit(1000).get(), new Promise((_, rej) => setTimeout(() => rej({ code: "timeout" }), 10000))]);
+      snap.docs.forEach(d => { docs[d.id] = tidy(JSON.parse(JSON.stringify(d.data()))); });
+      S.mode = "cloud";
+    }
+  } catch (e) { if (col) S.loadErr = true; }
+  if (!col) {
+    S.mode = "local";
+    try { const o = JSON.parse(localStorage.getItem("kehou") || "{}"); for (const k in o) docs[k] = tidy(o[k]); } catch (e) {}
+  }
+  if (!S.loadErr && !settings().noSample && !students().length && !allLessons().length) { docs[EX_STUDENT.id] = JSON.parse(JSON.stringify(EX_STUDENT)); docs[EX_LESSON.id] = JSON.parse(JSON.stringify(EX_LESSON)); }
+  const back = new URLSearchParams(location.search).get("student");      // coming back from a student's side
+  if (back && docs[back] && docs[back].kind === "student") { S.studentId = back; S.view = "student"; }
+  if (back) history.replaceState(null, "", location.pathname);
+  S.ready = true; render();
+  if (portal()) {
+    const get = u => fetch(u, { credentials: "same-origin", cache: "no-store" }).then(r => (r.ok ? r.json() : null)).catch(() => null);
+    Promise.all([get("api/invite?student=_all"), get("api/calendar?link=1")]).then(([a, c]) => { if (a && a.notes) S.inbox = a.notes; if (c && c.k) S.calKey = c.k; render(); });
+  }
+}
+
+/* ---------- drafting ---------- */
+let sample = null, downloads = null, canPhoto = false;
+use("sample").then(x => { sample = x; if (x) x.limits().then(l => { canPhoto = !!(l && l.images); }, () => {}); });
+use("downloads").then(x => { downloads = x; });
+
+function scrub(v){
+  if (v == null) return "";
+  return String(v).replace(/(?<=[A-Za-z0-9.,)]) ?[—–] ?(?=[A-Za-z(])/g, ", ").replace(/\*\*/g, "").trim();
+}
+function parseExamples(t){
+  return String(t || "").split("\n").map(l => l.trim()).filter(Boolean).map(l => { const p = l.split("|").map(x => x.trim()); return { hanzi: p[0] || "", pinyin: p[1] || "", meaning: p[2] || "" }; });
+}
+function normReview(r){
+  r = r && typeof r === "object" ? r : {};
+  const A = v => Array.isArray(v) ? v.filter(x => x && typeof x === "object") : [];
+  const line = e => ({ hanzi: scrub(e.hanzi), pinyin: scrub(e.pinyin), meaning: scrub(e.meaning) });
+  return { title: scrub(r.title), note: scrub(r.note),
+    vocab: A(r.vocab).map(v => Object.assign(line(v), { note: scrub(v.note) })),
+    sentences: A(r.sentences).map(line),
+    grammar: A(r.grammar).map(g => ({ pattern: scrub(g.pattern), explanation: scrub(g.explanation), examples: A(g.examples).map(line) })),
+    practice: A(r.practice).map(p => ({ prompt: scrub(p.prompt), answer: scrub(p.answer) })),
+    homework: scrub(r.homework) };
+}
+const strList = v => Array.isArray(v) ? v.map(scrub).filter(Boolean).slice(0, 8) : [];
+function knownWords(sid, exceptId){
+  const seen = new Set();
+  lessonsOf(sid).slice().reverse().forEach(l => { if (l.id !== exceptId && !l.prep) (l.review.vocab || []).forEach(v => v.hanzi && seen.add(v.hanzi)); });
+  return [...seen];
+}
+function tutorBlock(){
+  const st = settings(), ref = allLessons().find(l => !l.example && !l.prep && l.review.note);
+  return ["THE TUTOR", st.tutorName ? "Name: " + st.tutorName : "",
+    st.voice ? "A sample of how she writes to students. Match its tone, sentence length, punctuation and warmth closely:\n\"\"\"\n" + st.voice + "\n\"\"\""
+      : ref ? "The opening note on her most recent sheet, after her own edits. Match its tone and length:\n\"\"\"\n" + ref.review.note + "\n\"\"\""
+      : "No writing sample yet. Write plainly and warmly, like a busy teacher writing by hand."].filter(Boolean).join("\n");
+}
+function studentLine(s, words){
+  const k = knownWords(s.id, null).slice(-words);
+  return ["- " + s.name + " | level " + (s.levelUnset ? "not set yet" : s.level) + " | " + (s.script === "traditional" ? "traditional" : "simplified") + " characters | explain in " + (s.lang || settings().lang || "English"),
+    s.about ? "  About: " + s.about : "", (s.memory && s.memory.length) ? "  Remembered from earlier classes: " + s.memory.join("; ") : "",
+    "  Words already taught: " + (k.length ? k.join(" ") : "(none recorded)")].filter(Boolean).join("\n");
+}
+const SHAPE = `{"student":{"name":"","isNew":false,"level":"one of: new, hsk1, hsk2, hsk3, hsk4, hsk5, heritage","script":"simplified or traditional"},
+ "date":"YYYY-MM-DD of the class: today unless the notes say otherwise",
+ "notesRead":"if photos were attached, a plain transcription of the language content you read from them, else empty",
+ "learned":["0 to 3 short facts about this student worth remembering for future sheets, only what these notes show, such as: mixes up 在 and 再, and nothing already listed under Remembered from earlier classes"],
+ "title":"short plain name for this lesson, such as Ordering drinks",
+ "note":"1 to 3 sentences from the tutor to the student that open the sheet, mentioning something concrete from this class",
+ "vocab":[{"hanzi":"","pinyin":"","meaning":"","note":"optional few words on usage, or empty"}],
+ "sentences":[{"hanzi":"","pinyin":"","meaning":""}],
+ "grammar":[{"pattern":"","explanation":"","examples":[{"hanzi":"","pinyin":"","meaning":""}]}],
+ "practice":[{"prompt":"","answer":""}],
+ "homework":"one or two sentences, or empty",
+ "check":["things the tutor should double-check before sending, only where the notes were ambiguous, illegible, or you had to guess"],
+ "nextIdeas":["2 or 3 short ideas for the next class that build on this one"]}`;
+const RULES = `HOW TO WRITE
+- This is the tutor's own sheet. She will send it under her name and wants to change as little as possible. Write every word as she would.
+- Short, direct sentences. Say "you". Be specific to this class and this student.
+- Never use: em dashes, semicolons, emoji, bullet symbols, markdown, bold, headings inside fields.
+- Never use stock praise or filler: no "Great job", "Well done", "Keep up the good work", "Let's dive in", "Remember that", "It's important to note", "feel free", "Happy studying", "journey", "delve", "master".
+- At most one exclamation mark in the whole sheet, and only if her own writing uses them.
+- Never mention how the sheet was prepared.
+- Chinese must be natural, correct, and what a native speaker would actually say.
+- Pinyin always has tone marks (nǐ hǎo, never ni3 hao3 or bare letters), with the usual textbook tone changes for 一 and 不. Fill every pinyin field.`;
+
+function capturePrompt(text, chosen, hasPhotos){
+  const st = settings(), list = students().filter(s => (!s.example || chosen === s) && !isTutor(s.name));
+  const who = chosen ? studentLine(chosen, 300) : (list.length ? list.slice(0, 25).map(s => studentLine(s, list.length > 8 ? 40 : 100)).join("\n") : "(none yet: this is her first)");
+  return [
+    "A private Mandarin tutor has dumped her notes from one class, however she had them: typed fragments, a chat log pasted from the video call, photos of her handwritten page, or a mix. Work out who the class was with, then write the review sheet she gives that student afterwards.",
+    "", "TODAY'S DATE: " + today(), "", tutorBlock(), "",
+    "LEVELS", Object.keys(LEVELS).map(k => k + ": " + LEVELS[k][1]).join("\n"), "",
+    chosen ? "THE CLASS WAS WITH" : "HER STUDENTS SO FAR", who, "",
+    "HER NOTES", '"""', text || "(nothing typed: everything is in the photos)", '"""',
+    hasPhotos ? "Photos of her notes are attached. Read all the handwriting, Chinese and otherwise. Where a character is hard to read, give your best reading and say so in check." : "",
+    "", "STEP 1: WHO",
+    chosen ? "She has said the class was with " + chosen.name + ". Set student.name to exactly that and isNew false. " + (chosen.levelUnset ? "Their level is not set yet: judge it from how hard this material is." : "Keep their level and characters.")
+      : "- Look for the student's name in the notes: a heading, 'X today', or the speaker in a chat log who is not the tutor. The tutor is the person supplying the words, corrections and explanations, and the owner of the notes: never treat her as the student. If it is plausibly one of her students above, use that name exactly as listed, isNew false, and their level and characters.\n- A name that is not on the list is a new student: isNew true. Judge their level from how hard the material is and their characters from what the notes use.\n- No name anywhere: set name to \"\" and still write the sheet, judging level from the material.",
+    "", "STEP 2: WHAT WAS TAUGHT",
+    "- Keep only language content: words, phrases, sentences, patterns, corrections, and remarks about what the student found hard. In a chat log ignore greetings, scheduling, tech trouble, timestamps and links.",
+    "- Fix obvious typos and toneless or misspelled pinyin. Where she wrote only pinyin or only a translation, work out the characters.",
+    "", "STEP 3: THE SHEET",
+    "- Write for this student's level and in their characters. Meanings and explanations go in the language listed for the student, or in " + (st.lang || "English") + " for a new one.",
+    "- vocab: every word or phrase she taught, in the order taught, up to 24. Do not add words she did not teach.",
+    "- sentences: 3 to 6. Use sentences from the notes first, corrected. Then add sentences that combine today's words with words this student has already been taught. Avoid other new words.",
+    "- grammar: only patterns that are actually in the notes. 0 to 2, each with 2 examples. Explain the way a tutor would say it out loud.",
+    "- practice: 4 to 8 questions on today's material only, mixed: say it in Chinese, say what it means, fill the gap (mark it ＿＿), answer a question about yourself, put words in order. Where it fits, build questions around what is known about this student. Every question has an answer.",
+    "- Whatever the student struggled with, in these notes or remembered from earlier classes, gets more practice.",
+    "", RULES, "",
+    "Reply with only one JSON object in exactly this shape:", SHAPE
+  ].filter(x => x !== "").join("\n");
+}
+const PLAN_SHAPE = `{"title":"short plain name for the class, such as At the pharmacy",
+ "goal":"one sentence: what the student should be able to do by the end of this class",
+ "warmup":["2 or 3 things to ask or go back over from earlier classes, with the actual words or questions to use"],
+ "words":[{"hanzi":"","pinyin":"","meaning":"","note":"a few words on how to introduce it, or what to contrast it with, or empty"}],
+ "patterns":[{"pattern":"","how":"how to explain it out loud to this student, in one or two sentences","examples":[{"hanzi":"","pinyin":"","meaning":""}]}],
+ "steps":[{"minutes":10,"do":"what to do in this part of the class","say":"an actual question or prompt to use, in Chinese with pinyin, or empty"}],
+ "watch":["mistakes this student is likely to make in this class and how to correct each one"],
+ "homework":"what to set at the end, one or two sentences, or empty",
+ "check":["anything she should decide before class, only if something was unclear"]}`;
+const PLAN_RULES = `HOW TO WRITE
+- These are her own teaching notes. Nobody else reads them. Write the way a teacher jots a plan for herself: short, concrete, no explaining why.
+- Address her as "you" only where needed. No headings inside fields, no markdown, no bold, no em dashes, no semicolons, no emoji.
+- No filler and no teaching theory. Every line is something to do, say, or look out for.
+- Chinese must be natural, correct, and what a native speaker would actually say.
+- Pinyin always has tone marks, with the usual textbook tone changes for 一 and 不. Fill every pinyin field.`;
+function planContext(s){
+  const past = lessonsOf(s.id).filter(l => !l.prep && !l.example).slice(0, 3);
+  const ideas = past.length ? (past[0].nextIdeas || []) : [];
+  return [tutorBlock(), "",
+    "LEVELS", Object.keys(LEVELS).map(k => k + ": " + LEVELS[k][1]).join("\n"), "",
+    "THE STUDENT", studentLine(s, 300), "",
+    "RECENT CLASSES, NEWEST FIRST", past.length ? past.map(l => "- " + l.date + ": " + l.review.title + " (" + l.review.vocab.map(v => v.hanzi).join(" ") + ")").join("\n") : "(none recorded)", "",
+    ideas.length ? "HER IDEAS FOR THIS CLASS, NOTED LAST TIME\n" + ideas.map(x => "- " + x).join("\n") + "\n" : ""];
+}
+function planPrompt(s, topic){
+  return [
+    "A private Mandarin tutor is getting ready for her next class with one student. Write her plan for that class: what to cover and how to run it. It is for her eyes only. The student never sees it.",
+    "", "TODAY'S DATE: " + today(), ""].concat(planContext(s), [
+    "WHAT SHE WANTS TO COVER", '"""', topic || "(she left this open: follow on from the most recent class and her ideas above, or pick a useful everyday topic that suits this student)", '"""', "",
+    "THE PLAN",
+    "- Pitch everything at this student's level and use their characters.",
+    "- warmup: reuse words from earlier classes, especially what the student struggled with.",
+    "- words: 8 to 14 new words or phrases for this topic that the student has not been taught, in the order to teach them.",
+    "- patterns: 0 to 2 that this class needs and this level is ready for, each with 2 examples.",
+    "- steps: 4 to 7, in order, with rough minutes that add up to about an hour unless she said otherwise. Say what to do. Where it helps, give the exact question or prompt to use.",
+    "- Build activities around what is known about this student: their reasons for learning, their interests, their life.",
+    "- watch: 2 to 4, specific to this student and this material.",
+    "", PLAN_RULES, "",
+    "Reply with only one JSON object in exactly this shape:", PLAN_SHAPE]).filter(x => x !== "").join("\n");
+}
+function replanPrompt(l, s, ask){
+  return [
+    "A private Mandarin tutor is editing her own plan for an upcoming class. Change the plan as she asks and return the whole plan.",
+    ""].concat(planContext(s), [
+    "THE PLAN NOW (JSON)", JSON.stringify(Object.assign({ title: l.review.title }, l.plan)), "",
+    "WHAT SHE WANTS CHANGED", '"""', ask, '"""', "",
+    "Change only what she asked for. Keep everything else word for word.", "", PLAN_RULES, "",
+    "Reply with only one JSON object in exactly this shape:", PLAN_SHAPE]).filter(x => x !== "").join("\n");
+}
+function normPlan(o){
+  o = o && typeof o === "object" ? o : {};
+  const A = v => Array.isArray(v) ? v.filter(x => x && typeof x === "object") : [];
+  const line = e => ({ hanzi: scrub(e.hanzi), pinyin: scrub(e.pinyin), meaning: scrub(e.meaning) });
+  return { goal: scrub(o.goal), warmup: strList(o.warmup),
+    words: A(o.words).map(v => Object.assign(line(v), { note: scrub(v.note) })).filter(v => v.hanzi),
+    patterns: A(o.patterns).map(g => ({ pattern: scrub(g.pattern), how: scrub(g.how), examples: A(g.examples).map(line) })).filter(g => g.pattern),
+    steps: A(o.steps).map(x => ({ minutes: Math.max(0, Math.round(+x.minutes) || 0), do: scrub(x.do), say: scrub(x.say) })).filter(x => x.do).slice(0, 10),
+    watch: strList(o.watch), homework: scrub(o.homework) };
+}
+function setPlan(l, out){
+  l.plan = normPlan(out);
+  const title = scrub(out && out.title) || l.review.title;
+  l.review = Object.assign(emptyReview(), { title, vocab: l.plan.words.map(w => Object.assign({}, w)) });
+  l.check = strList(out && out.check);
+}
+async function prep(sid){
+  const s = docs[sid]; if (!s) return;
+  if (!sample) { S.err = NOAI; render(); return; }
+  const topic = S.prepTopic.trim(), ctl = new AbortController(); S.busy = { prep: sid, ctl }; S.err = ""; render();
+  try {
+    const out = await sample.json(planPrompt(s, topic), { signal: ctl.signal, cache: false, onText: prog }) || {};
+    const l = { id: newId("l"), kind: "lesson", prep: true, studentId: s.id, date: today(), rawNotes: topic, review: emptyReview(), nextIdeas: [], created: Date.now() };
+    setPlan(l, out);
+    if (!l.review.title) l.review.title = topic.slice(0, 40) || "Next class";
+    if (s.example) l.example = true;
+    docs[l.id] = l; save(l.id);
+    S.prepTopic = ""; S.lessonId = l.id; S.view = "lesson"; S.revise = "";
+  } catch (e) { fail(e); }
+  S.busy = null; render(); if (S.view === "lesson") window.scrollTo(0, 0);
+}
+async function replan(l, ask){
+  if (!sample) { S.err = NOAI; render(); return; }
+  const s = studentOf(l), ctl = new AbortController(); S.busy = { id: l.id, ctl }; S.err = ""; render();
+  try {
+    const out = await sample.json(ask ? replanPrompt(l, s, ask) : planPrompt(s, l.rawNotes), { signal: ctl.signal, cache: false, onText: prog });
+    setPlan(l, out); S.revise = ""; save(l.id);
+  } catch (e) { fail(e); }
+  S.busy = null; render();
+}
+function planText(l){
+  const P = l.plan, s = studentOf(l), out = [l.review.title, [s.name, fmtDate(l.date)].filter(Boolean).join(", "), ""];
+  const sec = (h, rows) => { if (rows.length) out.push(h, ...rows, ""); };
+  if (P.goal) out.push("Goal: " + P.goal, "");
+  sec("Running order", P.steps.map((x, i) => (i + 1) + ". " + (x.minutes ? x.minutes + " min. " : "") + x.do + (x.say ? "\n   " + x.say : "")));
+  sec("Warm-up", P.warmup.map(x => "- " + x));
+  sec("New words", P.words.map(w => w.hanzi + "  " + w.pinyin + "  " + w.meaning + (w.note ? "  (" + w.note + ")" : "")));
+  sec("Patterns", P.patterns.map(g => g.pattern + "\n   " + g.how + g.examples.map(e => "\n   " + e.hanzi + "  " + e.pinyin + "  " + e.meaning).join("")));
+  sec("Watch for", P.watch.map(x => "- " + x));
+  if (P.homework) out.push("Homework: " + P.homework);
+  return out.join("\n").trim();
+}
+function revisePrompt(lesson, student, ask){
+  return [
+    "A private Mandarin tutor is editing the review sheet she gives a student after class. Change the sheet as she asks and return the whole sheet.",
+    "", tutorBlock(), "", "LEVELS", Object.keys(LEVELS).map(k => k + ": " + LEVELS[k][1]).join("\n"), "",
+    "THE STUDENT", student.name ? studentLine(student, 300) : "Level " + student.level + ", " + student.script + " characters.", "",
+    "HER NOTES FROM CLASS", '"""', lesson.rawNotes || "(none)", '"""', "",
+    "THE SHEET NOW (JSON)", JSON.stringify(lesson.review), "",
+    "WHAT SHE WANTS CHANGED", '"""', ask, '"""', "",
+    "Change only what she asked for. Keep everything else word for word.", "", RULES, "",
+    "Reply with only one JSON object with these keys: title, note, vocab, sentences, grammar, practice, homework. Same shapes as the sheet above."
+  ].join("\n");
+}
+const ERR = { not_granted: "Drafting is turned off for this page. Allow it in the page's Permissions menu.",
+  sampling_disabled: "Drafting isn't available on this account.",
+  rate_limited: "Too many requests just now. Wait a minute and try again.",
+  invalid_json: "The draft came back garbled. Try again.",
+  prompt_too_large: "That's too much for one go. Split it into two classes.",
+  images_unavailable: "Photos can't be read in this view. Type or paste the notes instead.",
+  image_rejected: "That photo couldn't be read. Try a clearer one, or type the notes.",
+  refused: "Couldn't draft from these notes. Try rewording them.",
+  no_key: "Drafting needs your API key first. Add it under My style, in This device.",
+  bad_key: "Anthropic doesn't recognise the saved API key. It may have been deleted or copied incompletely. Paste a new one under My style, in This device.",
+  key_denied: "The saved API key isn't allowed to do this. Check the key at console.anthropic.com.",
+  no_credit: "The API account is out of credit. Top it up at console.anthropic.com.",
+  offline: "No connection. Drafting needs the internet." };
+const prog = u => { const el = $("#prog"); if (el) el.textContent = Math.round(u.text.length / 6) + " words so far"; };
+const fail = e => { if (!e || e.code !== "cancelled") S.err = (e && ERR[e.code]) || "Couldn't finish the draft. Try again."; };
+const NOAI = "Drafting isn't available in this view. Reload the page and try again.";
+
+function nameIn(text, name){
+  if (!name) return false;
+  if (/[^\x00-\x7f]/.test(name)) return text.includes(name);
+  return new RegExp("(^|[^A-Za-z])" + name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "($|[^A-Za-z])", "i").test(text);
+}
+function mentions(text, name){
+  if (!name) return false;
+  const first = String(name).trim().split(/\s+/)[0];
+  return nameIn(text, String(name).trim()) || (first.length > 1 && nameIn(text, first));
+}
+function isTutor(name){
+  const t = (settings().tutorName || "").trim().toLowerCase(), n = String(name || "").trim().toLowerCase();
+  if (!t || !n) return false;
+  return n === t || n.split(/\s+/)[0] === t.split(/\s+/)[0];
+}
+function sameFact(a, b){
+  const cj = s => new Set(String(s).match(/[㐀-鿿]/g) || []);
+  const A = cj(a), B = cj(b);
+  if (A.size || B.size) {
+    if (!A.size || !B.size) return false;
+    let n = 0; A.forEach(c => { if (B.has(c)) n++; });
+    return n / Math.min(A.size, B.size) >= 0.8;
+  }
+  const w = s => new Set(String(s).toLowerCase().match(/[a-z]{3,}/g) || []);
+  const X = w(a), Y = w(b); if (!X.size || !Y.size) return false;
+  let m = 0; X.forEach(t => { if (Y.has(t)) m++; });
+  return m / Math.min(X.size, Y.size) >= 0.7;
+}
+function remember(s, learned){
+  if (!Array.isArray(s.memory)) s.memory = [];
+  strList(learned).slice(0, 3).forEach(x => { if (!s.memory.some(m => sameFact(m, x))) s.memory.push(x); });
+  s.memory = s.memory.slice(-15); save(s.id);
+}
+async function make(){
+  const text = S.box.trim(), photos = S.photos.map(p => p.blob);
+  if (!text && !photos.length) { S.err = "Put your notes in the box first, or add a photo of them."; render(); return; }
+  if (!sample) { S.err = NOAI; render(); return; }
+  let chosen = S.forId ? docs[S.forId] : null;
+  if (!chosen) { const hits = students().filter(s => !isTutor(s.name) && mentions(text, s.name)); if (hits.length === 1) chosen = hits[0]; }
+  const ctl = new AbortController(); S.busy = { home: true, ctl }; S.err = ""; render();
+  try {
+    const opts = { signal: ctl.signal, cache: false, onText: prog }; if (photos.length) opts.images = photos;
+    const out = await sample.json(capturePrompt(text, chosen, photos.length > 0), opts) || {};
+    const g = out.student && typeof out.student === "object" ? out.student : {};
+    const guess = { level: LEVELS[g.level] ? g.level : "hsk1", script: g.script === "traditional" ? "traditional" : "simplified" };
+    const seen = text + "\n" + scrub(out.notesRead);
+    let s = chosen, isNew = false, name = scrub(g.name);
+    if (name && (isTutor(name) || !mentions(seen, name))) name = "";
+    if (!s && name) s = students().find(x => !x.example && x.name.toLowerCase() === name.toLowerCase());
+    if (!s && name) { dropExample(); isNew = true;
+      s = docs[newId("s")] = { kind: "student", name, level: guess.level, script: guess.script, pinyin: PY_DEFAULT[guess.level], lang: settings().lang || "English", about: "", memory: [] };
+      s.id = Object.keys(docs).find(k => docs[k] === s); save(s.id); }
+    if (!s || !s.example) dropExample();
+    if (s && s.levelUnset) { s.level = guess.level; if (!s.pinyinSet) s.pinyin = PY_DEFAULT[s.level]; delete s.levelUnset; save(s.id); }
+    const l = { id: newId("l"), kind: "lesson", studentId: s ? s.id : "", date: S.forDate || (/^\d{4}-\d{2}-\d{2}$/.test(out.date) ? out.date : today()),
+      rawNotes: [text, scrub(out.notesRead) ? "[From the photo]\n" + scrub(out.notesRead) : ""].filter(Boolean).join("\n\n"),
+      review: normReview(out), check: strList(out.check), nextIdeas: strList(out.nextIdeas), guess, isNew, created: Date.now() };
+    if (!l.review.title) l.review.title = "Class review";
+    if (s && s.example) l.example = true;
+    docs[l.id] = l; save(l.id);
+    if (s) remember(s, out.learned);
+    S.photos.forEach(p => URL.revokeObjectURL(p.url));
+    S.box = ""; S.photos = []; S.forId = null; S.forDate = ""; S.lessonId = l.id; S.view = "lesson"; S.tryIt = false;
+  } catch (e) { fail(e); }
+  S.busy = null; render(); if (S.view === "lesson") window.scrollTo(0, 0);
+}
+async function redo(lesson, ask){
+  if (!sample) { S.err = NOAI; render(); return; }
+  const s = studentOf(lesson), ctl = new AbortController(); S.busy = { id: lesson.id, ctl }; S.err = ""; render();
+  try {
+    const out = await sample.json(ask ? revisePrompt(lesson, s, ask) : capturePrompt(lesson.rawNotes, s.id ? s : null, false), { signal: ctl.signal, cache: false, onText: prog });
+    const title = lesson.review.title; lesson.review = normReview(out); if (!lesson.review.title) lesson.review.title = title;
+    if (ask) S.revise = ""; else { lesson.check = strList(out && out.check); lesson.nextIdeas = strList(out && out.nextIdeas); }
+    save(lesson.id);
+  } catch (e) { fail(e); }
+  S.busy = null; render();
+}
+const filling = new WeakSet();
+async function autofill(path){
+  const l = docs[S.lessonId]; if (!sample || !l) return;
+  const p = path.split("."); p.pop(); const find = () => p.reduce((t, k) => t && t[k], l); const row = find();
+  if (!row || !row.hanzi || row.pinyin || row.meaning || filling.has(row)) return;
+  filling.add(row);
+  try {
+    const out = await sample.json('Mandarin text from a tutor\'s review sheet titled "' + l.review.title + '": "' + row.hanzi + '"\nGive its pinyin with tone marks and a short meaning in ' + (studentOf(l).lang || settings().lang || "English") + ', the way a tutor would gloss it.\nReply with only JSON: {"pinyin":"","meaning":""}', { modelTier: "quick" });
+    if (!row.pinyin) row.pinyin = scrub(out && out.pinyin);
+    if (!row.meaning) row.meaning = scrub(out && out.meaning);
+    save(l.id);
+    const root = $("#pv") && $("#pv").shadowRoot;
+    if (root && find() === row) ["pinyin", "meaning"].forEach(k => { const el = root.querySelector('[data-e="' + p.join(".") + "." + k + '"]'); if (el && root.activeElement !== el) el.textContent = row[k]; });
+  } catch (e) {}
+  filling.delete(row);
+}
+async function shrinkImg(f){
+  let blob = null;
+  try { const bmp = await createImageBitmap(f), k = Math.min(1, 1800 / Math.max(bmp.width, bmp.height)), c = document.createElement("canvas");
+    c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k); c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+    blob = await new Promise(r => c.toBlob(r, "image/jpeg", 0.85)); } catch (e) {}
+  if (!blob && /jpeg|png|webp/.test(f.type)) blob = f;
+  return blob;
+}
+async function addPhotos(files){
+  for (const f of files) {
+    if (!/^image\//.test(f.type)) continue;
+    const blob = await shrinkImg(f);
+    if (!blob) { S.err = "Couldn't open that photo. Try a JPEG or PNG."; continue; }
+    if (S.photos.length < 4) S.photos.push({ blob, url: URL.createObjectURL(blob) });
+  }
+  render();
+}
+
+/* ---------- importing students and past lessons ---------- */
+// The libraries are served from this site's own vendor/ folder (exact copies of the published files), not from outside networks.
+const LIBS = { mammoth: "vendor/mammoth.browser.min.js", pdf: "vendor/pdfjs3/pdf.min.js", pdfWorker: "vendor/pdfjs3/pdf.worker.min.js" };
+const loaded = {};
+const loadScript = url => loaded[url] || (loaded[url] = new Promise((res, rej) => { const el = document.createElement("script"); el.src = url; el.onload = res; el.onerror = () => { delete loaded[url]; rej(new Error("load")); }; document.head.appendChild(el); }));
+async function pdfText(file){
+  await loadScript(LIBS.pdf); await loadScript(LIBS.pdfWorker);
+  const lib = window.pdfjsLib; lib.GlobalWorkerOptions.workerSrc = LIBS.pdfWorker;
+  const doc = await lib.getDocument({ data: await file.arrayBuffer() }).promise; let out = "";
+  for (let i = 1; i <= doc.numPages; i++) { const tc = await (await doc.getPage(i)).getTextContent(); out += tc.items.map(it => it.str + (it.hasEOL ? "\n" : "")).join("") + "\n\n"; }
+  return out.replace(/[⺀-⿟]/g, c => c.normalize("NFKC"));
+}
+async function addImportFiles(files){
+  const I = S.imp; I.err = "";
+  for (const f of files) {
+    const n = f.name.toLowerCase();
+    try {
+      if (/^image\//.test(f.type)) { const blob = await shrinkImg(f); if (!blob) throw 0; I.files.push({ name: f.name, blob }); }
+      else if (/\.docx$/.test(n)) { await loadScript(LIBS.mammoth); const r = await window.mammoth.extractRawText({ arrayBuffer: await f.arrayBuffer() }); I.files.push({ name: f.name, text: r.value }); }
+      else if (/\.pdf$/.test(n)) { const t = await pdfText(f); if (t.replace(/\s/g, "").length < 20) throw 0; I.files.push({ name: f.name, text: t }); }
+      else if (/\.(txt|md|csv|tsv|text)$/.test(n) || /^text\//.test(f.type)) I.files.push({ name: f.name, text: await f.text() });
+      else throw 0;
+    } catch (e) { I.err = "Couldn't read " + f.name + ". Open it, copy the text, and paste it in the box instead."; }
+  }
+  render();
+}
+const LEVEL_KEYS = Object.keys(LEVELS).map(k => k + " = " + LEVELS[k][0]).join("; ");
+function segPrompt(numbered, chosen){
+  const names = students().filter(x => !x.example).map(x => x.name);
+  return [
+    "A private Mandarin tutor is bringing her old records into the app she uses to make review sheets for students. Below is what she pasted or uploaded, with line numbers. It may be a list of her students, material from past lessons (review sheets she wrote, vocabulary lists, class notes, chat logs), or both, for one student or for several.",
+    "", "TODAY'S DATE: " + today(),
+    "STUDENTS ALREADY IN THE APP: " + (names.length ? names.join(", ") : "(none)"),
+    chosen ? "SHE HAS SAID ALL OF THIS BELONGS TO: " + chosen.name + ". Use that name for every lesson." : "",
+    "", "FIND TWO THINGS",
+    "1. students: every student named anywhere. Never list the tutor herself: she is the person supplying the words, corrections and explanations, and the author of these records. For a student already in the app, use the name exactly as listed. For each give a level key (" + LEVEL_KEYS + ") from what she says about them or from how hard their material is, their characters (simplified or traditional), and about: anything she states about them such as goals, background, age, what they struggle with. Leave about empty if she says nothing.",
+    "2. lessons: each separate class's material, as a range of line numbers. A new date, a heading such as Lesson 3 or Week 2, or a clear break starts a new lesson. A line that only lists a student is not a lesson. Ranges must not overlap and together must cover all the lesson material. student is the name it belongs to, or empty if it cannot be told. date is YYYY-MM-DD if a date is given (when the year is missing, take the most recent such date before today), otherwise empty. title is a short plain name for what was taught.",
+    "", 'Reply with only one JSON object in this shape:',
+    '{"students":[{"name":"","level":"","script":"","about":""}],"lessons":[{"student":"","date":"","title":"","from":1,"to":9}]}',
+    "", "THE MATERIAL", numbered
+  ].filter(x => x !== "").join("\n");
+}
+function convertPrompt(text, s){
+  return [
+    "A private Mandarin tutor is bringing material from one past lesson into the app she uses for student review sheets. Put it into the app's structure. It is a record of what she already taught and wrote, so stay faithful to it.",
+    "- Keep her own wording for notes, explanations, sentences and questions wherever she wrote them. Fix only obvious typos.",
+    "- vocab: every word or phrase taught, in order, up to 40. Add pinyin with tone marks and a short meaning only where she left them out. Meanings in " + ((s && s.lang) || settings().lang || "English") + ".",
+    "- sentences, grammar, practice, homework: only what is in the material. Leave them empty if there is none. Do not invent anything.",
+    "- note: her opening remark to the student if there is one, otherwise empty.",
+    "- Keep the characters as she wrote them, simplified or traditional.",
+    "- learned: 0 to 3 short facts about this student that the material shows and that are worth remembering, such as: mixes up 在 and 再.",
+    "", "Reply with only one JSON object in this shape:",
+    '{"title":"","note":"","vocab":[{"hanzi":"","pinyin":"","meaning":"","note":""}],"sentences":[{"hanzi":"","pinyin":"","meaning":""}],"grammar":[{"pattern":"","explanation":"","examples":[{"hanzi":"","pinyin":"","meaning":""}]}],"practice":[{"prompt":"","answer":""}],"homework":"","learned":[]}',
+    "", "THE MATERIAL", '"""', text, '"""'
+  ].join("\n");
+}
+function makeStudent(name, level, script, about, extra){
+  const id = newId("s"), known = !!LEVELS[level]; level = known ? level : "hsk1"; extra = extra || {};
+  docs[id] = { id, kind: "student", name, level, script: script === "traditional" ? "traditional" : "simplified", pinyin: PINYIN[extra.pinyin] ? extra.pinyin : PY_DEFAULT[level],
+    lang: extra.lang || settings().lang || "English", about: about || "", memory: [] };
+  if (PINYIN[extra.pinyin]) docs[id].pinyinSet = true;
+  if (extra.unsetOk && !known) docs[id].levelUnset = true;
+  save(id); return docs[id];
+}
+async function addStudent(){
+  const box = $("#qa-name"), text = ((box && box.value) || "").trim();
+  if (!text) { if (box) box.focus(); return; }
+  if (S.adding) return;
+  const open = st => { dropExample(); S.studentId = st.id; S.justAdded = st.id; S.view = "student"; S.adding = false; render(); window.scrollTo(0, 0); };
+  const already = ex => { S.studentId = ex.id; S.view = "student"; S.adding = false; render(); toast(ex.name + " is already here."); };
+  const plain = () => { const i = text.search(/[,，;:：\n(（]/), name = (i > 0 ? text.slice(0, i) : text).trim().slice(0, 60), ex = findStudent(name);
+    if (ex) { already(ex); return; }
+    open(makeStudent(name, "", "", i > 0 ? text.slice(i + 1).trim() : "", { unsetOk: true })); };
+  if (!sample || (/^[\p{L}'’.\- ]{1,40}$/u.test(text) && text.split(/\s+/).length <= 3)) { plain(); return; }
+  S.adding = true; render();
+  try {
+    const o = await sample.json([
+      "A private Mandarin tutor typed this to add a new student to her records. Pull out what she said and nothing more.",
+      '"""', text, '"""',
+      "name: the student's name as she wrote it.",
+      "level: one key from this list, or empty if she gave no hint. " + LEVEL_KEYS + ". Speaks it at home, ABC, 华裔 and the like mean heritage. Age alone says nothing about level.",
+      "script: traditional if she mentions traditional, 繁體, Taiwan or Hong Kong. simplified if she mentions simplified or 简体. Otherwise empty.",
+      "pinyin: none if she says the student does not use or need pinyin, words if only on new words, all if on everything, otherwise empty.",
+      "lang: the language explanations should be in, if she says. Otherwise empty.",
+      "about: everything else she said about them, as short plain notes in her own words. Empty if nothing.",
+      'Reply with only JSON: {"name":"","level":"","script":"","pinyin":"","lang":"","about":""}'
+    ].join("\n"), { modelTier: "quick", cache: false }) || {};
+    const name = scrub(o.name).slice(0, 60); if (!name) { plain(); return; }
+    const ex = findStudent(name);
+    if (ex) { already(ex); return; }
+    open(makeStudent(name, o.level, o.script, scrub(o.about), { pinyin: o.pinyin, lang: scrub(o.lang), unsetOk: true }));
+  } catch (e) { plain(); }
+}
+const findStudent = name => students().find(x => !x.example && x.name.toLowerCase() === String(name || "").trim().toLowerCase());
+async function runImport(){
+  const I = S.imp; I.err = "";
+  const parts = []; if (I.text.trim()) parts.push(I.text.trim());
+  I.files.forEach(f => { if (f.text) parts.push("=== " + f.name + " ===\n" + f.text); });
+  const imgs = I.files.filter(f => f.blob).map(f => f.blob);
+  if (!parts.length && !imgs.length) { I.err = "Paste something in the box or add a file first."; render(); return; }
+  if (!sample) { I.err = NOAI; render(); return; }
+  const ctl = new AbortController(), label = t => { I.busy.label = t; const el = $("#ilabel"); if (el) el.textContent = t; const p = $("#prog"); if (p) p.textContent = ""; };
+  I.busy = { ctl, label: "Reading…" }; I.result = null; render();
+  const res = { students: [], lessons: [], rawOnly: 0, stopped: false }, o = { signal: ctl.signal, cache: false, onText: prog };
+  try {
+    for (let i = 0; i < imgs.length; i += 4) {
+      label("Reading your photos…");
+      const r = await sample("These are photos or screenshots of a Mandarin tutor's own records: student lists, lesson notes, review sheets. Copy out everything written in them, line by line, exactly, keeping names, dates and headings. Reply with the plain text only.", Object.assign({ images: imgs.slice(i, i + 4) }, o));
+      if (r && r.text) parts.push(r.text);
+    }
+    const lines = parts.join("\n\n").split("\n"), chunks = []; let cur = [], n = 0;
+    lines.forEach(l => { if (n + l.length > 50000 && cur.length) { chunks.push(cur); cur = []; n = 0; } cur.push(l); n += l.length + 1; });
+    if (cur.length) chunks.push(cur);
+    const chosen = I.forId ? docs[I.forId] : null, segs = [], found = [];
+    for (let c = 0; c < chunks.length; c++) {
+      label(chunks.length > 1 ? "Sorting out who and when, part " + (c + 1) + " of " + chunks.length + "…" : "Sorting out who and when…");
+      const out = await sample.json(segPrompt(chunks[c].map((l, i) => (i + 1) + "| " + l).join("\n"), chosen), o) || {};
+      (Array.isArray(out.students) ? out.students : []).forEach(x => { if (x && scrub(x.name)) found.push(x); });
+      (Array.isArray(out.lessons) ? out.lessons : []).forEach(x => { const a = Math.max(1, +x.from || 1), b = Math.min(chunks[c].length, +x.to || 0);
+        if (x && b >= a) segs.push({ student: scrub(x.student), date: /^\d{4}-\d{2}-\d{2}$/.test(x.date) ? x.date : "", title: scrub(x.title), text: chunks[c].slice(a - 1, b).join("\n").trim() }); });
+    }
+    if (!found.length && !segs.length) { I.err = "Couldn't find any students or lessons in that. Try pasting a smaller piece."; I.busy = null; render(); return; }
+    dropExample();
+    const ensure = (name, x) => { let s = findStudent(name); if (!s) { s = makeStudent(name, x && x.level, x && x.script, x && scrub(x.about)); res.students.push(s.id); } else if (x && scrub(x.about) && !s.about) { s.about = scrub(x.about); save(s.id); } return s; };
+    found.forEach(x => { if (!isTutor(scrub(x.name))) ensure(scrub(x.name), x); });
+    for (let i = 0; i < segs.length; i++) {
+      const g = segs[i], s = chosen || (g.student && !isTutor(g.student) ? ensure(g.student, found.find(x => scrub(x.name).toLowerCase() === g.student.toLowerCase())) : null);
+      const l = { id: newId("l"), kind: "lesson", studentId: s ? s.id : "", date: g.date, rawNotes: g.text, review: emptyReview(), check: [], nextIdeas: [], imported: true, created: Date.now() };
+      l.review.title = g.title || "Past lesson";
+      if (!res.stopped && g.text) {
+        label("Lesson " + (i + 1) + " of " + segs.length + (s ? " · " + s.name : "") + "…");
+        try { const out = await sample.json(convertPrompt(g.text.slice(0, 40000), s), o); l.review = normReview(out); if (!l.review.title) l.review.title = g.title || "Past lesson"; if (s) remember(s, out && out.learned); }
+        catch (e) { res.rawOnly++; if (e && (e.code === "cancelled" || e.code === "rate_limited" || e.code === "not_granted" || e.code === "sampling_disabled")) { res.stopped = true; if (e.code !== "cancelled") I.err = ERR[e.code]; } }
+      } else res.rawOnly++;
+      docs[l.id] = l; save(l.id); res.lessons.push(l.id);
+    }
+    I.text = ""; I.files = []; I.forId = null;
+  } catch (e) { if (!e || e.code !== "cancelled") I.err = (e && ERR[e.code]) || "Couldn't finish the import. Try again."; }
+  I.busy = null; I.result = (res.students.length || res.lessons.length) ? res : null; render();
+}
+
+/* ---------- the sheet the student gets ---------- */
+/* handoutRuntime and SHEET_CSS live in sheet.js, shared with the students' page */
+const EDIT_CSS = `
+.sheet [data-e]{outline:none;border-radius:3px;cursor:text;min-width:2.5em}
+.sheet span[data-e]{display:inline-block}
+.sheet span.wn[data-e]{display:block}
+.sheet [data-e]:hover{background:#f4f3ea}
+.sheet [data-e]:focus{background:#fff7d6;box-shadow:0 0 0 2px #e6d684}
+.sheet [data-e]:empty::before{content:attr(data-ph);color:#b3b3a8;font-style:italic}
+.sheet .tools{opacity:.45;pointer-events:none}
+.sheet .rm{border:0;background:none;color:#b3b3a8;font-size:18px;line-height:1;padding:2px 6px;border-radius:4px}
+.sheet .rm:hover{color:#a8322a;background:#f4f3ea}
+.sheet .ln>.rm,.sheet li>.rm,.sheet .g>.rm{position:absolute;right:0;top:0}
+.sheet .ln,.sheet li,.sheet .g{padding-right:28px}
+.sheet td.r{width:28px;padding-right:0;text-align:right}
+.sheet .add{border:1px dashed var(--line);background:none;color:var(--mut);border-radius:99px;padding:3px 12px;font-size:13.5px;margin-top:10px}
+.sheet .add:hover{border-color:var(--ac);color:var(--ac)}
+`;
+function handout(lesson, student, edit){
+  const st = settings(), r = lesson.review, trad = student.script === "traditional";
+  const L = trad ? { w: "生詞", s: "句子", g: "語法", p: "練習", h: "作業" } : { w: "生词", s: "句子", g: "语法", p: "练习", h: "作业" };
+  const wordPy = student.pinyin !== "none", linePy = student.pinyin === "all";
+  const E = (path, ph) => edit ? ` data-e="review.${path}" data-ph="${ph}" contenteditable="${CE}"` : "";
+  const M = (path, ph) => edit ? E(path, ph) + " data-multi" : "";
+  const X = id => edit ? `<button type="button" class="rm" data-act="del-row" data-id="${id}" aria-label="Remove">×</button>` : "";
+  const ADD = (id, label) => edit ? `<button type="button" class="add" data-act="add" data-id="${id}">+ ${label}</button>` : "";
+  const say = t => edit ? "" : ` data-say="${esc(t)}"`;
+  const keep = (arr, test) => arr.map((v, i) => [v, i]).filter(x => edit || test(x[0]));
+  const ln = (e, base) => `<div class="ln"><p class="zh"${say(e.hanzi)}${E(base + ".hanzi", "汉字")}>${esc(e.hanzi)}</p>${linePy && (edit || e.pinyin) ? `<p class="py"${E(base + ".pinyin", "pinyin")}>${esc(e.pinyin)}</p>` : ""}${edit || e.meaning ? `<p class="en"${E(base + ".meaning", "meaning")}>${esc(e.meaning)}</p>` : ""}${X(base)}</div>`;
+  const h2 = (zh, en) => `<h2><span class="zh">${zh}</span><span>${en}</span></h2>`;
+  const vocab = keep(r.vocab, v => v.hanzi), sents = keep(r.sentences, s => s.hanzi), gram = keep(r.grammar, g => g.pattern || g.explanation), prac = keep(r.practice, p => p.prompt);
+  let b = `<div class="sheet" style="--ac:${accentOf(st.accent)}" data-voice="${trad ? "zh-TW" : "zh-CN"}"><header class="top">`;
+  if (st.brand) b += `<p class="brand">${esc(st.brand)}</p>`;
+  b += `<h1${E("title", "Title")}>${esc(r.title)}</h1><p class="meta">${student.name ? `<span>${esc(student.name)}</span>` : ""}<span>${esc(zhDate(lesson.date))}</span></p></header>`;
+  b += `<div class="tools">${wordPy ? `<button type="button" data-t="py" data-label="pinyin">Hide pinyin</button>` : ""}<button type="button" data-t="en" data-label="meanings">Hide meanings</button>${vocab.length ? `<button type="button" data-t="cards">Flashcards</button>` : ""}</div>`;
+  if (edit || r.note) b += `<p class="note"${M("note", "A line or two about how class went")}>${esc(r.note)}</p>`;
+  if (edit || vocab.length) b += `<section>${h2(L.w, "New words")}<table>${vocab.map(([v, i]) =>
+    `<tr data-w="${esc(v.hanzi)}" data-p="${wordPy ? esc(v.pinyin) : ""}" data-m="${esc(v.meaning)}"><td class="w zh"${say(v.hanzi)}${E(`vocab.${i}.hanzi`, "汉字")}>${esc(v.hanzi)}</td>${wordPy ? `<td class="p"${E(`vocab.${i}.pinyin`, "pinyin")}>${esc(v.pinyin)}</td>` : ""}<td class="m"><span${E(`vocab.${i}.meaning`, "meaning")}>${esc(v.meaning)}</span>${edit || v.note ? `<span class="wn"${E(`vocab.${i}.note`, "note")}>${esc(v.note)}</span>` : ""}</td>${edit ? `<td class="r">${X("vocab." + i)}</td>` : ""}</tr>`).join("")}</table>${ADD("vocab", "word")}</section>`;
+  if (edit || sents.length) b += `<section>${h2(L.s, "Sentences")}<div class="lines">${sents.map(([s, i]) => ln(s, "sentences." + i)).join("")}</div>${ADD("sentences", "sentence")}</section>`;
+  if (edit || gram.length) b += `<section>${h2(L.g, "Grammar")}${gram.map(([g, i]) => `<div class="g"><p class="pat"${E(`grammar.${i}.pattern`, "Pattern")}>${esc(g.pattern)}</p><p class="ex"${M(`grammar.${i}.explanation`, "How you'd explain it")}>${esc(g.explanation)}</p><div class="lines">${keep(g.examples, e => e.hanzi).map(([e, j]) => ln(e, `grammar.${i}.examples.${j}`)).join("")}</div>${ADD(`grammar.${i}.examples`, "example")}${X("grammar." + i)}</div>`).join("")}${ADD("grammar", "grammar point")}</section>`;
+  if (edit || prac.length) b += `<section>${h2(L.p, "Practice")}<ol>${prac.map(([p, i]) => `<li><p${E(`practice.${i}.prompt`, "Question")}>${esc(p.prompt)}</p>${edit ? `<p class="ans"${E(`practice.${i}.answer`, "Answer")}>${esc(p.answer)}</p>${X("practice." + i)}` : p.answer ? `<details><summary>Answer</summary><p>${esc(p.answer)}</p></details>` : ""}</li>`).join("")}</ol>${ADD("practice", "question")}</section>`;
+  if (edit || r.homework) b += `<section>${h2(L.h, "Before next class")}<p class="hw"${M("homework", "Homework, if any")}>${esc(r.homework)}</p></section>`;
+  if (st.signoff) b += `<p class="sign">${esc(st.signoff)}</p>`;
+  b += `</div>`;
+  return { body: b, title: (r.title || "Class review") + " · " + lesson.date, lang: trad ? "zh-Hant" : "zh-Hans" };
+}
+function handoutFile(lesson, student){
+  const h = handout(lesson, student, false);
+  return '<!doctype html><html lang="' + h.lang + '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + esc(h.title) +
+    '</title><style>body{margin:0;background:#f1f1ec}@media print{body{background:#fff}}' + SHEET_CSS + '</style></head><body>' + h.body +
+    '<script>var kewaiSay = ' + kewaiSay.src + ';(' + handoutRuntime.toString() + ')(document)</' + 'script></body></html>';
+}
+function handoutText(lesson, student){
+  const st = settings(), r = lesson.review, trad = student.script === "traditional", wordPy = student.pinyin !== "none", linePy = student.pinyin === "all";
+  const out = [r.title || "Class review", zhDate(lesson.date), ""];
+  const ln = e => [e.hanzi, linePy ? e.pinyin : "", e.meaning].filter(Boolean).join("\n");
+  if (r.note) out.push(r.note, "");
+  const vocab = r.vocab.filter(v => v.hanzi), sents = r.sentences.filter(s => s.hanzi), gram = r.grammar.filter(g => g.pattern || g.explanation), prac = r.practice.filter(p => p.prompt);
+  if (vocab.length) out.push((trad ? "生詞" : "生词") + " New words", ...vocab.map(v => [v.hanzi, wordPy ? v.pinyin : "", v.meaning + (v.note ? " (" + v.note + ")" : "")].filter(Boolean).join("  ")), "");
+  if (sents.length) out.push("句子 Sentences", sents.map(ln).join("\n\n"), "");
+  if (gram.length) out.push((trad ? "語法" : "语法") + " Grammar", gram.map(g => [g.pattern, g.explanation, ...g.examples.filter(e => e.hanzi).map(ln)].filter(Boolean).join("\n")).join("\n\n"), "");
+  if (prac.length) { out.push((trad ? "練習" : "练习") + " Practice", ...prac.map((p, i) => (i + 1) + ". " + p.prompt), "");
+    if (prac.some(p => p.answer)) out.push("Answers", ...prac.map((p, i) => (i + 1) + ". " + (p.answer || "")), ""); }
+  if (r.homework) out.push((trad ? "作業" : "作业") + " Before next class", r.homework, "");
+  if (st.signoff) out.push(st.signoff);
+  return out.join("\n").trim() + "\n";
+}
+
+/* ---------- exporting: PDF and Word ---------- */
+const XLIB = { pdf: "vendor/html2pdf.bundle.min.js", docx: "vendor/docx.umd.js" };
+const fileBase = (l, s) => [s.name, l.date, l.review.title || "review"].filter(Boolean).join(" ").replace(/[\\/:*?"<>|]+/g, " ").trim();
+async function buildPdf(l, s){
+  await loadScript(XLIB.pdf);
+  const box = document.createElement("div");
+  box.style.cssText = "position:fixed;left:-10000px;top:0;width:710px;background:#fff";
+  box.innerHTML = "<style>" + SHEET_CSS + ".sheet .tools{display:none!important}.sheet{max-width:none;padding:4px 2px 8px}</style>" + handout(l, s, false).body;
+  box.querySelectorAll("details").forEach(d => { d.open = true; });
+  document.body.appendChild(box);
+  try {
+    try { await document.fonts.ready; } catch (e) {}
+    return await window.html2pdf().set({ margin: [12, 12, 14, 12], image: { type: "jpeg", quality: 0.95 },
+      html2canvas: { scale: 2, backgroundColor: "#ffffff" }, jsPDF: { unit: "mm", format: "letter", orientation: "portrait" },
+      pagebreak: { mode: ["css", "legacy"], avoid: ["tr", ".ln", "li", ".g", "h2", ".note"] } }).from(box.querySelector(".sheet")).outputPdf("blob");
+  } finally { box.remove(); }
+}
+async function buildDocx(l, s){
+  await loadScript(XLIB.docx);
+  const D = window.docx, st = settings(), r = l.review, trad = s.script === "traditional", wordPy = s.pinyin !== "none", linePy = s.pinyin === "all";
+  const ac = (accentOf(st.accent)).slice(1), mut = "66665F", NONE = { style: D.BorderStyle.NONE, size: 0, color: "FFFFFF" };
+  const L = trad ? { w: "生詞", s: "句子", g: "語法", p: "練習", h: "作業" } : { w: "生词", s: "句子", g: "语法", p: "练习", h: "作业" };
+  const tr = (text, o) => String(text == null ? "" : text).split("\n").map((t, i) => new D.TextRun(Object.assign({ text: t, break: i ? 1 : 0 }, o)));
+  const P = (text, run, para) => new D.Paragraph(Object.assign({ children: tr(text, run) }, para));
+  const H = (zh, en) => new D.Paragraph({ keepNext: true, spacing: { before: 360, after: 120 }, children: [new D.TextRun({ text: zh + "  ", bold: true, size: 30, color: ac }), new D.TextRun({ text: en, bold: true, size: 22, color: ac })] });
+  const line = (e, big) => [P(e.hanzi, { size: big || 30 }, { keepNext: true, spacing: { before: 140 } }),
+    linePy && e.pinyin ? P(e.pinyin, { color: ac, size: 21 }, { keepNext: !!e.meaning }) : null, e.meaning ? P(e.meaning, { color: mut, size: 21 }) : null].filter(Boolean);
+  const out = [];
+  if (st.brand) out.push(P(st.brand.toUpperCase(), { color: ac, size: 18 }));
+  out.push(P(r.title || "Class review", { bold: true, size: 44 }, { spacing: { before: 60, after: 60 } }));
+  out.push(P([s.name, zhDate(l.date)].filter(Boolean).join("     "), { color: mut, size: 20 }, { border: { bottom: { style: D.BorderStyle.SINGLE, size: 12, color: ac, space: 8 } }, spacing: { after: 280 } }));
+  if (r.note) out.push(P(r.note, { size: 24 }));
+  const vocab = r.vocab.filter(v => v.hanzi), sents = r.sentences.filter(x => x.hanzi), gram = r.grammar.filter(g => g.pattern || g.explanation), prac = r.practice.filter(p => p.prompt);
+  if (vocab.length) {
+    out.push(H(L.w, "New words"));
+    const W = wordPy ? [2400, 2300, 5140] : [3000, 6840];
+    const cell = (kids, w) => new D.TableCell({ width: { size: w, type: D.WidthType.DXA }, margins: { top: 90, bottom: 90, right: 120 }, children: kids });
+    out.push(new D.Table({ width: { size: 9840, type: D.WidthType.DXA }, columnWidths: W, layout: D.TableLayoutType.FIXED,
+      borders: { top: NONE, bottom: NONE, left: NONE, right: NONE, insideVertical: NONE, insideHorizontal: { style: D.BorderStyle.SINGLE, size: 4, color: "DCDCD3" } },
+      rows: vocab.map(v => new D.TableRow({ cantSplit: true, children: [
+        cell([P(v.hanzi, { size: 32 })], W[0]),
+        ...(wordPy ? [cell([P(v.pinyin, { color: ac, size: 22 })], W[1])] : []),
+        cell([P(v.meaning, { size: 22 }), ...(v.note ? [P(v.note, { color: mut, size: 19 })] : [])], W[W.length - 1])] })) }));
+  }
+  if (sents.length) { out.push(H(L.s, "Sentences")); sents.forEach(x => out.push(...line(x))); }
+  if (gram.length) { out.push(H(L.g, "Grammar")); gram.forEach(g => {
+    if (g.pattern) out.push(P(g.pattern, { bold: true, size: 26 }, { keepNext: true, spacing: { before: 200 } }));
+    if (g.explanation) out.push(P(g.explanation, { size: 22 }));
+    g.examples.filter(e => e.hanzi).forEach(e => out.push(...line(e, 26))); }); }
+  if (prac.length) { out.push(H(L.p, "Practice")); prac.forEach((p, i) => out.push(P((i + 1) + ".  " + p.prompt, { size: 22 }, { spacing: { before: 140 }, indent: { left: 360, hanging: 360 } }))); }
+  if (r.homework) { out.push(H(L.h, "Before next class")); out.push(P(r.homework, { size: 22 })); }
+  if (st.signoff) out.push(P(st.signoff, { size: 22 }, { spacing: { before: 480 } }));
+  if (prac.some(p => p.answer)) { out.push(new D.Paragraph({ pageBreakBefore: true, children: [new D.TextRun({ text: "Answers", bold: true, size: 26, color: ac })] }));
+    prac.forEach((p, i) => out.push(P((i + 1) + ".  " + (p.answer || ""), { size: 22 }, { spacing: { before: 100 }, indent: { left: 360, hanging: 360 } }))); }
+  const doc = new D.Document({ creator: st.tutorName || "", title: r.title || "Class review",
+    styles: { default: { document: { run: { font: { ascii: "Arial", hAnsi: "Arial", eastAsia: trad ? "PMingLiU" : "SimSun" }, size: 22 } } } },
+    sections: [{ properties: { page: { size: { width: 12240, height: 15840 }, margin: { top: 1080, bottom: 1080, left: 1200, right: 1200 } } }, children: out }] });
+  return D.Packer.toBlob(doc);
+}
+async function exportAs(kind){
+  const l = docs[S.lessonId], s = l && studentOf(l); if (!l) return;
+  if (!downloads) { toast("Saving files isn't available in this view. Use Copy text."); return; }
+  if (S.exporting) return;
+  const label = kind === "pdf" ? "PDF" : "Word file"; S.exporting = kind; toast("Making the " + label + "…");
+  let blob = null;
+  try { blob = kind === "pdf" ? await buildPdf(l, s) : await buildDocx(l, s); }
+  catch (e) { S.exporting = null; toast("Couldn't make the " + label + ". Try again, or use Copy text."); return; }
+  S.exporting = null;
+  try { await downloads.save({ filename: fileBase(l, s) + "." + kind, data: blob }); toast("Saved. Send that file to " + (s.name || "your student") + "."); }
+  catch (e) { if (!e || e.code !== "declined") toast(e && (e.code === "rejected_extension" || e.code === "extension_not_enabled") ? "That file type can't be saved here." : "Couldn't save the file here. Use Copy text."); }
+}
+
+/* ---------- rendering ---------- */
+let toastT;
+function toast(t){ const el = $("#toast"); el.textContent = t; el.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { el.hidden = true; }, 2600); }
+const ICON = { plus: '<path d="M8 3v10M3 8h10"/>', sheets: '<path d="M4 2h6l3 3v9H4z"/><path d="M10 2v3h3"/>',
+  students: '<circle cx="6" cy="5.5" r="2.5"/><path d="M1.5 13.5c.4-2.6 2.2-4 4.5-4s4.100 1.400 4.500 4"/><path d="M11 3.300a2.300 2.300 0 0 1 0 4.400M12.300 9.800c1.300.5 2 1.700 2.200 3.200"/>',
+  import: '<path d="M8 2v8M5 7l3 3 3-3M3 13.500h10"/>', style: '<path d="M2.500 5h5M11.500 5h2M2.500 11h2M8.500 11h5"/><circle cx="9.500" cy="5" r="1.800"/><circle cx="6.500" cy="11" r="1.800"/>',
+  eye: '<path d="M1.5 8S4 3.5 8 3.500 14.500 8 14.500 8 12 12.500 8 12.500 1.500 8 1.500 8z"/><circle cx="8" cy="8" r="2"/>',
+  chev: '<path d="M4 6l4 4 4-4"/>',
+  back: '<path d="M10 3L5 8l5 5"/>', photo: '<rect x="2" y="4" width="12" height="9" rx="1.500"/><circle cx="8" cy="8.500" r="2.300"/><path d="M6 4l1-1.500h2L10 4"/>',
+  app: '<rect x="2.500" y="3" width="11" height="8" rx="1.200"/><path d="M6 13.500h4"/>',
+  today: '<rect x="2.500" y="3.500" width="11" height="10" rx="1.500"/><path d="M2.500 6.500h11M5.500 2v3M10.500 2v3"/>' };
+const ico = n => `<svg class="i" viewBox="0 0 16 16" aria-hidden="true">${ICON[n]}</svg>`;
+/* ---------- schedule: weekly class times and one-off classes, kept on each student ---------- */
+const pad2 = n => String(n).padStart(2, "0");
+const isoDay = d => d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate());
+const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const LENGTHS = { 30: "30 min", 45: "45 min", 50: "50 min", 60: "1 hour", 90: "1½ hours", 120: "2 hours" };
+const validTime = t => /^\d{2}:\d{2}$/.test(t || "");
+const fmtTime = d => d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }).replace(/\s/g, " ").toLowerCase();
+const dayLabel = (d, n) => n === 0 ? "Today" : n === 1 ? "Tomorrow" : n === -1 ? "Yesterday" : DAYS[d.getDay()] + " " + d.getDate() + " " + MONTHS[d.getMonth()];
+const hasSchedule = s => (s.slots || []).some(x => validTime(x.time)) || (s.extras || []).some(x => validTime(x.time) && x.date >= today());
+// Every class between two day offsets from today, oldest first.
+function classes(from, to){
+  const out = [], n0 = new Date();
+  students().filter(s => !s.example).forEach(s => {
+    for (let n = from; n <= to; n++) {
+      const d = new Date(n0.getFullYear(), n0.getMonth(), n0.getDate() + n), date = isoDay(d);
+      const add = x => { if (!validTime(x.time)) return; const [h, m] = x.time.split(":").map(Number), mins = +x.mins || 60, start = new Date(d.getFullYear(), d.getMonth(), d.getDate(), h, m);
+        out.push({ s, n, d, date, start, end: new Date(+start + mins * 60000), mins, off: !x.date && (s.skips || []).includes(date), xid: x.date ? x.id : "", key: s.id + "|" + date + (x.date ? "|" + x.id : "") }); };
+      (s.slots || []).filter(x => +x.day === d.getDay() && (!x.since || x.since <= date)).forEach(add);
+      (s.extras || []).filter(x => x.date === date).forEach(add);
+    }
+  });
+  return out.sort((a, b) => a.start - b.start);
+}
+const sheetFor = c => lessonsOf(c.s.id).some(l => !l.prep && !l.extra && l.date === c.date);
+const openPlan = s => { const l = lessonsOf(s.id).find(x => !x.extra); return l && l.prep ? l : null; };
+const toWrite = () => classes(-7, 0).filter(c => !c.off && c.end < new Date() && !sheetFor(c));
+function inWords(ms){ const m = Math.round(ms / 60000), h = Math.round(m / 60); return m < 1 ? "now" : m < 60 ? "in " + m + " min" : h < 24 ? "in " + h + (h === 1 ? " hour" : " hours") : ""; }
+function icsText(){
+  const E = t => String(t).replace(/([\;,])/g, "\\$1").replace(/\n/g, "\\n"), BY = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
+  const dt = d => d.getFullYear() + pad2(d.getMonth() + 1) + pad2(d.getDate()) + "T" + pad2(d.getHours()) + pad2(d.getMinutes()) + "00";
+  const at = (date, time) => { const [y, mo, da] = date.split("-").map(Number), [h, mi] = time.split(":").map(Number); return new Date(y, mo - 1, da, h, mi); };
+  const stamp = new Date().toISOString().replace(/[-:]/g, "").slice(0, 15) + "Z", n0 = new Date(), out = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//After-Class//EN", "CALSCALE:GREGORIAN"];
+  const ev = (uid, start, mins, name, extra) => out.push("BEGIN:VEVENT", "UID:" + uid + "@after-class", "DTSTAMP:" + stamp, "DTSTART:" + dt(start), "DTEND:" + dt(new Date(+start + mins * 60000)), ...extra,
+    "SUMMARY:" + E("Mandarin with " + name), "BEGIN:VALARM", "ACTION:DISPLAY", "DESCRIPTION:" + E("Mandarin with " + name), "TRIGGER:-PT15M", "END:VALARM", "END:VEVENT");
+  let n = 0;
+  students().filter(s => !s.example).forEach(s => {
+    (s.slots || []).filter(x => validTime(x.time)).forEach(x => {
+      let d = new Date(n0.getFullYear(), n0.getMonth(), n0.getDate()); while (d.getDay() !== +x.day) d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1);
+      const skips = (s.skips || []).filter(k => k >= today() && at(k, x.time).getDay() === +x.day).map(k => "EXDATE:" + dt(at(k, x.time)));
+      ev(x.id, at(isoDay(d), x.time), +x.mins || 60, s.name, ["RRULE:FREQ=WEEKLY;BYDAY=" + BY[+x.day], ...skips]); n++;
+    });
+    (s.extras || []).filter(x => validTime(x.time) && x.date >= today()).forEach(x => { ev(x.id, at(x.date, x.time), +x.mins || 60, s.name, []); n++; });
+  });
+  out.push("END:VCALENDAR");
+  return n ? out.join("\r\n") + "\r\n" : "";
+}
+
+const MONTHS_LONG = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const fmtDate = iso => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || ""); return m ? (+m[3]) + " " + MONTHS[+m[2] - 1] + " " + m[1] : "No date"; };
+const delBtn = (key, act, label) => S.confirm === key
+  ? `<button class="btn sm danger" data-act="${act}" data-id="${key}">Delete for good</button>`
+  : `<button class="btn sm quiet" data-act="ask" data-id="${key}">${label || "Delete"}</button>`;
+const opts = (map, cur) => Object.keys(map).map(k => `<option value="${k}"${k === cur ? " selected" : ""}>${esc(Array.isArray(map[k]) ? map[k][0] : map[k])}</option>`).join("");
+const SCRIPTS = { simplified: "Simplified 简体", traditional: "Traditional 繁體" };
+const working = label => `<div class="working"><span class="dot"></span><span class="grow"><span id="ilabel">${esc(label)}</span> <span id="prog" class="hint"></span></span><button class="btn sm" data-act="stop">Stop</button></div>`;
+const hue = n => { let h = 7; for (const c of String(n || "")) h = (h * 31 + c.codePointAt(0)) % 360; return h; };
+const ini = s => `<span class="ini" style="--h:${hue(s.name)}" aria-hidden="true">${esc([...(s.name || "?")][0].toUpperCase())}</span>`;
+const lessonRow = l => `<div class="trow"><button class="tmain" data-act="lesson" data-id="${l.id}"><b>${esc(bare(l.review.title) || "Untitled")}${l.example ? `<span class="tag pen">Sample</span>` : ""}${l.imported ? `<span class="tag">Imported</span>` : ""}${l.prep ? `<span class="tag">Class plan</span>` : ""}</b><span>${esc(studentOf(l).name || "No student yet")}</span><span>${fmtDate(l.date)}</span><span class="c4">${l.review.vocab.length}</span></button><div class="tend">${delBtn(l.id, l.example ? "del-sample" : "del-lesson")}</div></div>`;
+const sheetTable = (ls, empty) => `<div class="tbl">${ls.length ? `<div class="thead"><span>Sheet</span><span>Student</span><span>Class date</span><span>Words</span></div>${ls.map(lessonRow).join("")}` : `<div class="empty">${empty}</div>`}</div>`;
+
+function shell(main){
+  const v = S.view, cur = k => k === v || (k === "sheets" && v === "lesson") || (k === "students" && v === "student"), due = S.ready ? toWrite().length : 0;
+  const nav = (k, label, icon, n, dot) => `<button class="navi" data-act="nav" data-id="${k}"${cur(k) ? ' aria-current="page"' : ""}>${ico(icon)}<span>${label}</span>${dot ? `<span class="dot" role="img" aria-label="${dot} new from students"></span>` : ""}${n ? `<span class="n">${n}</span>` : ""}</button>`;
+  return `<div class="app"><aside class="side"><button class="brand" data-act="nav" data-id="today" aria-label="kewai, go to Today"><img class="logo-img" data-logo src="${window.kewaiAccent ? kewaiAccent.icon(192) : "icons/icon-192.png?v=4"}" alt="" width="28" height="28"><div><b>kewai</b><small>课外 · review sheets</small></div></button>
+      <button class="newbtn" data-act="nav" data-id="new">${ico("plus")}<span>New sheet</span><kbd>N</kbd></button>
+      <nav class="nav" aria-label="Main">${nav("today", "Today", "today", due, unreadAll())}${nav("sheets", "Sheets", "sheets", allLessons().filter(l => !l.example).length)}${nav("students", "Students", "students", students().filter(s => !s.example).length, unreadAll())}${nav("import", "Import", "import")}</nav>
+      <div class="foot">${nav("style", "My style", "style")}<span id="inst" class="inst"></span><span class="saved" id="saved">${esc(savedText)}</span></div></aside>
+    <main class="main">${main}</main></div>`;
+}
+function paintInstall(){ const el = $("#inst"); if (el) el.innerHTML = canInstall ? `<button class="navi" data-act="install" style="width:100%">${ico("app")}<span>Install as app</span></button>` : ""; }
+
+function viewNew(){
+  const ss = students().filter(s => !isTutor(s.name)), busy = S.busy && S.busy.home, recent = allLessons().slice(0, 5);
+  return `<div class="page narrow"><div class="ph"><div><h1>What did you teach today?</h1><p>Write it the way you jotted it down. The student, their level and the sheet are worked out from this.</p></div></div>
+    <div class="pad"><div class="padpaper"><textarea id="box" data-box aria-label="Class notes" placeholder="Maya today&#10;咖啡 杯 多少钱&#10;wo yao yi bei re kafei&#10;she kept dropping 杯&#10;&#10;Or paste the chat from your call, or add a photo of your page.">${esc(S.box)}</textarea></div>
+      ${S.photos.length || S.err ? `<div class="padx">${S.photos.length ? `<div class="thumbs">${S.photos.map((p, i) => `<div class="thumb"><img src="${p.url}" alt="Photo of notes ${i + 1}"><button data-act="del-photo" data-id="${i}" aria-label="Remove photo">×</button></div>`).join("")}</div>` : ""}${S.err ? `<p class="err">${esc(S.err)}</p>` : ""}</div>` : ""}
+      <div class="padbar">${busy ? working("Reading your notes and writing the sheet…") : `<label class="btn sm" for="ph">${ico("photo")}Add photo</label><input id="ph" type="file" accept="image/*" multiple hidden>
+        ${ss.length ? `<span class="hint">For</span><button class="pick" data-act="for" data-id="" aria-pressed="${!S.forId}">Work it out</button>${ss.slice(0, 10).map(s => `<button class="pick" data-act="for" data-id="${s.id}" aria-pressed="${S.forId === s.id}">${esc(s.name)}</button>`).join("")}` : ""}
+        <span class="grow"></span><span class="kbd">⌘ Enter</span><button class="btn primary" data-act="make">Make the sheet</button>`}</div></div>
+    ${recent.length ? `<div class="sec"><div class="sh"><h2>Recent sheets</h2><span class="grow"></span><button class="btn sm quiet" data-act="nav" data-id="sheets">All sheets</button></div>${sheetTable(recent, "")}</div>` : ""}</div>`;
+}
+function sheetRows(){
+  const q = S.q.trim().toLowerCase(), all = allLessons(), by = S.sheetBy || (students().filter(s => !s.example).length > 1 ? "student" : "date");
+  const ls = all.filter(l => (S.fKind === "plans" ? l.prep : S.fKind === "sheets" ? !l.prep : true) && (!q || (l.review.title + " " + studentOf(l).name + " " + l.review.vocab.map(v => v.hanzi + " " + v.meaning).join(" ")).toLowerCase().includes(q)));
+  if (!ls.length) return `<div class="tbl"><div class="empty">${all.length ? `<p>Nothing matches that.</p>` : `<p>No sheets yet. Put in your notes from a class and the first one appears here.</p><button class="btn primary" data-act="nav" data-id="new">Make your first sheet</button>`}</div></div>`;
+  const WD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], yr = new Date().getFullYear();
+  const D = l => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(l.date || ""); return m ? { y: +m[1], mo: +m[2] - 1, d: +m[3] } : null; };
+  const row = l => { const x = D(l), n = l.review.vocab.length, name = studentOf(l).name;
+    const when = !x ? "No date" : by === "date" ? WD[new Date(x.y, x.mo, x.d).getDay()] + " " + x.d : x.d + " " + MONTHS[x.mo] + (x.y !== yr ? " " + String(x.y).slice(2) : "");
+    const sub = [by === "date" ? esc(name || "No student yet") : "", n ? n + (n === 1 ? " word" : " words") : ""].filter(Boolean).join(", ");
+    return `<button class="srow" data-act="lesson" data-id="${l.id}"><span class="d">${when}</span><span class="m"><b>${esc(bare(l.review.title) || "Untitled")}</b><span>${sub}${l.prep ? `<span class="tag">Class plan</span>` : ""}${l.example ? `<span class="tag pen">Sample</span>` : ""}${l.imported ? `<span class="tag">Imported</span>` : ""}</span></span></button>`; };
+  const groups = new Map(), put = (k, l) => { if (!groups.has(k)) groups.set(k, []); groups.get(k).push(l); };
+  if (by === "date") { ls.forEach(l => { const x = D(l); put(x ? MONTHS_LONG[x.mo] + " " + x.y : "No date", l); });
+    return [...groups].map(([k, g]) => `<section class="grp"><div class="gh"><h2>${k}</h2><span class="gmeta">${g.length}</span></div><div class="tbl">${g.map(row).join("")}</div></section>`).join(""); }
+  ls.forEach(l => put(docs[l.studentId] ? l.studentId : "", l));
+  return [...groups].map(([k, g]) => { const s = docs[k], open = q || S.open[k] || g.length <= 4, shown = open ? g : g.slice(0, 3);
+    return `<section class="grp"><div class="gh">${s ? `<button class="gname" data-act="student" data-id="${k}">${ini(s)}<span>${esc(s.name)}</span></button>` : `<h2>No student yet</h2>`}<span class="gmeta">${g.length} ${g.length === 1 ? "sheet" : "sheets"}</span></div>
+      <div class="tbl">${shown.map(row).join("")}${q || g.length <= 4 ? "" : `<button class="srow more" data-act="grp" data-id="${k}">${open ? "Show fewer" : "Show all " + g.length}</button>`}</div></section>`; }).join("");
+}
+function viewSheets(){
+  const by = S.sheetBy || (students().filter(s => !s.example).length > 1 ? "student" : "date"), plans = allLessons().some(l => l.prep);
+  return `<div class="page narrow"><div class="ph"><div class="grow"><h1>Sheets</h1></div><button class="btn primary" data-act="nav" data-id="new">${ico("plus")}New sheet</button></div>
+    <input id="q" data-q type="search" placeholder="Search a title, student or word" aria-label="Search sheets" value="${esc(S.q)}">
+    <div class="sfilter"><div class="seg"><button data-act="sheet-by" data-id="student" aria-pressed="${by === "student"}">By student</button><button data-act="sheet-by" data-id="date" aria-pressed="${by === "date"}">By date</button></div><span class="grow"></span>
+      ${plans ? `<select id="fs" data-fs aria-label="Show"><option value="">Everything</option><option value="sheets"${S.fKind === "sheets" ? " selected" : ""}>Review sheets</option><option value="plans"${S.fKind === "plans" ? " selected" : ""}>Class plans</option></select>` : ""}</div>
+    <div id="sheetrows">${sheetRows()}</div></div>`;
+}
+// Notes students sent (answers, questions for class) that the tutor hasn't marked as read.
+const unreadNotes = sid => { const l = (S.inbox || {})[sid]; return (Array.isArray(l) ? l : []).filter(n => isObj(n) && (settings().seenNotes || []).indexOf(String(n.id).slice(0, 40)) < 0); };
+// What the tutor has said back to a student's note: a short reply, or just "seen".
+const replyOf = (s, n) => { const k = String(n.id).slice(0, 40); return isObj(s.replies) && Object.prototype.hasOwnProperty.call(s.replies, k) && isObj(s.replies[k]) ? s.replies[k] : null; };
+// Each reply box is tied to its note by the note's place in one merged list (the notes loaded with the student's card,
+// plus any that arrived since), and to where it is drawn ("b" for the banner, "l" for the list), so two boxes never share an id.
+const notesOf = sid => { const p = S.portal[sid], a = p && p.own && p.own.notes ? p.own.notes.items : [], b = (S.inbox || {})[sid], seen = {}, out = [];
+  (Array.isArray(b) ? b : []).concat(Array.isArray(a) ? a : []).forEach(n => { if (isObj(n) && typeof n.id === "string" && n.id && !seen[n.id]) { seen[n.id] = 1; out.push(n); } });
+  return out.sort((x, y) => (String(x.date) < String(y.date) ? 1 : -1)); };
+function noteReplyUi(s, n, where){
+  const r = replyOf(s, n), i = notesOf(s.id).findIndex(x => x.id === n.id); if (i < 0) return "";
+  return `${r && r.text ? `<p class="hint" style="white-space:pre-line">You replied: ${esc(r.text)}</p>` : r && r.seen ? `<p class="hint">You marked it seen.</p>` : ""}
+    <div class="slot" style="margin-top:4px"><input id="rp-${where}-${i}" placeholder="${r && r.text ? "Change your reply" : "Reply to " + esc(s.name || "them")}" aria-label="Reply to this note" style="flex:1 1 180px" autocomplete="off"><button class="btn sm" data-act="note-reply" data-id="${where}-${i}">Send</button>${r ? "" : `<button class="btn sm quiet" data-act="note-seen" data-id="${where}-${i}">Seen</button>`}</div>`;
+}
+function setReply(ref, patchIt){
+  const s = docs[S.studentId], n = notesOf(S.studentId)[+String(ref).split("-")[1]]; if (!s || !n) return false;
+  const k = String(n.id).slice(0, 40); if (!/^[A-Za-z0-9-]+$/.test(k)) return false;
+  s.replies = isObj(s.replies) ? s.replies : {};
+  s.replies[k] = Object.assign({ text: "", seen: false }, isObj(s.replies[k]) ? s.replies[k] : null, patchIt, { at: Date.now() });
+  const keys = Object.keys(s.replies); keys.slice(0, Math.max(0, keys.length - 80)).forEach(x => { delete s.replies[x]; });
+  const st = settings(); if ((st.seenNotes || []).indexOf(k) < 0) { st.seenNotes = (st.seenNotes || []).concat(k).slice(-400); save("settings"); }
+  save(s.id); return true;
+}
+const unreadAll = () => students().reduce((n, s) => n + unreadNotes(s.id).length, 0);
+function loadInbox(){
+  if (!portal()) return;
+  fetch("api/invite?student=_all", { credentials: "same-origin", cache: "no-store" }).then(r => (r.ok ? r.json() : null)).then(a => {
+    if (!a || !a.notes) return; const was = unreadAll(); S.inbox = a.notes;
+    if (unreadAll() !== was && !/INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || "")) render();
+  }, () => {});
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden && S.ready) loadInbox(); });
+setInterval(() => { if (!document.hidden && S.ready) loadInbox(); }, 5 * 60000);
+function viewToday(){
+  const now = new Date(), ss = students().filter(s => !s.example), all = classes(0, 7), due = toWrite().filter(c => c.n < 0);
+  const head = `<div class="ph"><div class="grow"><h1>${DAYS[now.getDay()]}, ${now.getDate()} ${MONTHS[now.getMonth()]}</h1></div>${portal() && ss.length ? `<button class="btn" data-act="send-pick">Send something</button>` : ""}<button class="btn primary hide-m" data-act="nav" data-id="new">${ico("plus")}New sheet</button></div>`;
+  if (!ss.length) return `<div class="page narrow">${head}<div class="card"><h2>Three steps to get going</h2>
+      <ol class="steps3"><li><span>Add your students. A name is enough.</span></li><li><span>Give each one their class time, and this page shows your week.</span></li><li><span>After a class, put in your notes and the review sheet is written for you to check.</span></li></ol>
+      <div class="actions"><button class="btn primary" data-act="nav" data-id="students">Add a student</button><button class="btn" data-act="nav" data-id="import">Bring in a list</button></div></div></div>`;
+  const who = c => `<button class="w" data-act="student" data-id="${c.s.id}">${ini(c.s)}<span><b>${esc(c.s.name)}</b><span>${LENGTHS[c.mins] || c.mins + " min"}${c.xid ? ", one-off" : ""}</span></span></button>`;
+  const planned = {}; all.filter(c => !c.off && c.end > now).forEach(c => { if (!(c.s.id in planned)) planned[c.s.id] = c.key; });
+  const moveForm = c => `<div class="mv"><label class="f">New day<input type="date" id="mv-date" min="${today()}" value="${c.end > now && c.date >= today() ? c.date : isoDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1))}"></label><label class="f">Time<input type="time" id="mv-time" value="${pad2(c.start.getHours())}:${pad2(c.start.getMinutes())}"></label>
+    <button class="btn sm primary" data-act="class-move-save" data-id="${c.key}">Move it</button><button class="btn sm quiet" data-act="class-move" data-id="">Never mind</button></div>`;
+  const nx = all.find(c => !c.off && c.end > now);
+  const acts = c => { const live = c.start <= now && c.end > now, over = c.end <= now, mine = planned[c.s.id] === c.key, p = mine ? openPlan(c.s) : null, done = sheetFor(c);
+    return c.off ? `<button class="btn sm" data-act="class-skip" data-id="${c.key}">Put it back</button>`
+      : over ? (done ? "" : `<button class="btn sm primary" data-act="class-sheet" data-id="${c.key}">Write the sheet</button><button class="btn sm" data-act="class-move" data-id="${c.key}">Move</button><button class="btn sm" data-act="class-skip" data-id="${c.key}">Didn't happen</button>`)
+      : `${live ? `<button class="btn sm primary" data-act="class-sheet" data-id="${c.key}">Write the sheet</button>` : ""}${p ? `<button class="btn sm" data-act="lesson" data-id="${p.id}">Open the plan</button>` : mine ? `<button class="btn sm" data-act="class-plan" data-id="${c.s.id}">Plan it</button>` : ""}<button class="btn sm" data-act="class-move" data-id="${c.key}">Move</button><button class="btn sm" data-act="class-skip" data-id="${c.key}">Cancel</button>`; };
+  const row = (c, i, list) => {
+    const live = c.start <= now && c.end > now, over = c.end <= now, mine = planned[c.s.id] === c.key, done = sheetFor(c), open = S.openRow === c.key || (S.move === c.key && !(nx && nx.key === c.key && S.moveAt === "hero"));
+    const state = c.off ? "Cancelled" : live ? "On now" : over ? (done ? "Sheet written" : "To write up") : mine && openPlan(c.s) ? "Plan ready" : "";
+    const same = i > 0 && list[i - 1].date === c.date;
+    return `<div class="ar${live ? " now" : ""}${c.off ? " off" : ""}${open ? " open" : ""}"><button class="arh" data-act="class-open" data-id="${c.key}" aria-expanded="${open}">
+        <span class="chip${c.n === 0 ? " today" : ""}${same ? " same" : ""}" aria-hidden="${same}"><small>${DAYS[c.d.getDay()].slice(0, 3)}</small><b>${c.d.getDate()}</b></span>
+        <span class="m"><b>${esc(c.s.name)}</b><span>${c.n === 0 ? "Today, " : c.n === 1 ? "Tomorrow, " : c.n > 7 ? MONTHS[c.d.getMonth()] + ", " : ""}${fmtTime(c.start)}, ${LENGTHS[c.mins] || c.mins + " min"}${c.xid ? ", one-off" : ""}</span></span>
+        ${state ? `<span class="tag${state === "To write up" || state === "On now" ? " pen" : ""}">${state}</span>` : ""}${ico("chev")}</button>
+      ${open ? `<div class="ara">${acts(c)}<button class="btn sm quiet" data-act="student" data-id="${c.s.id}">${esc(c.s.name)}'s page</button></div>${S.move === c.key && !c.off && !(over && done) ? moveForm(c) : ""}` : ""}</div>`;
+  };
+  // The next class leads the page: who, when, and the one thing to do about it.
+  const live = nx && nx.start <= now, nxPlan = nx ? openPlan(nx.s) : null, when = !nx ? "" : live ? "Until " + fmtTime(nx.end) : (nx.n === 0 ? "Today" : dayLabel(nx.d, nx.n)) + " at " + fmtTime(nx.start);
+  const hero = !nx ? "" : `<div class="heroT${live ? " live" : ""}"><span class="lab">${live ? "On now" : "Next class"}</span>
+      <div class="hw">${ini(nx.s)}<div><b>${esc(nx.s.name)}</b><span>${when}${!live && inWords(nx.start - now) ? ", " + inWords(nx.start - now) : ""}</span></div></div>
+      <div class="actions">${live ? `<button class="btn primary" data-act="class-sheet" data-id="${nx.key}">Write the sheet</button>` : nxPlan ? `<button class="btn primary" data-act="lesson" data-id="${nxPlan.id}">Open the plan</button>` : `<button class="btn primary" data-act="class-plan" data-id="${nx.s.id}">Plan this class</button>`}
+        <button class="btn" data-act="class-move-hero" data-id="${nx.key}">Move</button><button class="btn quiet" data-act="student" data-id="${nx.s.id}">${esc(nx.s.name)}'s page</button></div>
+      ${S.move === nx.key && S.moveAt === "hero" ? moveForm(nx) : ""}</div>`;
+  const anyTimes = ss.some(hasSchedule), unset = ss.filter(s => !hasSchedule(s));
+  // What needs doing, one line each: classes to write up, a class within a day with no plan, notes students sent.
+  const needs = [];
+  due.forEach(c => needs.push(`<div class="need"><span><b>Write up ${esc(c.s.name)}'s class</b> from ${c.n === -1 ? "yesterday" : DAYS[c.d.getDay()] + " " + c.d.getDate() + " " + MONTHS[c.d.getMonth()]}</span><span class="acts"><button class="btn sm primary" data-act="class-sheet" data-id="${c.key}">Write the sheet</button><button class="btn sm quiet" data-act="class-move" data-id="${c.key}">Move</button><button class="btn sm quiet" data-act="class-skip" data-id="${c.key}">Didn't happen</button></span></div>${S.move === c.key ? moveForm(c) : ""}`));
+  all.filter(c => !c.off && c.end > now && c.start - now < 24 * 3600e3 && planned[c.s.id] === c.key && !openPlan(c.s) && !(nx && nx.key === c.key)).forEach(c =>
+    needs.push(`<div class="need"><span><b>No plan yet for ${esc(c.s.name)}</b>, ${dayLabel(c.d, c.n).toLowerCase()} at ${fmtTime(c.start)}</span><span class="acts"><button class="btn sm" data-act="class-plan" data-id="${c.s.id}">Plan it</button></span></div>`));
+  ss.forEach(s => { const ns = unreadNotes(s.id); if (!ns.length) return;
+    needs.push(`<div class="need"><span><b>${esc(s.name)} sent ${ns.length > 1 ? ns.length + " notes" : ns[0].kind === "hw" ? "an answer" : "a question"}</b>: ${esc(String(ns[0].text || "").slice(0, 90))}${String(ns[0].text || "").length > 90 ? "…" : ""}</span><span class="acts"><button class="btn sm primary" data-act="inbox-open" data-id="${s.id}">Read</button></span></div>`); });
+  const week = all.map(row).join(""), far = classes(8, 90).filter(c => c.xid), later = far.map(row).join("");
+  const addForm = `<div class="addc"><div class="g"><label class="f">Student<select id="ac-who">${ss.map(s => `<option value="${s.id}">${esc(s.name)}</option>`).join("")}</select></label><label class="f">Length<select id="ac-mins">${opts(LENGTHS, "50")}</select></label><label class="f">Day<input type="date" id="ac-date" min="${today()}" value="${today()}"></label><label class="f">Time<input type="time" id="ac-time" value="16:00"></label></div>
+    <div class="actions"><button class="btn sm primary" data-act="class-add-save">Add it</button><button class="btn sm quiet" data-act="class-add">Never mind</button></div></div>`;
+  const host = location.host, feed = S.calKey ? "webcal://" + host + "/api/calendar?k=" + S.calKey : "";
+  return `<div class="page narrow">${head}
+    ${S.sendPick ? `<div class="card"><h2>Send something to</h2><div class="chips">${ss.map(s => `<button class="pick" data-act="send-to" data-id="${s.id}">${esc(s.name)}</button>`).join("")}</div></div>` : ""}
+    ${hero}
+    ${needs.length ? `<div class="card"><h2>Needs you</h2><div class="needs">${(S.needAll ? needs : needs.slice(0, 3)).join("")}</div>${needs.length > 3 ? `<div class="actions"><button class="btn sm quiet" data-act="need-all">${S.needAll ? "Show fewer" : "Show " + (needs.length - 3) + " more"}</button></div>` : ""}</div>` : ""}
+    ${anyTimes ? `<div class="card"><div style="display:flex;align-items:center;gap:10px"><h2 class="grow">Coming up</h2>${S.addClass ? "" : `<button class="btn sm" data-act="class-add">${ico("plus")}Add a class</button>`}</div>${S.addClass ? addForm : ""}${week ? `<div class="al">${week}</div>` : `<p class="hint">Nothing booked in the next seven days.</p>`}
+      ${later ? `<p class="hint" style="margin-top:10px">Further ahead</p><div class="al">${later}</div>` : ""}
+</div>` : ""}
+    ${!anyTimes ? `<div class="card"><h2>When do you teach them?</h2><p class="hint">Give each student their usual time and this page shows your week: who is next, what is planned, and which classes still need a review sheet.</p>
+      <div class="chips">${unset.map(s => `<button class="pick" data-act="student-times" data-id="${s.id}">${esc(s.name)}</button>`).join("")}</div></div>` : `<details class="card setup"><summary>Calendar and class times</summary>
+      ${feed ? `<p class="hint">Subscribe once and your phone's calendar follows this page on its own: moved classes, cancelled days and one-off classes included.</p>
+        <div class="actions"><a class="btn" href="${esc(feed)}">Subscribe in Apple Calendar</a><button class="btn quiet" data-act="cal-copy">Copy the address</button><button class="btn quiet" data-act="cal-reset">Reset the address</button></div>
+        <p class="hint">When the phone asks, switch off Remove Alerts to keep the reminder 15 minutes before. The phone checks for changes on its own timer, so a change can take up to an hour or so to show. If you added classes from a file before, delete those from your calendar first or they will show twice.</p>`
+      : `<p class="hint">Puts every class into your calendar, repeating weekly, with an alert 15 minutes before. Do it again after you change a time.</p><div class="actions"><button class="btn" data-act="cal-export">Add my classes to Calendar</button></div>`}
+      ${unset.length ? `<p style="margin-top:6px">No class time yet:</p><div class="chips">${unset.map(s => `<button class="pick" data-act="student-times" data-id="${s.id}">${esc(s.name)}</button>`).join("")}</div>` : ""}</details>`}</div>`;
+}
+function sendCard(s, ls){
+  if (!portal() || s.example || !s.id) return "";
+  const name = esc(s.name || "this student"), sheets = ls.filter(l => !l.prep && !l.example), unsent = sheets.filter(l => !l.shared), st = S.portal[s.id] || {};
+  return `<div class="card" id="send"><h2>Send ${name} something</h2>
+    <p class="hint">A note, a link, or a few words. It goes on their side straight away, on their Home and under Sheets.</p>
+    <label class="f">Title<input id="sx-title" placeholder="Extra reading, a video, words for the trip" autocomplete="off"></label>
+    <textarea id="sx-text" rows="4" aria-label="What to send" placeholder="Write a note or paste a link. Words go one per line: 苹果, píngguǒ, apple"></textarea>
+    <div class="actions"><button class="btn primary" data-act="send-note">Send it</button>${S.sent === s.id && st.token ? `<button class="btn" data-act="send-msg">Copy a message for ${name}</button>` : ""}</div>
+    ${sheets.length ? `<h2 style="margin-top:8px">More practice from a past sheet</h2><div class="slot"><select id="sx-from" aria-label="Which sheet">${sheets.map(l => `<option value="${l.id}">${esc(fmtDate(l.date))}: ${esc(bare(l.review.title) || "Class review")}</option>`).join("")}</select><button class="btn sm" data-act="send-more">Make a practice set</button></div>
+      <p class="hint">Starts a copy of that sheet for you to change. Nothing is sent until you tick it onto their side.</p>` : ""}
+    ${unsent.length ? `<h2 style="margin-top:8px">Not on their side yet</h2><div class="needs">${unsent.map(l => `<div class="need"><span><b>${esc(bare(l.review.title) || "Class review")}</b>, ${esc(fmtDate(l.date))}</span><span class="acts"><button class="btn sm" data-act="lesson" data-id="${l.id}">Open</button><button class="btn sm" data-act="send-share" data-id="${l.id}">Send</button></span></div>`).join("")}</div>` : ""}</div>`;
+}
+function viewStudents(){
+  const ss = students();
+  return `<div class="page"><div class="ph"><div class="grow"><h1>Students</h1></div><button class="btn" data-act="nav" data-id="import">${ico("import")}Import a list</button></div>
+    <div class="card"><div class="actions"><input id="qa-name" style="flex:1;min-width:220px;width:auto" placeholder="A name, or a line about them" aria-label="New student"${S.adding ? " disabled" : ""}>
+      <button class="btn primary" data-act="quick-add"${S.adding ? " disabled" : ""}>${S.adding ? "Adding…" : "Add student"}</button></div>
+      <p class="hint">A name is enough, or add what you know: Tom, 12, speaks Cantonese at home, traditional, loves basketball. Leave the level out and it's set from their first class.</p></div>
+    <div class="tbl people">${ss.length ? `<div class="thead"><span>Student</span><span>Level</span><span>Sheets</span><span>Words</span></div>${ss.map(s =>
+      `<div class="trow"><button class="tmain" data-act="student" data-id="${s.id}"><b>${ini(s)}${esc(s.name)}${s.example ? `<span class="tag pen">Sample</span>` : ""}${unreadNotes(s.id).length ? `<span class="tag pen">New note</span>` : ""}</b><span>${esc(levelName(s))}</span><span class="c4">${lessonsOf(s.id).length}</span><span class="c4">${knownWords(s.id, null).length}</span></button>${portal() && !s.example ? `<a class="eye" href="s?as=${encodeURIComponent(s.id)}" aria-label="See what ${esc(s.name)} sees" title="See what ${esc(s.name)} sees">${ico("eye")}</a>` : ""}</div>`).join("")}`
+      : `<div class="empty"><p>No students yet. Add one above, or just make a sheet and name them in your notes.</p></div>`}</div></div>`;
+}
+function viewPlan(l){
+  const P = l.plan, s = studentOf(l), busy = S.busy && S.busy.id === l.id;
+  const ln = e => `<div class="pl"><b>${esc(e.hanzi)}</b><span class="py">${esc(e.pinyin)}</span><span>${esc(e.meaning)}</span></div>`;
+  const list = (h, rows) => rows.length ? `<div class="card"><h2>${h}</h2><ul class="plist">${rows.map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>` : "";
+  return `<div class="page narrow"><div><button class="btn sm quiet" data-act="student" data-id="${s.id}">${ico("back")}${esc(s.name || "Students")}</button></div>
+    <div class="ph"><div class="grow"><h1>${esc(l.review.title || "Next class")}</h1><p>Class plan for ${esc(s.name || "this student")}, ${esc(levelName(s))}. Only you see this.</p></div></div>
+    ${(l.check && l.check.length) ? `<div class="card check"><h2>Decide before class</h2><ul class="plist">${l.check.map(c => `<li>${esc(c)}</li>`).join("")}</ul></div>` : ""}
+    ${P.goal ? `<div class="card"><h2>Goal</h2><p>${esc(P.goal)}</p></div>` : ""}
+    ${P.steps.length ? `<div class="card"><h2>Running order</h2><ol class="steps">${P.steps.map(x => `<li>${x.minutes ? `<span class="min">${x.minutes} min</span>` : ""}<div><p>${esc(x.do)}</p>${x.say ? `<p class="say">${esc(x.say)}</p>` : ""}</div></li>`).join("")}</ol></div>` : ""}
+    ${list("Warm-up", P.warmup)}
+    ${P.words.length ? `<div class="card"><h2>New words</h2>${P.words.map(w => ln(w) + (w.note ? `<p class="hint pn">${esc(w.note)}</p>` : "")).join("")}</div>` : ""}
+    ${P.patterns.length ? `<div class="card"><h2>Patterns</h2>${P.patterns.map(g => `<div class="pat"><p class="pp">${esc(g.pattern)}</p><p>${esc(g.how)}</p>${g.examples.map(ln).join("")}</div>`).join("")}</div>` : ""}
+    ${list("Watch for", P.watch)}
+    ${P.homework ? `<div class="card"><h2>Homework to set</h2><p>${esc(P.homework)}</p></div>` : ""}
+    ${S.textOut ? `<div class="card"><h2>Copy this</h2><textarea id="tout" rows="10" readonly>${esc(S.textOut)}</textarea><div class="actions"><button class="btn" data-act="close-text">Close</button></div></div>` : ""}
+    <div class="card"><h2>Change the plan</h2>${busy ? working("Rewriting…") : `
+      <textarea id="rv" rows="2" data-revise placeholder="Make it 45 minutes, more speaking, skip the grammar" aria-label="What to change">${esc(S.revise)}</textarea>
+      <div class="actions"><button class="btn sm" data-act="replan">Change it</button><button class="btn sm quiet" data-act="replan-all">Write it again</button></div>${S.err ? `<p class="err">${esc(S.err)}</p>` : ""}`}</div>
+    <div class="actions"><button class="btn primary" data-act="plan-done">Class done, write the review sheet</button><button class="btn" data-act="plan-copy">Copy as text</button>${l.example ? "" : delBtn(l.id, "del-lesson", "Delete this plan")}</div></div>`;
+}
+function viewLesson(){
+  const l = docs[S.lessonId]; if (!l) return viewSheets();
+  if (l.prep) return viewPlan(l);
+  const s = studentOf(l), busy = S.busy && S.busy.id === l.id, ss = students().filter(x => !x.example && !isTutor(x.name));
+  const sel = (f, map) => `<select class="mini" id="ls-${f}" data-sbind="${f}" data-sid="${s.id}" aria-label="${f}">${opts(map, s[f])}</select>`;
+  return `<div class="topbar"><button class="btn sm quiet" data-act="nav" data-id="sheets" aria-label="Back to sheets">${ico("back")}<span class="lbl">Sheets</span></button>
+      ${s.id ? `<button class="name" data-act="student" data-id="${s.id}">${esc(s.name)}</button>${l.example ? `<span class="tag pen">Sample, not saved</span>` : ""}<div class="tmeta">${l.example ? "" : `<button class="btn sm quiet" data-act="unassign">Change student</button>`}${sel("level", LEVELS)}${sel("script", SCRIPTS)}${sel("pinyin", PINYIN)}<input class="mini" id="f-date" type="date" data-lbind="date" value="${esc(l.date)}" aria-label="Class date"></div>`
+        : `<span class="hint">Who was this class with?</span>${ss.map(x => `<button class="pick" data-act="assign" data-id="${x.id}">${esc(x.name)}</button>`).join("")}<input class="mini" id="newname" placeholder="New student's name" aria-label="New student's name"><button class="btn sm" data-act="assign-new">Add</button>`}
+      <span class="grow"></span>
+      <div class="seg"><button data-act="try" data-id="edit" aria-pressed="${!S.tryIt}">Edit</button><button data-act="try" data-id="view" aria-pressed="${S.tryIt}">Student view</button></div>
+      <details class="menu"><summary class="btn sm primary">Export<svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></summary><div class="pop" role="menu"><button data-act="pdf" role="menuitem">PDF<small>Print-ready</small></button><button data-act="word" role="menuitem">Word document<small>.docx</small></button>${portal() && s.id && !l.example ? `<button data-act="to-side" role="menuitem">${l.shared ? "Copy their link" : "Send to their page"}<small>With audio</small></button>` : `<button data-act="download" role="menuitem">Web page<small>Audio and flashcards</small></button>`}<hr><button data-act="copy" role="menuitem">Copy as text<small>For messages</small></button>${inApp ? `<button data-act="print" role="menuitem">Print…</button>` : ""}</div></details></div>
+    <div class="editor"><div style="min-width:0;display:flex;flex-direction:column;gap:12px">
+        ${S.textOut ? `<div class="card"><h2>Copy this</h2><textarea id="tout" rows="10" readonly>${esc(S.textOut)}</textarea><div class="actions"><button class="btn" data-act="close-text">Close</button></div></div>` : ""}
+        ${l.isNew && s.id ? `<p class="hint">${esc(s.name)} is new, so the level is a guess. Change it in the bar above if it's off.</p>` : ""}
+        <div class="paper" id="pv"></div>
+        <p class="hint">${S.tryIt ? "This is exactly what your student gets. The buttons work." : "Click any text to change it. Add a word and its pinyin and meaning fill in on their own."}</p></div>
+      <aside class="rail" aria-label="Only you see this">
+        ${(l.check && l.check.length) ? `<div class="card check"><h2>Check before sending</h2><ul>${l.check.map(c => `<li>${esc(c)}</li>`).join("")}</ul><div><button class="btn sm" data-act="clear-check">Done checking</button></div></div>` : ""}
+        <div class="card"><h2>Change the sheet</h2>${busy ? working("Rewriting…") : `<div class="chips">${Object.keys(QUICK).map(k => `<button class="pick" data-act="quick" data-id="${k}">${k}</button>`).join("")}</div>
+          <textarea id="rv" rows="2" data-revise placeholder="Or say it: drop the grammar part, add three gap-fill questions" aria-label="What to change">${esc(S.revise)}</textarea>
+          <div><button class="btn sm" data-act="revise">Change it</button></div>${S.err ? `<p class="err">${esc(S.err)}</p>` : ""}`}</div>
+        ${(l.nextIdeas && l.nextIdeas.length) ? `<div class="card"><h2>Ideas for next class</h2><ul>${l.nextIdeas.map(c => `<li>${esc(c)}</li>`).join("")}</ul></div>` : ""}
+        <div class="card"><details><summary>Your notes from this class</summary><div style="display:flex;flex-direction:column;gap:8px;margin-top:8px"><textarea id="f-raw" data-lbind="rawNotes" rows="7" aria-label="Class notes">${esc(l.rawNotes)}</textarea>
+          <div><button class="btn sm" data-act="rebuild"${busy ? " disabled" : ""}>Write the sheet again</button></div></div></details></div>
+        <p class="hint">Nothing in this column goes to your student.</p>
+        ${portal() && s.id && !l.example ? `<div class="card"><label style="display:flex;gap:10px;align-items:center;font-weight:600"><input type="checkbox" id="f-share" data-share${l.shared ? " checked" : ""} style="width:18px;height:18px;flex:none">On ${esc(s.name)}'s side</label>
+          <p class="hint">When ticked, ${esc(s.name)} sees this sheet on their own page, as it is now and with any later edits. ${S.portal[s.id] && S.portal[s.id].token ? "" : `They need their link first: open ${esc(s.name)} under Students to create it.`}</p></div>` : ""}
+        ${l.example ? "" : `<div>${delBtn(l.id, "del-lesson", "Delete this sheet")}</div>`}</aside></div>`;
+}
+/* ---------- a student's own page (account mode): their link, what they see, what they've done ---------- */
+const portal = () => (window.kehouLocal && window.kehouLocal.portal && window.kehouLocal.portal.on()) ? window.kehouLocal.portal : null;
+function portalLoad(sid){
+  const P = portal(); if (!P) return;
+  S.portal[sid] = Object.assign(S.portal[sid] || {}, { loading: true, err: "" });
+  P.get(sid).then(r => { S.portal[sid] = { token: r.token, code: r.code, slug: r.slug, own: tidyOwn(r.own) }; }, () => { S.portal[sid] = { err: "Couldn't load this just now." }; }).then(() => { if (S.view === "student" && S.studentId === sid) render(); });
+}
+// Whatever a student's records contain, this card must still draw, and the controls for their link must stay reachable.
+const isObj = x => !!x && typeof x === "object" && !Array.isArray(x);
+function tidyOwn(own){
+  own = isObj(own) ? own : {}; const o = k => (isObj(own[k]) ? own[k] : {}), arr = v => (Array.isArray(v) ? v.filter(isObj) : []);
+  return { cards: { items: arr(o("cards").items) }, notes: { items: arr(o("notes").items) }, duo: { entries: arr(o("duo").entries) },
+    progress: { box: isObj(o("progress").box) ? o("progress").box : {}, days: isObj(o("progress").days) ? o("progress").days : {} },
+    duolink: isObj(own.duolink) && typeof own.duolink.user === "string" ? Object.assign({}, own.duolink, { days: isObj(own.duolink.days) ? own.duolink.days : {}, courses: arr(own.duolink.courses) }) : null };
+}
+function portalCard(s, ls){
+  try { return portalCardInner(s, ls); }
+  catch (e) { return `<div class="card" id="portal"><h2>${esc(s.name || "This student")}'s side</h2><p class="err">Their activity can't be shown right now.</p>
+    <div class="actions"><button class="btn sm" data-act="portal-load">Try again</button><button class="btn sm" data-act="portal-make">Replace their link</button><button class="btn sm" data-act="portal-off">Turn off their side</button></div></div>`; }
+}
+function portalCardInner(s, ls){
+  if (!portal() || s.example) return "";
+  const p = S.portal[s.id]; if (!p) { portalLoad(s.id); }
+  const st = S.portal[s.id], name = esc(s.name || "this student"), sheets = ls.filter(l => !l.prep), on = sheets.filter(l => l.shared).length;
+  const side = s.id ? `<p class="hint" style="margin-bottom:6px">Open ${name}'s side exactly as they see it. You stay signed in as yourself; no code is needed. Jump straight to:</p><div class="actions">${[["today", "首页 Home"], ["sheets", "讲义 Sheets"], ["practice", "练习 Practice"], ["mine", "自学 On my own"]].map(t => `<a class="btn sm" href="s?as=${encodeURIComponent(s.id)}&tab=${t[0]}">${t[1]}</a>`).join("")}</div>` : "";
+  let h = `<div class="card" id="portal"><h2>${name}'s side</h2>${side}`;
+  if (st.loading && st.token === undefined) return h + `<p class="hint">Loading…</p></div>`;
+  if (st.err) return h + `<p class="err">${esc(st.err)}</p><div class="actions"><button class="btn sm" data-act="portal-load">Try again</button><button class="btn sm" data-act="portal-make">Replace their link</button><button class="btn sm" data-act="portal-off">Turn off their side</button></div></div>`;
+  if (!st.token) return h + `<p class="hint">${name} can't open it yet. Their side is a private page: the sheets you choose to share, six kinds of practice built from them, a list for their own words, and their Duolingo streak if they connect it. They open it with a link, or with a short code at the front door. There is nothing to install.</p>
+    <div class="actions"><button class="btn" data-act="portal-make">Create ${name}'s link</button></div></div>`;
+  const own = st.own || {}, pr = own.progress || {}, box = pr.box || {}, days = Object.keys(pr.days || {}).sort(), cards = (own.cards || {}).items || [], duo = ((own.duo || {}).entries || [])[0], dl = own.duolink;
+  const dlDays = dl ? Object.keys(dl.days || {}).sort() : [], dlFrom = dlDays.find(d => d >= new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10));
+  const dlGain = dl && dlFrom && dlFrom !== dlDays[dlDays.length - 1] ? Math.max(0, dl.xp - dl.days[dlFrom]) : null, n0 = x => Number(x || 0).toLocaleString("en");
+  const notes = notesOf(s.id);
+  const keys = Object.keys(box), knownN = keys.filter(k => box[k] && box[k].b >= 3).length, last = days[days.length - 1];
+  const gap = last ? Math.round((new Date(today() + "T00:00") - new Date(last + "T00:00")) / 864e5) : -1;
+  const pic = duo && typeof duo.img === "string" && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(duo.img) ? duo.img : "";
+  const codeTxt = st.code ? esc(String(st.code).slice(0, 4)) + "-" + esc(String(st.code).slice(4)) : "";
+  h += `<h2 style="margin-top:8px">How ${name} gets in</h2>
+    <div class="way"><b>Send them a link</b><span class="hint">The easy way. One tap opens their side, with nothing to type.</span>
+      <input id="plink" readonly value="${esc(portal().link(st.token, st.slug))}" aria-label="Their link">
+      <div class="actions"><button class="btn sm primary" data-act="portal-copy">Copy link</button></div></div>
+    ${st.slug && st.code ? `<div class="way"><b>Or tell them an address and a code</b><span class="hint">For saying out loud or writing on paper. They type the code once and the page remembers them.</span>
+      ${S.slugEdit === s.id ? `<div class="slot"><label class="f">Address: ${esc(location.host)}/<input id="slug-in" value="${esc(st.slug)}" autocapitalize="off" autocomplete="off" spellcheck="false" style="width:12em"></label><button class="btn sm primary" data-act="slug-save">Save</button><button class="btn sm quiet" data-act="slug-edit">Never mind</button></div><span class="hint">Small letters, numbers and dashes, at least two characters.</span>`
+      : `<p class="kv"><span>Address</span><b>${esc(portal().address(st.slug))}</b></p><p class="kv"><span>Code</span><b style="letter-spacing:.08em">${codeTxt}</b></p>
+        <div class="actions"><button class="btn sm" data-act="slug-copy">Copy address</button><button class="btn sm quiet" data-act="slug-edit">Change address</button></div>`}</div>` : ""}
+    <p class="hint">Both open the same page. Anyone who has the link, or the address and code, can open ${name}'s side, so send them only to ${name}.</p>
+    <div class="actions"><button class="btn sm" data-act="portal-make">Replace the link and code</button><button class="btn sm" data-act="portal-off">Turn off ${name}'s side</button></div>
+    <p class="hint">Replacing stops the old link and code working, on every device.</p>
+    <p>${sheets.length ? `${on} of ${sheets.length} ${on === 1 ? "is" : "are"} on their side.` : "No sheets yet."} ${on < sheets.length ? `<button class="btn sm" data-act="portal-share-all">Share all ${sheets.length}</button>` : ""}</p>
+    <p class="hint">Share one sheet at a time with the tick box beside the sheet. Class plans and your notes are never shown.</p>
+    <h2 style="margin-top:6px">What ${name} has done</h2>
+    <ul class="mem" style="display:block">
+      <li><span>${last ? `Last practised ${gap === 0 ? "today" : gap === 1 ? "yesterday" : gap + " days ago"}, on ${days.length} ${days.length === 1 ? "day" : "days"} in all` : "Hasn't practised yet"}</span></li>
+      ${keys.length ? `<li><span>${keys.length} ${keys.length === 1 ? "word" : "words"} practised, ${knownN} known well</span></li>` : ""}
+      ${cards.length ? `<li><span>Added ${cards.length} of their own: ${cards.slice(0, 12).map(c => esc(c.h)).join("、")}${cards.length > 12 ? "…" : ""}</span></li>` : ""}
+      ${dl ? `<li><span>Duolingo (${esc(String(dl.user))}): ${n0(dl.streak)}-day streak, ${dl.zh != null ? n0(dl.zh) + " XP in Chinese" : n0(dl.xp) + " XP in total"}${dlGain != null ? ", +" + n0(dlGain) + " this week" : ""}. Checked ${esc(new Date(dl.at || 0).toLocaleDateString("en", { day: "numeric", month: "short" }))}.</span></li>` : ""}
+      ${duo ? `<li><span>Duolingo, logged by hand: ${esc(String(duo.streak))}-day streak${duo.xp ? ", " + esc(String(duo.xp)) + " XP" : ""} (${esc(String(duo.date))})</span></li>` : ""}
+    </ul>${notes.length ? `<h2 style="margin-top:6px">Notes from ${name}</h2><ul class="mem" style="display:block">${notes.slice(0, 8).map((n, i) => `<li style="display:block"><span><b>${n.kind === "hw" ? "Answer" + (n.title ? " for " + esc(n.title) : "") : "Question"}</b>, ${esc(String(n.date))}<br><span style="white-space:pre-line">${esc(String(n.text))}</span></span>${noteReplyUi(s, n, "l")}</li>`).join("")}</ul>` : ""}${pic ? `<details><summary class="hint">Their latest Duolingo screenshot</summary><img src="${pic}" alt="Duolingo screenshot" style="max-width:100%;border-radius:8px;margin-top:8px"></details>` : ""}</div>`;
+  return h;
+}
+function viewStudent(){
+  const s = docs[S.studentId]; if (!s) return viewStudents();
+  const ls = lessonsOf(s.id), bank = knownWords(s.id, null), ideas = ((ls.find(l => !l.prep) || {}).nextIdeas || []).slice(0, 3);
+  const b = f => `id="s-${f}" data-sbind="${f}" data-sid="${s.id}"`;
+  return `<div class="page narrow"><div><button class="btn sm quiet" data-act="nav" data-id="students">${ico("back")}Students</button></div>
+    ${S.justAdded === s.id ? `<div class="banner"><p>${esc(s.name)} is added. This is what was understood. Change anything that's off.</p></div>` : ""}
+    ${unreadNotes(s.id).length ? `<div class="banner newnotes"><div><b>New from ${esc(s.name)}</b>${unreadNotes(s.id).map(n => `<div><p><span class="hint">${n.kind === "hw" ? "Answer" + (n.title ? " for " + esc(n.title) : "") : "Question for class"}, ${esc(fmtDate(n.date))}</span><br>${esc(String(n.text))}</p>${noteReplyUi(s, n, "b")}</div>`).join("")}</div>
+      <div class="actions"><button class="btn sm" data-act="notes-topic">Add to next class</button><button class="btn sm primary" data-act="notes-read">Mark as read</button></div></div>` : ""}
+    <div class="ph"><div class="who grow">${ini(s)}<div><h1>${esc(s.name)}</h1><p>${esc(levelName(s))}${s.example ? ", sample student" : ""}</p></div>${portal() && !s.example && s.id ? `<a class="eye" href="s?as=${encodeURIComponent(s.id)}" aria-label="See what ${esc(s.name)} sees" title="See what ${esc(s.name)} sees">${ico("eye")}</a>` : ""}</div>
+      <button class="btn" data-act="profile-toggle" aria-expanded="${!!(S.profileOpen || S.justAdded === s.id)}">${S.profileOpen || S.justAdded === s.id ? "Close profile" : "Edit profile"}</button><button class="btn" data-act="import-for" data-id="${s.id}">Import past lessons</button><button class="btn primary" data-act="sheet-for" data-id="${s.id}">${ico("plus")}New sheet</button></div>
+    ${!(S.profileOpen || S.justAdded === s.id) ? "" : `<div class="card" id="profile"><h2>${esc(s.name)}'s profile</h2><div class="row"><label class="f">Name<input ${b("name")} value="${esc(s.name)}"></label>
+        <label class="f">Level<select ${b("level")}>${s.levelUnset ? `<option value="" selected>Set it from the first class</option>` : ""}${opts(LEVELS, s.levelUnset ? "" : s.level)}</select></label>
+        <label class="f">Characters<select ${b("script")}>${opts(SCRIPTS, s.script)}</select></label><label class="f">Pinyin on sheets<select ${b("pinyin")}>${opts(PINYIN, s.pinyin)}</select></label>
+        <label class="f">Explain in<input ${b("lang")} value="${esc(s.lang)}" placeholder="English"></label></div>
+      <label class="f">Notes about them<textarea ${b("about")} rows="2" placeholder="Why they're learning, what they like to talk about.">${esc(s.about)}</textarea></label>
+      ${s.memory.length ? `<div class="f">Picked up from your class notes<ul class="mem">${s.memory.map((m, i) => `<li><span>${esc(m)}</span><button class="x" data-act="forget" data-id="${i}" aria-label="Forget this">×</button></li>`).join("")}</ul></div>` : ""}
+      <p class="hint">Changes save as you type.</p></div>`}
+    ${s.example ? "" : `<div class="card" id="times"><h2>Class times</h2>
+      ${(s.slots || []).map((x, i) => `<div class="slot"><select data-slot="slots" data-i="${i}" data-f="day" aria-label="Day">${DAYS.map((d, n) => `<option value="${n}"${+x.day === n ? " selected" : ""}>Every ${d}</option>`).join("")}</select>
+        <input type="time" data-slot="slots" data-i="${i}" data-f="time" value="${esc(x.time)}" aria-label="Start time"><select data-slot="slots" data-i="${i}" data-f="mins" aria-label="Length">${opts(LENGTHS, String(x.mins))}</select>
+        <button class="x" data-act="slot-del" data-id="slots.${i}" aria-label="Remove this class time">×</button></div>`).join("")}
+      ${(s.extras || []).map((x, i) => x.date < today() ? "" : `<div class="slot"><input type="date" data-slot="extras" data-i="${i}" data-f="date" value="${esc(x.date)}" aria-label="Date">
+        <input type="time" data-slot="extras" data-i="${i}" data-f="time" value="${esc(x.time)}" aria-label="Start time"><select data-slot="extras" data-i="${i}" data-f="mins" aria-label="Length">${opts(LENGTHS, String(x.mins))}</select>
+        <button class="x" data-act="slot-del" data-id="extras.${i}" aria-label="Remove this class">×</button></div>`).join("")}
+      <div class="actions"><button class="btn sm" data-act="slot-add" data-id="slots">Add a weekly time</button><button class="btn sm" data-act="slot-add" data-id="extras">Add a one-off class</button></div>
+      <p class="hint">These fill your Today page. A class you cancel there only skips that one day.</p></div>`}
+    ${portalCard(s, ls)}
+    ${sendCard(s, ls)}
+    <div class="card"><h2>Next class</h2>${S.busy && S.busy.prep === s.id ? working("Planning the class…") : `
+      ${ideas.length ? `<div class="chips">${ideas.map((x, i) => `<button class="pick idea" data-act="prep-idea" data-id="${i}">${esc(x)}</button>`).join("")}</div>` : ""}
+      <textarea id="pt" data-prep rows="2" placeholder="A topic: at the pharmacy, review of 了" aria-label="What to cover next class">${esc(S.prepTopic)}</textarea>
+      <div class="actions"><button class="btn primary" data-act="prep" data-id="${s.id}">Plan the class</button></div>
+      <p class="hint">A plan only you see: what to cover, in what order, and what to watch for. Leave the box empty to follow on from the last class.</p>${S.err ? `<p class="err">${esc(S.err)}</p>` : ""}`}</div>
+    <div class="sec"><div class="sh"><h2>Sheets</h2></div>${sheetTable(ls, `<p>No sheets for ${esc(s.name)} yet.</p>`)}</div>
+    ${bank.length ? `<div class="sec"><div class="sh"><h2>Words taught</h2><span class="tag">${bank.length}</span></div><div class="bank">${bank.map(w => `<span>${esc(w)}</span>`).join("")}</div></div>` : ""}
+    <div class="actions">${s.example ? delBtn(s.id, "del-sample", "Remove the sample student") : delBtn(s.id, "del-student", "Delete this student and their sheets")}</div></div>`;
+}
+function viewImport(){
+  const I = S.imp, ss = students().filter(x => !x.example), R = I.result;
+  return `<div class="page narrow"><div class="ph"><div><h1>Bring in what you already have</h1><p>Student lists, old review sheets, months of class notes. It gets sorted into students and dated lessons.</p></div></div>
+    <div class="pad"><div class="padpaper"><textarea id="ibox" data-ibox aria-label="Material to import" placeholder="Paste it as it is.&#10;&#10;From Google Docs, Notes or WeChat, copy and paste here.&#10;Word, PDF, text files and photos go in with Add files.">${esc(I.text)}</textarea></div>
+      ${I.files.length || I.err ? `<div class="padx">${I.files.length ? `<div class="actions">${I.files.map((f, i) => `<span class="filechip">${esc(f.name)}<button class="x" data-act="del-file" data-id="${i}" aria-label="Remove ${esc(f.name)}">×</button></span>`).join("")}</div>` : ""}${I.err ? `<p class="err">${esc(I.err)}</p>` : ""}</div>` : ""}
+      <div class="padbar">${I.busy ? working(I.busy.label) : `<label class="btn sm" for="iph">${ico("import")}Add files</label><input id="iph" type="file" multiple hidden accept=".docx,.pdf,.txt,.md,.csv,.tsv,image/*">
+        ${ss.length ? `<span class="hint">Whose</span><button class="pick" data-act="ifor" data-id="" aria-pressed="${!I.forId}">Work it out</button>${ss.slice(0, 10).map(s => `<button class="pick" data-act="ifor" data-id="${s.id}" aria-pressed="${I.forId === s.id}">All ${esc(s.name)}'s</button>`).join("")}` : ""}
+        <span class="grow"></span><button class="btn primary" data-act="run-import">Import</button>`}</div></div>
+    <p class="hint">A long history takes a minute or two, because each lesson is filed one at a time. Your wording is kept as you wrote it.</p>
+    ${R ? `<div class="sec"><div class="sh"><h2>Imported ${R.lessons.length} ${R.lessons.length === 1 ? "lesson" : "lessons"}${R.students.length ? " and " + R.students.length + " new " + (R.students.length === 1 ? "student" : "students") : ""}</h2></div>
+      ${R.rawOnly ? `<p class="hint">${R.rawOnly} ${R.rawOnly === 1 ? "lesson was" : "lessons were"} saved as plain notes only. Open one and choose "Write the sheet again" to finish it.</p>` : ""}
+      ${R.students.length ? `<div class="actions">${R.students.filter(id => docs[id]).map(id => `<button class="pick" data-act="student" data-id="${id}">${esc(docs[id].name)}, ${esc(levelName(docs[id]))}</button>`).join("")}</div><p class="hint">Levels are a best guess from the material. Open a student to correct one.</p>` : ""}
+      ${R.lessons.length ? sheetTable(R.lessons.filter(id => docs[id]).map(id => docs[id]), "") : ""}</div>` : ""}</div>`;
+}
+function viewStyle(){
+  const st = settings();
+  const f = (k, label, ph) => `<label class="f">${label}<input id="st-${k}" data-set="${k}" value="${esc(st[k])}" placeholder="${esc(ph)}"></label>`;
+  return `<div class="page narrow"><div class="ph"><div><h1>My style</h1><p>What goes on every sheet, and how drafts should sound. All optional: without it, drafts copy the tone of sheets you've already edited.</p></div></div>
+    ${window.kewaiAccent ? `<div class="card"><h2>How the app looks</h2><p class="hint">Your colour for the app. The logo and the home-screen icon follow it; add the app to your home screen again to change the icon there. Students pick their own on their side.</p>
+      <div class="actions">${kewaiAccent.list.map(a => `<button class="asw" data-act="app-accent" data-id="${a[0]}" aria-pressed="${kewaiAccent.get() === a[0]}" aria-label="${a[1]}" title="${a[1]}" style="--c:${a[2]}"></button>`).join("")}</div>
+      <div class="actions">${[["auto", "Match my device"], ["light", "Light"], ["dark", "Dark"]].map(t => `<button class="pick" data-act="app-theme" data-id="${t[0]}" aria-pressed="${kewaiAccent.theme() === t[0]}">${t[1]}</button>`).join("")}</div></div>` : ""}
+    <div class="card"><div class="row">${f("tutorName", "Your name", "Joyce")}${f("brand", "Line above the title on sheets", "Mandarin with Joyce")}${f("lang", "Usually explain in", "English")}</div>
+      <label class="f">Sign-off at the bottom of sheets<textarea id="st-signoff" data-set="signoff" rows="2" placeholder="下次见！&#10;Joyce">${esc(st.signoff)}</textarea></label>
+      <div class="f">Colour on sheets<div class="swatches">${Object.keys(ACCENTS).map(k => `<button class="sw" data-act="accent" data-id="${k}" aria-pressed="${st.accent === k}" aria-label="${k}" style="background:${ACCENTS[k]}"></button>`).join("")}</div></div></div>
+    <div class="card"><label class="f">How you write to students<textarea id="st-voice" data-set="voice" rows="8" placeholder="Paste two or three real messages you've written to students. Drafts copy your sentence length, your punctuation, how warm or brisk you are, and whether you mix Chinese into your English.">${esc(st.voice)}</textarea></label></div>${window.kehouLocal ? window.kehouLocal.card() : ""}</div>`;
+}
+const VIEWS = { today: viewToday, new: viewNew, sheets: viewSheets, students: viewStudents, student: viewStudent, lesson: viewLesson, import: viewImport, style: viewStyle };
+// Drawing is guarded: if one view ever fails, the tutor is taken back to Today, never left on a blank page.
+function render(){
+  try { draw(); }
+  catch (e) { try { console.error(e); } catch (x) {}
+    const was = S.view; S.view = "today"; S.confirm = null; S.move = ""; S.addClass = false; S.sendPick = false;
+    try { if (was === "today") throw e; draw(); toast("That page had a problem, so you're back on Today. Nothing was lost."); }
+    catch (e2) { $("#app").innerHTML = `<div style="max-width:520px;margin:12vh auto;padding:24px;font:16px/1.5 system-ui,sans-serif"><h1 style="font-size:24px;margin:0 0 8px">Something went wrong</h1><p>Your students and sheets are saved. Reload the page to carry on.</p><p><a href="./" style="display:inline-block;font:inherit;padding:10px 16px;border-radius:8px;border:1px solid #999;background:#fff;color:#111;text-decoration:none">Reload</a></p></div>`; } }
+}
+function draw(){
+  const app = $("#app");
+  if (!S.ready) { app.innerHTML = shell(`<div class="page narrow"><div class="skel" style="width:45%;height:28px"></div><div class="skel" style="height:220px"></div><div class="skel" style="width:70%"></div></div>`); return; }
+  app.innerHTML = shell((S.loadErr ? `<div class="page narrow" style="padding-bottom:0"><div class="banner"><p>Your saved sheets can't be reached right now, so lists may be incomplete.</p><button class="btn" data-act="retry">Try again</button></div></div>` : "") + (VIEWS[S.view] || viewNew)());
+  paintInstall();
+  if (S.view === "lesson" && $("#pv")) mountSheet();
+  if (S.focusBox) { S.focusBox = false; const b = $("#box"); if (b) b.focus(); }
+  if (S.textOut) { const t = $("#tout"); if (t) { t.focus(); t.select(); } }
+}
+function mountSheet(){
+  const host = $("#pv"), l = docs[S.lessonId]; if (!host || !l) return;
+  const root = host.shadowRoot || host.attachShadow({ mode: "open" }), edit = !S.tryIt;
+  root.innerHTML = "<style>" + SHEET_CSS + (edit ? EDIT_CSS : "") + "</style>" + handout(l, studentOf(l), edit).body;
+  if (!edit) { try { handoutRuntime(root); } catch (e) {} }
+  if (S.focusPath) { const el = root.querySelector('[data-e="' + S.focusPath + '"]'); S.focusPath = ""; if (el) el.focus(); }
+}
+
+/* ---------- running as an installed desktop app ---------- */
+let desktop = null, canInstall = false, inApp = false;
+function drawIcon(){
+  const c = document.createElement("canvas"); c.width = c.height = 256; const x = c.getContext("2d");
+  x.fillStyle = "#143A31"; x.beginPath(); x.roundRect(8, 8, 240, 240, 54); x.fill();
+  x.fillStyle = "#FBFCFA"; x.fillRect(58, 58, 140, 140); x.strokeStyle = "#BF3A2C"; x.lineWidth = 5; x.strokeRect(58, 58, 140, 140);
+  x.setLineDash([7, 7]); x.lineWidth = 2; x.globalAlpha = .5; x.beginPath(); x.moveTo(58, 128); x.lineTo(198, 128); x.moveTo(128, 58); x.lineTo(128, 198); x.stroke(); x.globalAlpha = 1;
+  x.fillStyle = "#14201B"; x.font = '600 104px "Noto Serif SC","Songti SC",serif'; x.textAlign = "center"; x.textBaseline = "middle"; x.fillText("课", 128, 134);
+  return c.toDataURL("image/png");
+}
+use("desktop").then(async d => {
+  desktop = d; if (!d) return;
+  try {
+    inApp = !!d.window;
+    if (inApp && d.app && d.app.dock) { try { await document.fonts.load('600 104px "Noto Serif SC"', "课"); } catch (e) {} d.app.dock.setIcon(drawIcon()).catch(() => {}); }
+    canInstall = (await d.install.state()) === "available"; paintInstall();
+    if (inApp && S.view === "lesson" && S.ready) render();
+  } catch (e) {}
+});
+
+/* ---------- actions ---------- */
+const ACT = {
+  nav(id){ S.view = VIEWS[id] ? id : "new"; S.forDate = ""; S.err = ""; S.textOut = ""; S.justAdded = null; try { history.replaceState(null, "", "#" + S.view); } catch (e) {} window.scrollTo(0, 0); },
+  install(){ if (desktop) desktop.install.request().then(r => { if (r === "installed") { canInstall = false; paintInstall(); } }, () => {}); return "norender"; },
+  print(){ S.tryIt = true; render(); desktop.window.print().catch(() => toast("Couldn't open the print dialog. Click the window and try again.")); return "norender"; },
+  "run-import"(){ runImport(); return "norender"; },
+  pdf(){ exportAs("pdf"); return "norender"; },
+  word(){ exportAs("docx"); return "norender"; },
+  "del-file"(i){ S.imp.files.splice(+i, 1); },
+  ifor(id){ S.imp.forId = id || null; },
+  "quick-add"(){ addStudent(); return "norender"; },
+  prep(id){ prep(id); return "norender"; },
+  replan(){ const ask = S.revise.trim(); if (!ask) { S.err = "Say what should change first."; return; } replan(docs[S.lessonId], ask); return "norender"; },
+  "replan-all"(){ replan(docs[S.lessonId], ""); return "norender"; },
+  "plan-copy"(){ const text = planText(docs[S.lessonId]);
+    try { navigator.clipboard.writeText(text).then(() => toast("Copied."), () => { S.textOut = text; render(); }); } catch (e) { S.textOut = text; return; }
+    return "norender"; },
+  "plan-done"(){ const l = docs[S.lessonId], s = studentOf(l);
+    S.forId = s.id && !s.example ? s.id : null; S.box = [s.name ? s.name + " today" : "", l.review.title].concat(l.plan.words.map(w => w.hanzi)).filter(Boolean).join("\n") + "\n"; S.view = "new"; S.focusBox = true; window.scrollTo(0, 0); },
+  "prep-idea"(i){ const s = docs[S.studentId], l = s && lessonsOf(s.id).find(x => !x.prep), x = l && (l.nextIdeas || [])[+i]; if (x) S.prepTopic = x; },
+  "sheet-for"(id){ S.forId = id; S.view = "new"; S.justAdded = null; S.focusBox = true; },
+  "import-for"(id){ S.imp.forId = docs[id] && docs[id].example ? null : id; S.view = "import"; S.justAdded = null; },
+  student(id){ S.studentId = id; S.view = "student"; S.profileOpen = false; window.scrollTo(0, 0); },
+  "profile-toggle"(){ if (S.justAdded === S.studentId) { S.justAdded = null; S.profileOpen = false; } else S.profileOpen = !S.profileOpen; },
+  for(id){ S.forId = id || null; },
+  make(){ make(); return "norender"; },
+  "del-photo"(i){ const p = S.photos.splice(+i, 1)[0]; if (p) URL.revokeObjectURL(p.url); },
+  ask(id){ S.confirm = id; return "keep"; },
+  "del-student"(id){ lessonsOf(id).forEach(l => remove(l.id)); remove(id); S.view = "students"; },
+  "portal-load"(){ portalLoad(S.studentId); },
+  "portal-make"(){ const sid = S.studentId, P = portal(); if (!P) return;
+    P.make(sid).then(r => { S.portal[sid] = Object.assign(S.portal[sid] || {}, { token: r.token, code: r.code, slug: r.slug, err: "" }); toast("Link ready. Copy it and send it to them."); }, () => toast("Couldn't make the link. Check your connection.")).then(render); return "norender"; },
+  "portal-off"(){ const sid = S.studentId, P = portal(); if (!P) return;
+    P.off(sid).then(() => { S.portal[sid] = Object.assign(S.portal[sid] || {}, { token: null }); toast("Their side is off. The link no longer works."); }, () => toast("Couldn't turn it off. Check your connection.")).then(render); return "norender"; },
+  "portal-copy"(){ const el = $("#plink"); if (!el) return "norender";
+    (navigator.clipboard ? navigator.clipboard.writeText(el.value) : Promise.reject()).then(() => toast("Link copied."), () => { el.focus(); el.select(); toast("Select the link and copy it."); }); return "norender"; },
+  "portal-share-all"(){ lessonsOf(S.studentId).forEach(l => { if (!l.prep && !l.shared && !l.example) { l.shared = true; save(l.id); } }); toast("All of their sheets are on their side."); },
+  "del-lesson"(id){ remove(id); if (S.view === "lesson" && S.lessonId === id) S.view = "sheets"; },
+  "sheet-by"(id){ S.sheetBy = id; },
+  grp(id){ S.open[id] = !S.open[id]; },
+  "student-times"(id){ S.studentId = id; S.view = "student"; const s = docs[id]; if (s && !(s.slots || []).length) ACT["slot-add"]("slots"); setTimeout(() => { const el = $("#times"); if (el) el.scrollIntoView({ block: "start" }); }, 0); },
+  "slot-add"(list){ const s = docs[S.studentId]; if (!s || s.example) return; const n = new Date(), last = (s[list] || []).slice(-1)[0] || (s.slots || []).slice(-1)[0] || {};
+    (s[list] = s[list] || []).push(list === "slots" ? { id: newId("k"), day: n.getDay(), time: last.time || "16:00", mins: +last.mins || 50, since: today() } : { id: newId("k"), date: today(), time: last.time || "16:00", mins: +last.mins || 50 }); save(s.id); },
+  "slot-del"(id){ const s = docs[S.studentId], [list, i] = id.split("."); if (!s || !s[list]) return; s[list].splice(+i, 1); save(s.id); },
+  "need-all"(){ S.needAll = !S.needAll; },
+  "class-open"(key){ S.openRow = S.openRow === key ? "" : key; if (S.move !== key || S.moveAt === "hero") S.move = ""; S.moveAt = ""; },
+  "class-move"(key){ S.move = S.move === key && S.moveAt !== "hero" ? "" : key; S.moveAt = ""; S.addClass = false; },
+  "class-move-hero"(key){ const on = S.move === key && S.moveAt === "hero"; S.move = on ? "" : key; S.moveAt = on ? "" : "hero"; S.addClass = false; },
+  "class-move-save"(key){
+    const [sid, date, xid] = key.split("|"), s = docs[sid], nd = ($("#mv-date") || {}).value, nt = ($("#mv-time") || {}).value;
+    if (!s || !/^\d{4}-\d{2}-\d{2}$/.test(nd || "") || !validTime(nt)) { toast("Pick the new day and time."); return "norender"; }
+    if (nd < today()) { toast("That day has already passed."); return "norender"; }
+    const one = xid ? (s.extras || []).find(x => x.id === xid) : null;
+    if (one) { one.date = nd; one.time = nt; }
+    else {
+      const [y, m, d] = date.split("-").map(Number), slot = (s.slots || []).find(x => +x.day === new Date(y, m - 1, d).getDay() && validTime(x.time)) || {};
+      if (!(s.skips = s.skips || []).includes(date)) s.skips.push(date);
+      (s.extras = s.extras || []).push({ id: newId("k"), date: nd, time: nt, mins: +slot.mins || 50, from: date });
+    }
+    save(sid); S.move = ""; S.moveAt = ""; S.openRow = ""; const [y2, m2, d2] = nd.split("-").map(Number);
+    toast(`Moved to ${DAYS[new Date(y2, m2 - 1, d2).getDay()]} ${d2} ${MONTHS[m2 - 1]}.`);
+  },
+  "class-add"(){ S.addClass = !S.addClass; S.move = ""; },
+  "class-add-save"(){
+    const s = docs[($("#ac-who") || {}).value], nd = ($("#ac-date") || {}).value, nt = ($("#ac-time") || {}).value, mins = +($("#ac-mins") || {}).value || 50;
+    if (!s || !/^\d{4}-\d{2}-\d{2}$/.test(nd || "") || !validTime(nt) || nd < today()) { toast("Pick the student, day and time."); return "norender"; }
+    (s.extras = s.extras || []).push({ id: newId("k"), date: nd, time: nt, mins }); save(s.id); S.addClass = false; toast("Class added.");
+  },
+  "cal-reset"(){ fetch("api/calendar", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: "{}" }).then(r => (r.ok ? r.json() : Promise.reject())).then(j => { S.calKey = j.k; toast("New address made. The old one has stopped working, so subscribe again on your phone."); render(); }, () => toast("Couldn't reset it. Check your connection.")); return "norender"; },
+  "cal-copy"(){ const t = "webcal://" + location.host + "/api/calendar?k=" + S.calKey;
+    (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => toast("Address copied."), () => toast("Couldn't copy. Use the Subscribe button instead.")); return "norender"; },
+  "inbox-open"(sid){ S.studentId = sid; S.view = "student"; window.scrollTo(0, 0); },
+  "note-reply"(i){ const el = document.getElementById("rp-" + i), text = ((el && el.value) || "").trim().slice(0, 1000); if (!text) { toast("Write your reply first."); return "norender"; }
+    if (setReply(i, { text, seen: true }) === false) return "norender"; toast("Reply sent. They'll see it on their side."); },
+  "note-seen"(i){ if (setReply(i, { seen: true }) === false) return "norender"; toast("Marked as seen. They'll see that you read it."); },
+  "notes-read"(){ const st = settings(), ids = unreadNotes(S.studentId).map(n => String(n.id).slice(0, 40));
+    st.seenNotes = (st.seenNotes || []).concat(ids).slice(-400); save("settings"); toast("Marked as read. They stay on this page under Notes."); },
+  "notes-topic"(){ const ns = unreadNotes(S.studentId); if (!ns.length) return;
+    S.prepTopic = [S.prepTopic.trim(), "They asked to go over: " + ns.map(n => String(n.text).trim()).join("; ")].filter(Boolean).join("\n");
+    setTimeout(() => { const el = $("#pt"); if (el) { el.scrollIntoView({ block: "center" }); el.focus({ preventScroll: true }); } }, 0); toast("Added to the Next class box."); },
+  "slug-edit"(){ S.slugEdit = S.slugEdit === S.studentId ? "" : S.studentId; },
+  "slug-copy"(){ const st = S.portal[S.studentId] || {}; if (!st.slug) return "norender";
+    (navigator.clipboard ? navigator.clipboard.writeText("https://" + portal().address(st.slug)) : Promise.reject()).then(() => toast("Address copied."), () => toast("Couldn't copy the address.")); return "norender"; },
+  "slug-save"(){ const sid = S.studentId, P = portal(), v = ($("#slug-in").value || "").trim().toLowerCase(); if (!P) return "norender";
+    P.rename(sid, v).then(r => { S.portal[sid].slug = r.slug; S.slugEdit = ""; toast("Address changed. The old one no longer works."); },
+      e => toast(e && e.code === "taken" ? "Another student already has that address." : e && e.code === "bad_slug" ? "Use small letters, numbers and dashes, at least two characters." : "Couldn't change it. Check your connection.")).then(render); return "norender"; },
+  "app-accent"(id){ kewaiAccent.set(id); },
+  "app-theme"(id){ kewaiAccent.setTheme(id); },
+  // The sheet goes on the student's own side, and their address is copied ready to send.
+  "to-side"(){ const l = docs[S.lessonId], s = l && docs[l.studentId], P = portal(); if (!l || !s || !P) return "norender";
+    const was = l.shared; if (!was) { l.shared = true; save(l.id); }
+    const lead = was ? "" : `It's on ${s.name}'s side now. `;
+    const copy = info => { if (!info || !info.token) { toast(lead + `They have no link yet: open ${s.name} under Students to create one.`); return; }
+      const url = P.link(info.token, info.slug), shown = "their link";
+      (navigator.clipboard ? navigator.clipboard.writeText(url) : Promise.reject()).then(() => toast(lead + `Copied ${shown}. Paste it wherever you message them.`), () => toast(lead + `Copy their link from ${s.name}'s page under Students.`)); };
+    const st = S.portal[s.id];
+    if (st && st.token !== undefined && !st.err) copy(st);
+    else P.get(s.id).then(r => { S.portal[s.id] = { token: r.token, code: r.code, slug: r.slug, own: tidyOwn(r.own) }; copy(S.portal[s.id]); }, () => toast(lead + "Their link couldn't be fetched just now."));
+  },
+  "send-pick"(){ S.sendPick = !S.sendPick; },
+  "send-to"(sid){ S.sendPick = false; S.studentId = sid; S.view = "student"; setTimeout(() => { const el = $("#send"); if (el) el.scrollIntoView({ block: "start" }); const t = $("#sx-text"); if (t) t.focus({ preventScroll: true }); }, 0); },
+  "send-note"(){
+    const s = docs[S.studentId], text = ($("#sx-text").value || "").trim(), title = ($("#sx-title").value || "").trim(); if (!s) return "norender";
+    if (!text) { toast("Write or paste what to send first."); return "norender"; }
+    const vocab = [], note = [];
+    text.split("\n").forEach(line => { const p = line.split(/\t|[,，;；]/).map(x => x.trim()).filter(Boolean);
+      if (p.length >= 2 && /^[\u3400-\u9fff\uf900-\ufaff]+$/.test(p[0])) vocab.push({ hanzi: p[0], pinyin: p.length > 2 ? p[1] : "", meaning: p.slice(p.length > 2 ? 2 : 1).join(", "), note: "" }); else note.push(line); });
+    const id = newId("l");
+    docs[id] = { id, kind: "lesson", extra: true, shared: true, studentId: s.id, date: today(), rawNotes: "", review: Object.assign(emptyReview(), { title: title || "Something extra", note: note.join("\n").trim(), vocab }), check: [], nextIdeas: [], created: Date.now() };
+    save(id); S.sent = s.id; toast(`Sent. It's on ${s.name || "their"}${s.name ? "'s" : ""} side now.`);
+  },
+  "send-more"(){
+    const s = docs[S.studentId], src = docs[($("#sx-from") || {}).value]; if (!s || !src) return "norender";
+    const id = newId("l");
+    docs[id] = { id, kind: "lesson", extra: true, shared: false, studentId: s.id, date: today(), rawNotes: src.rawNotes || "", review: Object.assign(JSON.parse(JSON.stringify(src.review)), { title: "More practice: " + (src.review.title || "class review") }), check: [], nextIdeas: [], created: Date.now() };
+    save(id); ACT.lesson(id); S.revise = "Add six more practice questions of different kinds on this material, and a few new example sentences using the same words."; toast("A copy to work on. Change it, then tick it onto their side.");
+  },
+  "send-share"(id){ const l = docs[id]; if (!l) return; l.shared = true; save(id); S.sent = l.studentId; toast("Sent. It's on their side now."); },
+  "send-msg"(){ const st = S.portal[S.studentId] || {}, P = portal(); if (!P || !st.token) return "norender";
+    const t = "I've put something new on your page: " + P.link(st.token, st.slug);
+    (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => toast("Message copied. Paste it wherever you text them."), () => toast("Couldn't copy the message.")); return "norender"; },
+  "class-skip"(key){ const [sid, date, xid] = key.split("|"), s = docs[sid]; if (!s) return;
+    if (xid) { s.extras = (s.extras || []).filter(x => x.id !== xid); save(sid); toast("One-off class removed."); return; } const k = s.skips || [], i = k.indexOf(date); if (i < 0) k.push(date); else k.splice(i, 1); const old = isoDay(new Date(Date.now() - 30 * 864e5)); s.skips = k.filter(d => d >= old); save(sid); },
+  "class-plan"(sid){ S.studentId = sid; S.view = "student"; S.prepTopic = ""; window.scrollTo(0, 0); prep(sid); return "norender"; },
+  "class-sheet"(key){ const [sid, date] = key.split("|"), s = docs[sid]; if (!s) return; const p = openPlan(s);
+    S.forId = sid; S.forDate = date; S.box = p ? [s.name + (date === today() ? " today" : ""), p.review.title].concat(p.plan.words.map(w => w.hanzi)).filter(Boolean).join("\n") + "\n" : ""; S.view = "new"; S.focusBox = true; window.scrollTo(0, 0); },
+  "cal-export"(){ const t = icsText(); if (!t) { toast("Add a class time first."); return "norender"; }
+    if (!downloads) { toast("Saving files isn't available here."); return "norender"; }
+    downloads.save({ filename: "My classes.ics", data: t }).then(() => toast("Open the file and choose Add All."), e => { if (!e || e.code !== "declined") toast("Couldn't hand the file to your phone."); }); return "norender"; },
+  "del-sample"(){ dropExample(); settings().noSample = true; save("settings"); if (S.view === "student" && !docs[S.studentId]) S.view = "students"; if (S.view === "lesson" && !docs[S.lessonId]) S.view = "sheets"; },
+  lesson(id){ S.lessonId = id; S.view = "lesson"; S.tryIt = false; S.err = ""; S.textOut = ""; S.revise = ""; window.scrollTo(0, 0); },
+  try(id){ S.tryIt = id === "view"; },
+  assign(id){ const l = docs[S.lessonId]; l.studentId = id; save(l.id); },
+  unassign(){ const l = docs[S.lessonId]; l.studentId = ""; l.isNew = false; save(l.id); },
+  "assign-new"(){
+    const l = docs[S.lessonId], name = ($("#newname").value || "").trim(); if (!name) return "norender";
+    const id = newId("s"), g = l.guess || { level: "hsk1", script: "simplified" };
+    docs[id] = { id, kind: "student", name, level: g.level, script: g.script, pinyin: PY_DEFAULT[g.level], lang: settings().lang || "English", about: "", memory: [] };
+    save(id); l.studentId = id; l.isNew = true; save(l.id);
+  },
+  quick(k){ redo(docs[S.lessonId], QUICK[k]); return "norender"; },
+  revise(){ const ask = S.revise.trim(); if (!ask) { S.err = "Say what should change first."; return; } redo(docs[S.lessonId], ask); return "norender"; },
+  rebuild(){ redo(docs[S.lessonId], ""); return "norender"; },
+  stop(){ if (S.busy) S.busy.ctl.abort(); if (S.imp.busy) S.imp.busy.ctl.abort(); return "norender"; },
+  add(id){
+    const l = docs[S.lessonId], p = id.split("."), k = p[p.length - 1], arr = p.reduce((t, x) => t[x], l.review);
+    arr.push(k === "vocab" ? { hanzi: "", pinyin: "", meaning: "", note: "" } : k === "grammar" ? { pattern: "", explanation: "", examples: [] } : k === "practice" ? { prompt: "", answer: "" } : { hanzi: "", pinyin: "", meaning: "" });
+    S.focusPath = "review." + id + "." + (arr.length - 1) + "." + (k === "grammar" ? "pattern" : k === "practice" ? "prompt" : "hanzi");
+    save(l.id); mountSheet(); return "norender";
+  },
+  "del-row"(id){ const l = docs[S.lessonId], p = id.split("."), i = +p.pop(); p.reduce((t, x) => t[x], l.review).splice(i, 1); save(l.id); mountSheet(); return "norender"; },
+  "clear-check"(){ const l = docs[S.lessonId]; l.check = []; save(l.id); },
+  forget(i){ const s = docs[S.studentId]; s.memory.splice(+i, 1); save(s.id); },
+  accent(id){ settings().accent = id; save("settings"); },
+  "close-text"(){ S.textOut = ""; },
+  retry(){ S.ready = false; render(); load(); return "norender"; },
+  copy(){
+    const l = docs[S.lessonId], text = handoutText(l, studentOf(l));
+    try { navigator.clipboard.writeText(text).then(() => toast("Copied. Paste it into a message or email."), () => { S.textOut = text; render(); }); }
+    catch (e) { S.textOut = text; return; }
+    return "norender";
+  },
+  download(){
+    const l = docs[S.lessonId], s = studentOf(l);
+    if (!downloads) { toast("Saving files isn't available in this view. Use Copy as text."); return "norender"; }
+    const name = [s.name, l.date, l.review.title || "review"].filter(Boolean).join(" ").replace(/[\\/:*?"<>|]+/g, " ").trim() + ".html";
+    downloads.save({ filename: name, data: handoutFile(l, s) }).then(() => toast("Saved. Send that file to " + (s.name || "your student") + "."),
+      e => { if (!e || e.code !== "declined") toast("Couldn't save the file here. Use Copy as text."); });
+    return "norender";
+  }
+};
+document.addEventListener("click", ev => {
+  const t = tgt(ev), el = t && t.closest ? t.closest("[data-act]") : null;
+  if (!(t && t.closest && t.closest("details.menu > summary"))) document.querySelectorAll("details.menu[open]").forEach(d => { d.open = false; });
+  if (!el) { if (S.confirm) { S.confirm = null; render(); } return; }
+  let res; try { res = ACT[el.getAttribute("data-act")] && ACT[el.getAttribute("data-act")](el.getAttribute("data-id")); }
+  catch (e) { try { console.error(e); } catch (x) {} toast("That didn't work. Try again; nothing was lost."); res = undefined; }
+  if (res !== "keep") S.confirm = null;
+  if (res !== "norender") render();
+});
+document.addEventListener("focusin", ev => { if (ev.target && ev.target.id === "plink") { try { ev.target.select(); } catch (e) {} } });   // the link is selected ready to copy
+document.addEventListener("change", ev => { if (ev.target.id === "ph") addPhotos([...ev.target.files]); if (ev.target.id === "iph") addImportFiles([...ev.target.files]); });
+document.addEventListener("paste", ev => {
+  const t = tgt(ev), files = ev.clipboardData ? [...ev.clipboardData.files].filter(f => /^image\//.test(f.type)) : [];
+  if (t.id === "box" && files.length) { ev.preventDefault(); addPhotos(files); return; }
+  if (CE === "true" && t.closest && t.closest("[data-e]")) { ev.preventDefault(); document.execCommand("insertText", false, ev.clipboardData.getData("text/plain")); }
+});
+document.addEventListener("keydown", ev => {
+  const t = tgt(ev);
+  if (ev.key === "Escape") document.querySelectorAll("details.menu[open]").forEach(d => { d.open = false; });
+  if ((ev.key === "n" || ev.key === "N") && !ev.metaKey && !ev.ctrlKey && !ev.altKey && !/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || "") && !t.isContentEditable) { ev.preventDefault(); ACT.nav("new"); S.focusBox = true; render(); return; }
+  if (ev.key === "Enter" && t.hasAttribute && t.hasAttribute("data-e") && !t.hasAttribute("data-multi")) { ev.preventDefault(); t.blur(); }
+  if (ev.key === "Enter" && !ev.shiftKey && t.id === "rv") { ev.preventDefault(); ACT.revise(); }
+  if (ev.key === "Enter" && /^rp-[bl]-\d+$/.test(t.id || "")) { ev.preventDefault(); if (ACT["note-reply"](t.id.slice(3)) !== "norender") render(); }
+  if (ev.key === "Enter" && t.id === "qa-name") addStudent();
+  if (ev.key === "Enter" && (ev.metaKey || ev.ctrlKey) && t.id === "box") make();
+});
+document.addEventListener("focusout", ev => {
+  const t = tgt(ev); if (!t.hasAttribute || !t.hasAttribute("data-e")) return;
+  if (!t.textContent.trim()) t.textContent = "";
+  const path = t.getAttribute("data-e"); if (/\.hanzi$/.test(path)) autofill(path);
+});
+document.addEventListener("input", ev => {
+  const el = tgt(ev); if (!el.hasAttribute) return;
+  if (el.hasAttribute("data-box")) { S.box = el.value; return; }
+  if (el.hasAttribute("data-ibox")) { S.imp.text = el.value; return; }
+  if (el.hasAttribute("data-q") || el.hasAttribute("data-fs")) { if (el.hasAttribute("data-q")) S.q = el.value; else S.fKind = el.value; const box = $("#sheetrows"); if (box) box.innerHTML = sheetRows(); return; }
+  if (el.hasAttribute("data-revise")) { S.revise = el.value; return; }
+  if (el.hasAttribute("data-prep")) { S.prepTopic = el.value; return; }
+  if (el.hasAttribute("data-slot")) { const s = docs[S.studentId], x = s && (s[el.getAttribute("data-slot")] || [])[+el.getAttribute("data-i")]; if (!x) return;
+    const f = el.getAttribute("data-f"); x[f] = f === "day" || f === "mins" ? +el.value : el.value; if (f === "day") x.since = today(); save(s.id); return; }
+  if (el.hasAttribute("data-set")) { settings()[el.getAttribute("data-set")] = el.value; save("settings"); return; }
+  if (el.hasAttribute("data-sbind")) {
+    const s = docs[el.getAttribute("data-sid")]; if (!s) return;
+    const f = el.getAttribute("data-sbind");
+    if (f === "level") { if (!el.value) return; delete s.levelUnset; }
+    if (f === "pinyin") s.pinyinSet = true;
+    s[f] = el.value; save(s.id); if (S.view === "lesson" && $("#pv")) mountSheet(); return;
+  }
+  const l = docs[S.lessonId]; if (!l) return;
+  if (el.hasAttribute("data-share")) { l.shared = el.checked; save(l.id); toast(el.checked ? "On their side now." : "Removed from their side. You still have it."); return; }
+  if (el.hasAttribute("data-lbind")) { l[el.getAttribute("data-lbind")] = el.value; save(l.id); if (el.id === "f-date") mountSheet(); return; }
+  if (el.hasAttribute("data-e")) {
+    const p = el.getAttribute("data-e").split("."); let t = l;
+    for (let i = 0; i < p.length - 1; i++) t = t && t[p[i]];
+    if (t) { t[p[p.length - 1]] = el.textContent.replace(/ /g, " ").replace(/\n+$/, ""); save(l.id); }
+  }
+});
+
+const h0 = (location.hash || "").slice(1); if (["new", "sheets", "students", "import", "style"].includes(h0)) S.view = h0;
+window.addEventListener("hashchange", () => { const h = (location.hash || "").slice(1); if (["today", "new", "sheets", "students", "import", "style"].includes(h) && h !== S.view) { S.view = h; render(); } });
+render();
+load();
+})();

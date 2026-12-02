@@ -6,7 +6,7 @@
 // The tutor can open any student's side with ?as=<student id>: the same view, plus the sheets not yet shared,
 // and PUT ?doc=share {id, shared} to put a sheet on, or take it off, the student's side.
 // A student never receives the tutor's class notes, plans, or notes about them.
-const { db, send, acting, setStudent, studentOwner, ownRequest, stampOk, ipOf, attempt } = require("./_lib");
+const { db, send, acting, live, setStudent, studentOwner, ownRequest, stampOk, ipOf, attempt } = require("./_lib");
 const { SHAPE, LIMIT, KNOWN, mergeProgress } = require("./_shape");
 
 module.exports = async (req, res) => {
@@ -36,7 +36,7 @@ module.exports = async (req, res) => {
     }
     if (req.method === "DELETE") { setStudent(req, res, null); return send(res, 200, { ok: true }); }
     const me = acting(req);
-    if (!me) return send(res, 401, { error: "signed_out" });
+    if (!me || (me.admin && !(await live(pool, req)))) return send(res, 401, { error: "signed_out" });
     const id = me.id;
     // The student must still exist and, for the student, their side must still be switched on.
     const on = await pool.query("select slug, token from student_links where student_id = $1", [id]);
