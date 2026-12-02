@@ -52,6 +52,15 @@
     } catch (e) { joined = ""; }
   }
   async function forget() { let t = ""; try { t = localStorage.getItem(TOK) || ""; localStorage.removeItem(TOK); } catch (e) {} joined = ""; if (t) await tell("DELETE", t); }
-  window.kewaiNative = { on, reminders: !!L, prefs: read, set, sync, news, forget, canNews: !!(L && P) };
+  // The home-screen widget shows what the page last handed over: the coming classes and, for a student, how many words are ready.
+  // null clears it (signed out). Safe to call on every draw: it only does work when something changed.
+  let lastW = null;
+  function widget(data) {
+    if (!on) return;
+    const json = data ? JSON.stringify(Object.assign({ accent: window.kewaiAccent ? window.kewaiAccent.hex(window.kewaiAccent.get()) : "" }, data)) : "";
+    if (json === lastW) return; lastW = json;
+    try { const W = C.Plugins && C.Plugins.KewaiWidget; Promise.resolve(W && W.set ? W.set({ json }) : C.nativePromise("KewaiWidget", "set", { json })).catch(() => { lastW = null; }); } catch (e) { lastW = null; }
+  }
+  window.kewaiNative = { on, reminders: !!L, prefs: read, set, sync, news, forget, widget, canNews: !!(L && P) };
   if (on) document.documentElement.setAttribute("data-native", "ios");
 })();

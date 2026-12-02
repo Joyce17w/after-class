@@ -377,6 +377,7 @@
     var act = b.getAttribute("data-local");
     if (act === "forget") { setKey(""); repaint("Key removed from this device."); }
     if (act === "signout-all") {
+      if (window.kewaiNative && kewaiNative.widget) kewaiNative.widget(null);
       (window.kewaiNative && kewaiNative.forget ? kewaiNative.forget() : Promise.resolve()).then(function () { return send("POST", "api/session", { everywhere: true }); }).then(function (r) {
         if (!r.ok) { repaint("Couldn't do that. Check the connection."); return; }
         flag(false); try { localStorage.removeItem(MIRROR); } catch (e) {}
@@ -384,6 +385,7 @@
       }, function () { repaint("Couldn't do that. Check the connection."); });
     }
     if (act === "signout") {
+      if (window.kewaiNative && kewaiNative.widget) kewaiNative.widget(null);
       (window.kewaiNative && kewaiNative.forget ? kewaiNative.forget() : Promise.resolve()).then(function () { return send("DELETE", "api/session"); }).then(function () {
         flag(false); try { localStorage.removeItem(MIRROR); } catch (e) {}
         location.reload();

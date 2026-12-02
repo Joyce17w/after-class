@@ -773,13 +773,23 @@ const fmtTime = d => d.toLocaleTimeString([], { hour: "numeric", minute: "2-digi
 const dayLabel = (d, n) => n === 0 ? "Today" : n === 1 ? "Tomorrow" : n === -1 ? "Yesterday" : DAYS[d.getDay()] + " " + d.getDate() + " " + MONTHS[d.getMonth()];
 const hasSchedule = s => (s.slots || []).some(x => validTime(x.time)) || (s.extras || []).some(x => validTime(x.time) && x.date >= today());
 // Every class between two day offsets from today, oldest first.
+// Where one class happens. A weekly class can have its own place for a single day (s.spots: date -> place),
+// because in-person classes move around; without one it uses the weekly time's place, then the student's usual place.
+const placeOf = (s, x, date) => String((!x.date && s.spots && s.spots[date]) || x.place || (x.where === "person" ? s.usual : "") || "").replace(/\s+/g, " ").trim();
+// Places already used with this student, newest first, the usual one leading. Offered as one-tap choices.
+const knownPlaces = s => { const out = [];
+  [s.usual].concat(Object.keys(s.spots || {}).sort().reverse().map(k => s.spots[k]), (s.extras || []).slice().reverse().filter(x => x.where === "person").map(x => x.place), (s.slots || []).filter(x => x.where === "person").map(x => x.place))
+    .forEach(v => { v = String(v || "").replace(/\s+/g, " ").trim(); if (v && !/^https?:\/\//i.test(v) && out.indexOf(v) < 0) out.push(v); });
+  return out.slice(0, 4); };
+const lastLink = s => { const x = (s.slots || []).concat(s.extras || []).filter(x => x.where !== "person" && x.place).slice(-1)[0]; return x ? x.place : ""; };
+const cut = (t, n) => (t.length > n ? t.slice(0, n - 1).trim() + "…" : t);
 function classes(from, to){
   const out = [], n0 = new Date();
   students().filter(s => !s.example).forEach(s => {
     for (let n = from; n <= to; n++) {
       const d = new Date(n0.getFullYear(), n0.getMonth(), n0.getDate() + n), date = isoDay(d);
       const add = x => { if (!validTime(x.time)) return; const [h, m] = x.time.split(":").map(Number), mins = +x.mins || 60, start = new Date(d.getFullYear(), d.getMonth(), d.getDate(), h, m);
-        out.push({ s, n, d, date, start, end: new Date(+start + mins * 60000), mins, where: x.where === "person" ? "person" : "online", place: String(x.place || (x.where === "person" ? s.usual : "") || "").replace(/\s+/g, " ").trim(), off: !x.date && (s.skips || []).includes(date), xid: x.date ? x.id : "", key: s.id + "|" + date + (x.date ? "|" + x.id : "") }); };
+        out.push({ s, n, d, date, start, end: new Date(+start + mins * 60000), mins, where: x.where === "person" ? "person" : "online", place: placeOf(s, x, date), off: !x.date && (s.skips || []).includes(date), xid: x.date ? x.id : "", key: s.id + "|" + date + (x.date ? "|" + x.id : "") }); };
       (s.slots || []).filter(x => +x.day === d.getDay() && (!x.since || x.since <= date)).forEach(add);
       (s.extras || []).filter(x => x.date === date).forEach(add);
     }
@@ -804,6 +814,8 @@ function icsText(){
       let d = new Date(n0.getFullYear(), n0.getMonth(), n0.getDate()); while (d.getDay() !== +x.day) d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1);
       const skips = (s.skips || []).filter(k => k >= today() && at(k, x.time).getDay() === +x.day).map(k => "EXDATE:" + dt(at(k, x.time)));
       ev(x.id, at(isoDay(d), x.time), +x.mins || 60, s.name, ["RRULE:FREQ=WEEKLY;BYDAY=" + BY[+x.day], ...skips, ...L(s, x)]); n++;
+      Object.keys(s.spots || {}).filter(k => /^\d{4}-\d{2}-\d{2}$/.test(k) && k >= today() && at(k, x.time).getDay() === +x.day && !(s.skips || []).includes(k) && (!x.since || x.since <= k))
+        .forEach(k => ev(x.id, at(k, x.time), +x.mins || 60, s.name, ["RECURRENCE-ID:" + dt(at(k, x.time)), ...L(s, { where: x.where, place: s.spots[k] })]));
     });
     (s.extras || []).filter(x => validTime(x.time) && x.date >= today()).forEach(x => { ev(x.id, at(x.date, x.time), +x.mins || 60, s.name, L(s, x)); n++; });
   });
@@ -916,20 +928,28 @@ function viewToday(){
   const planned = {}; all.filter(c => !c.off && c.end > now).forEach(c => { if (!(c.s.id in planned)) planned[c.s.id] = c.key; });
   const moveForm = c => `<div class="mv"><label class="f">New day<input type="date" id="mv-date" min="${today()}" value="${c.end > now && c.date >= today() ? c.date : isoDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1))}"></label><label class="f">Time<input type="time" id="mv-time" value="${pad2(c.start.getHours())}:${pad2(c.start.getMinutes())}"></label>
     <button class="btn sm primary" data-act="class-move-save" data-id="${c.key}">Move it</button><button class="btn sm quiet" data-act="class-move" data-id="">Never mind</button></div>`;
+  const placeChips = (s, act, cur) => { const ps = knownPlaces(s); return ps.length ? `<div class="chips"><span class="hint">Places you've used</span>${ps.map((v, i) => `<button class="pick" data-act="${act}" data-id="${i}" aria-pressed="${cur === v}" title="${esc(v)}">${esc(cut(v, 34))}${v === String(s.usual || "").replace(/\s+/g, " ").trim() ? " (usual)" : ""}</button>`).join("")}</div>` : ""; };
+  const placeForm = c => { const person = c.where === "person";
+    return `<div class="addc"><label class="f">${person ? "Where you're meeting " + esc(c.s.name) + " this time" : "Meeting link for this class"}<input id="pl-in" data-pl value="${esc(S.placeVal || "")}" placeholder="${person ? (c.s.usual ? "Usual place: " + esc(c.s.usual) : "Address or name of the place") : "Meeting link"}" maxlength="300" autocomplete="off"></label>
+      ${person ? placeChips(c.s, "pl-pick", S.placeVal || "") : ""}
+      ${c.xid ? "" : `<p class="hint">Only this class changes. ${person && c.s.usual ? "Leave it empty to meet at the usual place." : "Your weekly time stays as it is."}</p>`}
+      <div class="actions"><button class="btn sm primary" data-act="class-place-save" data-id="${c.key}">Save</button><button class="btn sm quiet" data-act="class-place" data-id="">Never mind</button></div></div>`; };
+  const placeBtn = (c, hero) => `<button class="btn${hero ? "" : " sm"}" data-act="class-place${hero ? "-hero" : ""}" data-id="${c.key}">${c.where === "person" ? (c.place ? "Change place" : "Add a place") : (c.place ? "Change link" : "Add a link")}</button>`;
   const nx = all.find(c => !c.off && c.end > now);
   const acts = c => { const live = c.start <= now && c.end > now, over = c.end <= now, mine = planned[c.s.id] === c.key, p = mine ? openPlan(c.s) : null, done = sheetFor(c);
     return c.off ? `<button class="btn sm" data-act="class-skip" data-id="${c.key}">Put it back</button>`
       : over ? (done ? "" : `<button class="btn sm primary" data-act="class-sheet" data-id="${c.key}">Write the sheet</button><button class="btn sm" data-act="class-move" data-id="${c.key}">Move</button><button class="btn sm" data-act="class-skip" data-id="${c.key}">Didn't happen</button>`)
-      : `${live ? `<button class="btn sm primary" data-act="class-sheet" data-id="${c.key}">Write the sheet</button>` : ""}${p ? `<button class="btn sm" data-act="lesson" data-id="${p.id}">Open the plan</button>` : mine ? `<button class="btn sm" data-act="class-plan" data-id="${c.s.id}">Plan it</button>` : ""}<button class="btn sm" data-act="class-move" data-id="${c.key}">Move</button><button class="btn sm" data-act="class-skip" data-id="${c.key}">Cancel</button>`; };
+      : `${live ? `<button class="btn sm primary" data-act="class-sheet" data-id="${c.key}">Write the sheet</button>` : ""}${p ? `<button class="btn sm" data-act="lesson" data-id="${p.id}">Open the plan</button>` : mine ? `<button class="btn sm" data-act="class-plan" data-id="${c.s.id}">Plan it</button>` : ""}<button class="btn sm" data-act="class-move" data-id="${c.key}">Move</button>${placeBtn(c)}<button class="btn sm" data-act="class-skip" data-id="${c.key}">Cancel</button>`; };
   const row = (c, i, list) => {
-    const live = c.start <= now && c.end > now, over = c.end <= now, mine = planned[c.s.id] === c.key, done = sheetFor(c), open = S.openRow === c.key || (S.move === c.key && !(nx && nx.key === c.key && S.moveAt === "hero"));
+    const live = c.start <= now && c.end > now, over = c.end <= now, mine = planned[c.s.id] === c.key, done = sheetFor(c), placing = S.placeFor === c.key && S.placeAt !== "hero", open = S.openRow === c.key || placing || (S.move === c.key && !(nx && nx.key === c.key && S.moveAt === "hero"));
     const state = c.off ? "Cancelled" : live ? "On now" : over ? (done ? "Sheet written" : "To write up") : mine && openPlan(c.s) ? "Plan ready" : "";
     const same = i > 0 && list[i - 1].date === c.date;
     return `<div class="ar${live ? " now" : ""}${c.off ? " off" : ""}${open ? " open" : ""}"><button class="arh" data-act="class-open" data-id="${c.key}" aria-expanded="${open}">
         <span class="chip${c.n === 0 ? " today" : ""}${same ? " same" : ""}" aria-hidden="${same}"><small>${DAYS[c.d.getDay()].slice(0, 3)}</small><b>${c.d.getDate()}</b></span>
         <span class="m"><b>${esc(c.s.name)}</b><span>${c.n === 0 ? "Today, " : c.n === 1 ? "Tomorrow, " : c.n > 7 ? MONTHS[c.d.getMonth()] + ", " : ""}${fmtTime(c.start)}, ${LENGTHS[c.mins] || c.mins + " min"}${c.where === "person" ? ", in person" : ""}${c.xid ? ", one-off" : ""}</span></span>
         ${state ? `<span class="tag${state === "To write up" || state === "On now" ? " pen" : ""}">${state}</span>` : ""}${ico("chev")}</button>
-      ${open ? `<div class="ara">${acts(c)}<button class="btn sm quiet" data-act="student" data-id="${c.s.id}">${esc(c.s.name)}'s page</button></div>${S.move === c.key && !c.off && !(over && done) ? moveForm(c) : ""}` : ""}</div>`;
+      ${open && !c.off && !over ? `<p class="hint" style="padding:0 0 8px 56px">${c.where === "person" ? "In person" + (c.place ? " at " + esc(c.place) : ", no place yet") : "Online" + (c.place ? "" : ", no link yet")}</p>` : ""}
+      ${open ? `<div class="ara">${acts(c)}<button class="btn sm quiet" data-act="student" data-id="${c.s.id}">${esc(c.s.name)}'s page</button></div>${S.move === c.key && !c.off && !(over && done) ? moveForm(c) : ""}${placing && !c.off && !over ? placeForm(c) : ""}` : ""}</div>`;
   };
   // The next class leads the page: who, when, and the one thing to do about it.
   const live = nx && nx.start <= now, nxPlan = nx ? openPlan(nx.s) : null, when = !nx ? "" : live ? "Until " + fmtTime(nx.end) : (nx.n === 0 ? "Today" : dayLabel(nx.d, nx.n)) + " at " + fmtTime(nx.start);
@@ -937,8 +957,8 @@ function viewToday(){
       <span class="hw">${ini(nx.s)}<span class="grow"><b>${esc(nx.s.name)}</b><span>${when}${!live && inWords(nx.start - now) ? ", " + inWords(nx.start - now) : ""}</span><span>${nx.where === "person" ? "In person" + (nx.place ? " at " + esc(nx.place) : "") : "Online"}</span></span>${ico("chev")}</span></button>
       <div class="actions">${live ? `<button class="btn primary" data-act="class-sheet" data-id="${nx.key}">Write the sheet</button>` : nxPlan ? `<button class="btn primary" data-act="lesson" data-id="${nxPlan.id}">Open the plan</button>` : `<button class="btn primary" data-act="class-plan" data-id="${nx.s.id}">Plan this class</button>`}
         ${nx.where !== "person" && /^https:\/\/\S+$/.test(nx.place) ? `<a class="btn" href="${esc(nx.place)}" target="_blank" rel="noopener noreferrer">Join</a>` : nx.where === "person" && nx.place ? `<a class="btn" href="https://maps.apple.com/?q=${encodeURIComponent(nx.place)}" target="_blank" rel="noopener noreferrer">Map</a>` : ""}
-        <button class="btn" data-act="class-move-hero" data-id="${nx.key}">Move</button><button class="btn quiet" data-act="student" data-id="${nx.s.id}">${esc(nx.s.name)}'s page</button></div>
-      ${S.move === nx.key && S.moveAt === "hero" ? moveForm(nx) : ""}</div>`;
+        <button class="btn" data-act="class-move-hero" data-id="${nx.key}">Move</button>${placeBtn(nx, true)}<button class="btn quiet" data-act="student" data-id="${nx.s.id}">${esc(nx.s.name)}'s page</button></div>
+      ${S.move === nx.key && S.moveAt === "hero" ? moveForm(nx) : ""}${S.placeFor === nx.key && S.placeAt === "hero" ? placeForm(nx) : ""}</div>`;
   const anyTimes = ss.some(hasSchedule), unset = ss.filter(s => !hasSchedule(s));
   // What needs doing, one line each: classes to write up, a class within a day with no plan, notes students sent.
   const needs = [];
@@ -948,7 +968,12 @@ function viewToday(){
   ss.forEach(s => { const ns = unreadNotes(s.id); if (!ns.length) return;
     needs.push(`<div class="need"><span><b>${esc(s.name)} sent ${ns.length > 1 ? ns.length + " notes" : ns[0].kind === "hw" ? "an answer" : "a question"}</b>: ${esc(String(ns[0].text || "").slice(0, 90))}${String(ns[0].text || "").length > 90 ? "…" : ""}</span><span class="acts"><button class="btn sm primary" data-act="inbox-open" data-id="${s.id}">Read</button></span></div>`); });
   const week = all.map(row).join(""), far = classes(8, 90).filter(c => c.xid), later = far.map(row).join("");
-  const addForm = `<div class="addc"><div class="g"><label class="f">Student<select id="ac-who">${ss.map(s => `<option value="${s.id}">${esc(s.name)}</option>`).join("")}</select></label><label class="f">Length<select id="ac-mins">${opts(LENGTHS, "50")}</select></label><label class="f">How<select id="ac-where"><option value="online">Online</option><option value="person">In person</option></select></label><label class="f">Day<input type="date" id="ac-date" min="${today()}" value="${today()}"></label><label class="f">Time<input type="time" id="ac-time" value="16:00"></label></div>
+  const ac = S.ac || (S.ac = { who: ss[0] ? ss[0].id : "", mins: "50", where: "online", date: today(), time: "16:00", place: ss[0] ? lastLink(ss[0]) : "", usual: false });
+  const acS = docs[ac.who] || ss[0] || {}, acP = ac.where === "person";
+  const addForm = `<div class="addc"><div class="g"><label class="f">Student<select id="ac-who" data-ac="who">${ss.map(s => `<option value="${s.id}"${s.id === ac.who ? " selected" : ""}>${esc(s.name)}</option>`).join("")}</select></label><label class="f">Length<select id="ac-mins" data-ac="mins">${opts(LENGTHS, String(ac.mins))}</select></label><label class="f">How<select id="ac-where" data-ac="where"><option value="online"${acP ? "" : " selected"}>Online</option><option value="person"${acP ? " selected" : ""}>In person</option></select></label><label class="f">Day<input type="date" id="ac-date" data-ac="date" min="${today()}" value="${esc(ac.date)}"></label><label class="f">Time<input type="time" id="ac-time" data-ac="time" value="${esc(ac.time)}"></label></div>
+    <label class="f">${acP ? "Where" : "Meeting link"}<input id="ac-place" data-ac="place" value="${esc(ac.place || "")}" placeholder="${acP ? (acS.usual ? "Usual place: " + esc(acS.usual) : "Address or name of the place") : "Paste the link, or leave it for later"}" maxlength="300" autocomplete="off"></label>
+    ${acP ? placeChips(acS, "ac-place", ac.place || "") : ""}
+    ${acP ? `<label style="display:flex;gap:10px;align-items:center"><input type="checkbox" id="ac-usual" data-ac="usual"${ac.usual ? " checked" : ""} style="width:18px;height:18px;flex:none">Make this ${esc(acS.name || "their")}${acS.name ? "'s" : ""} usual place from now on</label>${acS.usual ? `<p class="hint">Leave Where empty to meet at the usual place.</p>` : ""}` : ""}
     <div class="actions"><button class="btn sm primary" data-act="class-add-save">Add it</button><button class="btn sm quiet" data-act="class-add">Never mind</button></div></div>`;
   const host = location.host, feed = S.calKey ? "webcal://" + host + "/api/calendar?k=" + S.calKey : "";
   return `<div class="page narrow">${head}
@@ -1174,8 +1199,16 @@ function syncReminders(){
   if (kewaiNative.news) kewaiNative.news("tutor");
   kewaiNative.sync(classes(0, 14).filter(c => !c.off).sort((a, b) => a.start - b.start).map(c => ({ at: c.start, title: c.s.name + " at " + fmtTime(c.start), body: c.where === "person" ? "In person" + (c.place ? " at " + c.place : "") : "Online" })));
 }
+// The home-screen widget on the phone app: who is next, when and where.
+function syncWidget(){
+  if (!window.kewaiNative || !kewaiNative.widget) return;
+  const now = Date.now();
+  kewaiNative.widget({ side: "tutor", classes: classes(0, 14).filter(c => !c.off && +c.end > now).sort((a, b) => a.start - b.start).slice(0, 12)
+    .map(c => ({ at: +c.start, end: +c.end, title: c.s.name, sub: c.where === "person" ? (c.place || "In person") : "Online" })) });
+}
 function render(){
   try { syncReminders(); } catch (e) {}
+  try { syncWidget(); } catch (e) {}
   try { draw(); }
   catch (e) { try { console.error(e); } catch (x) {}
     const was = S.view; S.view = "today"; S.confirm = null; S.move = ""; S.addClass = false; S.sendPick = false;
@@ -1264,9 +1297,23 @@ const ACT = {
     (s[list] = s[list] || []).push(list === "slots" ? { id: newId("k"), day: n.getDay(), time: last.time || "16:00", mins: +last.mins || 50, since: today() } : { id: newId("k"), date: today(), time: last.time || "16:00", mins: +last.mins || 50 }); save(s.id); },
   "slot-del"(id){ const s = docs[S.studentId], [list, i] = id.split("."); if (!s || !s[list]) return; s[list].splice(+i, 1); save(s.id); },
   "need-all"(){ S.needAll = !S.needAll; },
-  "class-open"(key){ S.openRow = S.openRow === key ? "" : key; if (S.move !== key || S.moveAt === "hero") S.move = ""; S.moveAt = ""; },
-  "class-move"(key){ S.move = S.move === key && S.moveAt !== "hero" ? "" : key; S.moveAt = ""; S.addClass = false; },
-  "class-move-hero"(key){ const on = S.move === key && S.moveAt === "hero"; S.move = on ? "" : key; S.moveAt = on ? "" : "hero"; S.addClass = false; },
+  "class-place"(key, at){ if (!key || (S.placeFor === key && (S.placeAt || "") === (at || ""))) { S.placeFor = ""; S.placeAt = ""; return; }
+    const c = classes(0, 90).find(x => x.key === key), usual = c ? String(c.s.usual || "").replace(/\s+/g, " ").trim() : "";
+    S.placeFor = key; S.placeAt = at || ""; S.placeVal = c && c.place !== usual ? c.place : ""; S.move = ""; S.moveAt = ""; S.addClass = false; },
+  "class-place-hero"(key){ ACT["class-place"](key, "hero"); },
+  "pl-pick"(i){ const s = docs[String(S.placeFor).split("|")[0]]; if (s) S.placeVal = knownPlaces(s)[+i] || ""; },
+  "class-place-save"(key){
+    const [sid, date, xid] = key.split("|"), s = docs[sid]; if (!s) return;
+    const v = String(($("#pl-in") || {}).value || "").replace(/\s+/g, " ").trim().slice(0, 300);
+    if (xid) { const one = (s.extras || []).find(x => x.id === xid); if (one) one.place = v; }
+    else { const sp = s.spots = s.spots || {}; if (v) sp[date] = v; else delete sp[date];
+      const old = isoDay(new Date(Date.now() - 14 * 864e5)); Object.keys(sp).forEach(k => { if (k < old) delete sp[k]; }); }
+    save(sid); noteZone(); S.placeFor = ""; S.placeAt = ""; toast(v ? "Saved for this class." : "Back to the usual.");
+  },
+  "ac-place"(i){ const a = S.ac, s = a && docs[a.who]; if (s) a.place = knownPlaces(s)[+i] || ""; },
+  "class-open"(key){ S.placeFor = ""; S.placeAt = ""; S.openRow = S.openRow === key ? "" : key; if (S.move !== key || S.moveAt === "hero") S.move = ""; S.moveAt = ""; },
+  "class-move"(key){ S.placeFor = ""; S.move = S.move === key && S.moveAt !== "hero" ? "" : key; S.moveAt = ""; S.addClass = false; },
+  "class-move-hero"(key){ S.placeFor = ""; const on = S.move === key && S.moveAt === "hero"; S.move = on ? "" : key; S.moveAt = on ? "" : "hero"; S.addClass = false; },
   "class-move-save"(key){
     const [sid, date, xid] = key.split("|"), s = docs[sid], nd = ($("#mv-date") || {}).value, nt = ($("#mv-time") || {}).value;
     if (!s || !/^\d{4}-\d{2}-\d{2}$/.test(nd || "") || !validTime(nt)) { toast("Pick the new day and time."); return "norender"; }
@@ -1276,17 +1323,19 @@ const ACT = {
     else {
       const [y, m, d] = date.split("-").map(Number), slot = (s.slots || []).find(x => +x.day === new Date(y, m - 1, d).getDay() && validTime(x.time)) || {};
       if (!(s.skips = s.skips || []).includes(date)) s.skips.push(date);
-      (s.extras = s.extras || []).push({ id: newId("k"), date: nd, time: nt, mins: +slot.mins || 50, from: date, where: slot.where === "person" ? "person" : "online", place: slot.place || "" });
+      (s.extras = s.extras || []).push({ id: newId("k"), date: nd, time: nt, mins: +slot.mins || 50, from: date, where: slot.where === "person" ? "person" : "online", place: (s.spots && s.spots[date]) || slot.place || "" });
     }
     save(sid); S.move = ""; S.moveAt = ""; S.openRow = ""; const [y2, m2, d2] = nd.split("-").map(Number);
     toast(`Moved to ${DAYS[new Date(y2, m2 - 1, d2).getDay()]} ${d2} ${MONTHS[m2 - 1]}.`);
   },
-  "class-add"(){ S.addClass = !S.addClass; S.move = ""; },
+  "class-add"(){ S.addClass = !S.addClass; S.move = ""; S.placeFor = ""; S.ac = null; },
   "class-add-save"(){
     const s = docs[($("#ac-who") || {}).value], nd = ($("#ac-date") || {}).value, nt = ($("#ac-time") || {}).value, mins = +($("#ac-mins") || {}).value || 50;
     if (!s || !/^\d{4}-\d{2}-\d{2}$/.test(nd || "") || !validTime(nt) || nd < today()) { toast("Pick the student, day and time."); return "norender"; }
-    const wh = ($("#ac-where") || {}).value === "person" ? "person" : "online", last = (s.slots || []).concat(s.extras || []).filter(x => (x.where === "person" ? "person" : "online") === wh && x.place).slice(-1)[0];
-    (s.extras = s.extras || []).push({ id: newId("k"), date: nd, time: nt, mins, where: wh, place: wh === "person" && s.usual ? "" : last ? last.place : "" }); save(s.id); noteZone(); S.addClass = false; toast(wh === "person" && !last && !s.usual ? "Class added. Add where you meet on their page." : "Class added.");
+    const wh = ($("#ac-where") || {}).value === "person" ? "person" : "online", place = String(($("#ac-place") || {}).value || "").replace(/\s+/g, " ").trim().slice(0, 300);
+    (s.extras = s.extras || []).push({ id: newId("k"), date: nd, time: nt, mins, where: wh, place });
+    if (wh === "person" && place && ($("#ac-usual") || {}).checked) s.usual = place;
+    save(s.id); noteZone(); S.addClass = false; S.ac = null; toast(wh === "person" && !place && !s.usual ? "Class added, with no place yet. Open it below to add one." : "Class added.");
   },
   "cal-reset"(){ fetch("api/calendar", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: "{}" }).then(r => (r.ok ? r.json() : Promise.reject())).then(j => { S.calKey = j.k; toast("New address made. The old one has stopped working, so subscribe again on your phone."); render(); }, () => toast("Couldn't reset it. Check your connection.")); return "norender"; },
   "cal-copy"(){ const t = "webcal://" + location.host + "/api/calendar?k=" + S.calKey;
@@ -1431,6 +1480,9 @@ document.addEventListener("input", ev => {
   if (el.hasAttribute("data-q") || el.hasAttribute("data-fs")) { if (el.hasAttribute("data-q")) S.q = el.value; else S.fKind = el.value; const box = $("#sheetrows"); if (box) box.innerHTML = sheetRows(); return; }
   if (el.hasAttribute("data-revise")) { S.revise = el.value; return; }
   if (el.hasAttribute("data-prep")) { S.prepTopic = el.value; return; }
+  if (el.hasAttribute("data-pl")) { S.placeVal = el.value; return; }
+  if (el.hasAttribute("data-ac")) { const a = S.ac || (S.ac = {}), f = el.getAttribute("data-ac"); a[f] = f === "usual" ? el.checked : f === "place" ? el.value.slice(0, 300) : el.value;
+    if (f === "who" || f === "where") { const s = docs[a.who]; a.place = a.where === "person" || !s ? "" : lastLink(s); a.usual = false; render(); } return; }
   if (el.hasAttribute("data-slot")) { const s = docs[S.studentId], x = s && (s[el.getAttribute("data-slot")] || [])[+el.getAttribute("data-i")]; if (!x) return;
     const f = el.getAttribute("data-f"); x[f] = f === "day" || f === "mins" ? +el.value : f === "place" ? el.value.slice(0, 300) : el.value; if (f === "day") x.since = today(); if (f === "where") { const was = x.place || ""; x.place = x.alt || ""; x.alt = was; } save(s.id); noteZone();
     if (f === "where") render(); return; }

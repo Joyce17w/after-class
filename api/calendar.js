@@ -63,6 +63,9 @@ module.exports = async (req, res) => {
         for (let i = 0; i < 7 && dayOf(d) !== +x.day; i++) d = plus(d, 1);
         const ex = skips.filter((k) => k >= from && dayOf(k) === +x.day).map((k) => "EXDATE" + zone + ":" + stampOf(k, x.time));
         ev(x.id, d, x.time, +x.mins || 60, name, ["RRULE:FREQ=WEEKLY;BYDAY=" + BY[+x.day]].concat(ex, loc(x, s)));
+        // A weekly class that meets somewhere else on one day: the same event, with that day's own place.
+        Object.keys(s.spots && typeof s.spots === "object" ? s.spots : {}).filter((k) => okDate(k) && k >= d && dayOf(k) === +x.day && skips.indexOf(k) < 0 && typeof s.spots[k] === "string" && s.spots[k].trim()).sort().slice(-60)
+          .forEach((k) => ev(x.id, k, x.time, +x.mins || 60, name, ["RECURRENCE-ID" + zone + ":" + stampOf(k, x.time)].concat(loc({ where: x.where, place: s.spots[k] }, s))));
       });
       (Array.isArray(s.extras) ? s.extras : []).filter((x) => x && okTime(x.time) && okDate(x.date) && x.date >= from)
         .forEach((x) => ev(x.id, x.date, x.time, +x.mins || 60, name, loc(x, s)));

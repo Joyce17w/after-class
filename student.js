@@ -133,6 +133,7 @@ async function refresh(force) {
 }
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
 function gate(msg) {
+  if (window.kewaiNative && kewaiNative.widget) kewaiNative.widget(null);
   S.P = null; S.imp = null; S.custom = false;
   $("#tabs").hidden = true; $("#admin").hidden = true;
   if (AS) { location.replace("./"); return; }
@@ -338,7 +339,7 @@ function comingClasses() {
   try { if (tz) { const p = {}; new Intl.DateTimeFormat("en-US", { timeZone: tz, year: "numeric", month: "numeric", day: "numeric" }).formatToParts(base).forEach((x) => { p[x.type] = +x.value; }); base = new Date(p.year, p.month - 1, p.day); } } catch (e) {}
   for (let n = 0; n < 60; n++) {
     const d = new Date(base.getFullYear(), base.getMonth(), base.getDate() + n), date = iso(d);
-    (Array.isArray(c.slots) ? c.slots : []).forEach((x) => { if (x.day === d.getDay() && (!x.since || x.since <= date) && skips.indexOf(date) < 0) out.push(Object.assign({ date }, x)); });
+    (Array.isArray(c.slots) ? c.slots : []).forEach((x) => { if (x.day === d.getDay() && (!x.since || x.since <= date) && skips.indexOf(date) < 0) out.push(Object.assign({ date }, x, c.spots && typeof c.spots[date] === "string" && c.spots[date] ? { place: c.spots[date] } : {})); });
     (Array.isArray(c.extras) ? c.extras : []).forEach((x) => { if (x.date === date) out.push(x); });
     if (out.length > 30) break;
   }
@@ -351,6 +352,12 @@ function syncReminders() {
   if (!window.kewaiNative || !kewaiNative.reminders || !D || D.admin) return;
   if (kewaiNative.news) kewaiNative.news("student");
   kewaiNative.sync(comingClasses().map((x) => ({ at: x.at, title: "Chinese class at " + x.at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }), body: x.where === "person" ? "In person" + (x.place ? " at " + x.place : "") : "Online" })));
+}
+// The home-screen widget on the phone app: the coming classes and how many words are ready.
+function syncWidget() {
+  if (!window.kewaiNative || !kewaiNative.widget || !D || D.admin) return;
+  kewaiNative.widget({ side: "student", ready: deck().filter(isDue).length,
+    classes: comingClasses().slice(0, 12).map((x) => ({ at: +x.at, end: +x.at + x.mins * 60000, title: "Chinese class", sub: x.where === "person" ? (x.place || "In person") : "Online" })) });
 }
 // What the tutor said back to one of the student's notes.
 const replyHtml = (n) => { const r = D.replies[String(n.id).slice(0, 40)]; return !r ? "" : r.text ? `<p class="reply"><b>Your tutor:</b> ${esc(r.text)}</p>` : r.seen ? `<p class="reply mut small">Seen by your tutor</p>` : ""; };
@@ -545,6 +552,7 @@ const VIEWS = { today: vToday, sheets: vSheets, practice: vPractice, mine: vMine
 // typing, and any section they opened, stays as it was. After every draw the keyboard focus goes back to the same control.
 function render(passive) {
   try { syncReminders(); } catch (e) {}
+  try { syncWidget(); } catch (e) {}
   const ae = document.activeElement, kept = {}, opened = [];
   const key = ae && ae !== document.body ? (ae.id ? "#" + ae.id : ae.dataset && ae.dataset.act ? ae.dataset.act + "|" + (ae.dataset.id || "") : "") : "";
   let sel = null;
@@ -807,7 +815,7 @@ const ACT = {
   "say-word"(id) { say(id); return false; },
   remind(id) { const k = id.split(":")[0], v = id.slice(k.length + 1), val = k === "lead" ? +v : k === "news" ? v === "on" : v;
     kewaiNative.set(k, val).then((ok) => { if (!ok && val) toast("Notifications are off for kewai. Turn them on in the Settings app, then try again."); syncReminders(); render(true); }); return false; },
-  signout() { (window.kewaiNative && kewaiNative.forget ? kewaiNative.forget() : Promise.resolve()).then(() => call("DELETE", "api/student", {})).then(() => location.replace("./"), () => toast("Couldn't sign out. Check your connection.")); return false; },
+  signout() { if (window.kewaiNative && kewaiNative.widget) kewaiNative.widget(null); (window.kewaiNative && kewaiNative.forget ? kewaiNative.forget() : Promise.resolve()).then(() => call("DELETE", "api/student", {})).then(() => location.replace("./"), () => toast("Couldn't sign out. Check your connection.")); return false; },
   share(id) {
     const on = D.sheets.some((x) => x.id === id), from = on ? D.sheets : D.hidden, to = on ? D.hidden : D.sheets, sh = from.find((x) => x.id === id);
     if (!sh) return false;

@@ -78,7 +78,9 @@ module.exports = async (req, res) => {
         classes: (() => { const okT = (t) => /^\d{2}:\d{2}$/.test(t || ""), okD = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d || ""), list = (v) => (Array.isArray(v) ? v : []).filter((x) => x && okT(x.time)).slice(0, 40);
           const one = (x) => ({ time: x.time, mins: Math.min(600, Math.max(5, +x.mins || 60)), where: x.where === "person" ? "person" : "online", place: String(x.place || (x.where === "person" ? s.usual : "") || "").slice(0, 300) });
           return { tz: typeof t.tz === "string" ? t.tz.slice(0, 60) : "", slots: list(s.slots).filter((x) => +x.day >= 0 && +x.day <= 6).map((x) => Object.assign(one(x), { day: +x.day, since: okD(x.since) ? x.since : "" })),
-            extras: list(s.extras).filter((x) => okD(x.date)).map((x) => Object.assign(one(x), { date: x.date })), skips: (Array.isArray(s.skips) ? s.skips : []).filter(okD).slice(-80) }; })(),
+            extras: list(s.extras).filter((x) => okD(x.date)).map((x) => Object.assign(one(x), { date: x.date })), skips: (Array.isArray(s.skips) ? s.skips : []).filter(okD).slice(-80),
+            // a weekly class that meets somewhere else on one day
+            spots: Object.fromEntries(Object.entries(s.spots && typeof s.spots === "object" ? s.spots : {}).filter(([k, v]) => okD(k) && typeof v === "string" && v.trim()).sort().slice(-60).map(([k, v]) => [k, v.slice(0, 300)])) }; })(),
         own: mine,
         ver,                                                   // when each record last changed, so a stale copy is never saved over a newer one
         slug: (on.rows[0] && on.rows[0].slug) || "",
