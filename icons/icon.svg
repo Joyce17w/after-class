@@ -1,5 +1,3 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024"><defs><clipPath id="in"><rect x="0" y="0" width="548" height="1024"/></clipPath><clipPath id="out"><rect x="548" y="0" width="476" height="1024"/></clipPath></defs>
-<rect width="1024" height="1024" fill="#FFD43B"/>
-<rect x="128" y="150" width="420" height="724" rx="64" fill="#141414"/>
-<text x="548" y="504" text-anchor="middle" dominant-baseline="central" font-family="'PingFang SC',sans-serif" font-weight="600" font-size="660" fill="#FFD43B" clip-path="url(#in)">外</text>
-<text x="548" y="504" text-anchor="middle" dominant-baseline="central" font-family="'PingFang SC',sans-serif" font-weight="600" font-size="660" fill="#141414" clip-path="url(#out)">外</text></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+<defs><clipPath id="k"><path d="M0 0H560L420 512L560 1024H0Z"/></clipPath></defs><rect width="1024" height="1024" fill="#E8421A"/><path d="M0 0H560L420 512L560 1024H0Z" fill="#F4EFE3"/>
+<text x="560" y="506" text-anchor="middle" dominant-baseline="central" font-family="'PingFang SC',sans-serif" font-weight="400" font-size="700" fill="#F4EFE3">外</text><text x="560" y="506" text-anchor="middle" dominant-baseline="central" font-family="'PingFang SC',sans-serif" font-weight="400" font-size="700" fill="#E8421A" clip-path="url(#k)">外</text></svg>

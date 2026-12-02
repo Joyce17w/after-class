@@ -8,8 +8,8 @@
 <meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#131311" media="(prefers-color-scheme: dark)">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="icons/icon-192.png?v=3">
-<link rel="apple-touch-icon" href="icons/icon-180.png?v=3">
+<link rel="icon" href="icons/icon-192.png?v=4">
+<link rel="apple-touch-icon" href="icons/icon-180.png?v=4">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="kewai">
@@ -1275,7 +1275,7 @@ const sheetTable = (ls, empty) => `<div class="tbl">${ls.length ? `<div class="t
 function shell(main){
   const v = S.view, cur = k => k === v || (k === "sheets" && v === "lesson") || (k === "students" && v === "student"), due = S.ready ? toWrite().length : 0;
   const nav = (k, label, icon, n) => `<button class="navi" data-act="nav" data-id="${k}"${cur(k) ? ' aria-current="page"' : ""}>${ico(icon)}<span>${label}</span>${n ? `<span class="n">${n}</span>` : ""}</button>`;
-  return `<div class="app"><aside class="side"><button class="brand" data-act="nav" data-id="today" aria-label="kewai, go to Today"><img class="logo-img" src="icons/icon-192.png?v=3" alt="" width="28" height="28"><div><b>kewai</b><small>课外 · review sheets</small></div></button>
+  return `<div class="app"><aside class="side"><button class="brand" data-act="nav" data-id="today" aria-label="kewai, go to Today"><img class="logo-img" src="icons/icon-192.png?v=4" alt="" width="28" height="28"><div><b>kewai</b><small>课外 · review sheets</small></div></button>
       <button class="newbtn" data-act="nav" data-id="new">${ico("plus")}<span>New sheet</span><kbd>N</kbd></button>
       <nav class="nav" aria-label="Main">${nav("today", "Today", "today", due)}${nav("sheets", "Sheets", "sheets", allLessons().filter(l => !l.example).length)}${nav("students", "Students", "students", students().filter(s => !s.example).length)}${nav("import", "Import", "import")}</nav>
       <div class="foot">${nav("style", "My style", "style")}<span id="inst" class="inst"></span><span class="saved" id="saved">${esc(savedText)}</span></div></aside>

@@ -75,7 +75,7 @@
           '#signin input{font:inherit;padding:12px 14px;border:1.5px solid #CFC8B8;border-radius:10px;background:#fff;width:100%;box-sizing:border-box}' +
           '#signin button{font:inherit;font-weight:600;padding:12px 14px;border:0;border-radius:10px;background:#DC4733;color:#fff;cursor:pointer}' +
           '#signin button:disabled{opacity:.6}#signin input:focus-visible,#signin button:focus-visible{outline:3px solid #1B7560;outline-offset:2px}#signin .err{color:#B3261E;min-height:1.5em}</style>' +
-          '<form><img src="icons/icon-192.png?v=3" alt="" width="56" height="56" style="border-radius:13px"><h1>kewai 课外</h1><p>Sign in to open your students and sheets.</p>' +
+          '<form><img src="icons/icon-192.png?v=4" alt="" width="56" height="56" style="border-radius:13px"><h1>kewai 课外</h1><p>Sign in to open your students and sheets.</p>' +
           '<input type="text" name="username" value="tutor" autocomplete="username" hidden>' +
           '<label>Password<input type="password" name="password" autocomplete="current-password" required></label>' +
           '<button type="submit">Sign in</button><p class="err" role="alert"></p>' +
