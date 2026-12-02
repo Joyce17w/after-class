@@ -114,6 +114,7 @@ h2{font-size:17px;font-weight:600}
 .chip{border:1.5px solid var(--ink);background:var(--surface);border-radius:10px;padding:6px 12px;font:400 26px/1.3 var(--kai);min-height:48px;min-width:48px;color:var(--ink)}
 .chip.used{visibility:hidden}
 .admin{position:sticky;top:0;z-index:6;background:var(--ink);color:#fff;font-size:14.5px;padding:10px 16px;display:flex;gap:12px;align-items:center;justify-content:center;flex-wrap:wrap}
+.admin[hidden]{display:none}
 .admin a{color:#fff;font-weight:600;text-underline-offset:3px}
 .note{border-top:1px solid var(--line);padding:10px 0;display:flex;gap:10px;align-items:flex-start}
 .note p{white-space:pre-line;overflow-wrap:anywhere}
@@ -477,7 +478,7 @@ function vToday() {
   if (dl) h += `<div class="box"><h2>Duolingo</h2>${duoFigs(dl)}</div>`;
   else h += `<div class="box"><h2>Use Duolingo too?</h2><p class="mut">Connect it and your streak shows up here.</p><div><button class="btn plain" data-act="tab" data-id="mine">Connect Duolingo</button></div></div>`;
   C.duo = h;
-  if (cs.length) { const w = cs[Math.floor(startOfDay() / 864e5) % cs.length];
+  if (cs.length) { const full = cs.filter((c) => c.m), from = full.length ? full : cs, w = from[Math.floor(startOfDay() / 864e5) % from.length];
     C.word = `<div class="box"><p class="small mut">Word of the day</p><p class="zh" lang="zh" style="font-size:54px;line-height:1.15">${esc(w.h)}</p><p><span style="color:var(--red)">${esc(w.p)}</span> ${esc(w.m)}</p>${canSay ? `<div><button class="say" data-act="say-word" data-id="${esc(w.h)}">Listen</button></div>` : ""}</div>`; }
   const P = homePrefs(), nr = D.admin ? [] : newReplies();
   const said = nr.length ? `<div class="box said"><h2>Your tutor replied</h2>${nr.slice(0, 3).map((n) => `<div><p class="small mut">You wrote: ${esc(String(n.text).slice(0, 80))}${String(n.text).length > 80 ? "…" : ""}</p>${replyHtml(n)}</div>`).join("")}<div><button class="btn plain" data-act="replies-seen">OK</button></div></div>` : "";
@@ -681,7 +682,7 @@ function draw() {
   $("#app").innerHTML = (D.tutor.brand && !inSession ? `<p class="brand">${esc(D.tutor.brand)}</p>` : "") + VIEWS[S.view]();
   $("#app").classList.toggle("wide", S.view === "today" && !S.custom);
   const bar = $("#admin"); bar.hidden = !D.admin;
-  if (D.admin) bar.innerHTML = `<span>You're on ${esc(D.student.name || "this student")}'s side.${D.live ? " Changes you make here show up for them." : " They can't open it yet: they need a link or code from you."}</span><a href="./?student=${encodeURIComponent(AS)}">Back to my side</a>`;
+  if (D.admin) bar.innerHTML = `<span>You're seeing what ${esc(D.student.name || "this student")} sees.${D.live ? " Changes you make here show up for them." : " They can't open it yet: they need a link or code from you."}</span><a href="./?student=${encodeURIComponent(AS)}">Back to my side</a>`;
   const nav = $("#tabs"); nav.hidden = inSession;
   nav.innerHTML = `<div>${Object.keys(en).map((k) => `<button data-act="tab" data-id="${k}"${S.view === k ? ' aria-current="page"' : ""}><span class="zh" lang="zh">${zh[k]}</span>${en[k]}</button>`).join("")}</div>`;
   const pv = $("#pv");

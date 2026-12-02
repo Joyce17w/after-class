@@ -19,6 +19,8 @@
     root.style.setProperty("--acc", hex(id));
     if (t === "auto") root.removeAttribute("data-theme"); else root.setAttribute("data-theme", t);
     link("icon", icon(192)); link("apple-touch-icon", icon(180));
+    var man = document.querySelector('link[rel="manifest"]');          // only the tutor's page installs as an app
+    if (man) man.href = "icons/a/" + id + ".webmanifest";
     [].forEach.call(document.querySelectorAll("img[data-logo]"), function (im) { im.src = icon(192); });
   }
   window.kewaiAccent = {

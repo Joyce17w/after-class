@@ -1,5 +1,6 @@
 // Runs the whole app on this laptop: the pages plus the functions in api/, the way the host does.
 //   node tools/dev.js      then open http://localhost:4174
+//   FRAMES=1 node tools/dev.js   lets a test page show the app inside a phone-sized frame
 // Settings come from .env.local (DATABASE_URL, SESSION_SECRET, TUTOR_PASSWORD, ANTHROPIC_API_KEY).
 const http = require("http"), fs = require("fs"), path = require("path");
 const root = path.join(__dirname, "..");
@@ -34,7 +35,7 @@ http.createServer((req, res) => {
     res.setHeader("Content-Type", TYPES[path.extname(p).slice(1)] || "application/octet-stream");
     res.setHeader("Cache-Control", "no-cache");
     // the same security headers the host sends, so they are tested here too
-    try { JSON.parse(fs.readFileSync(path.join(root, "vercel.json"), "utf8")).headers.filter((h) => h.source === "/(.*)").forEach((h) => h.headers.forEach((x) => { if (x.key !== "Strict-Transport-Security") res.setHeader(x.key, x.value); })); } catch (e) {}
+    try { JSON.parse(fs.readFileSync(path.join(root, "vercel.json"), "utf8")).headers.filter((h) => h.source === "/(.*)").forEach((h) => h.headers.forEach((x) => { if (x.key === "Strict-Transport-Security" || (process.env.FRAMES === "1" && x.key === "X-Frame-Options")) return; res.setHeader(x.key, process.env.FRAMES === "1" ? x.value.replace("; frame-ancestors 'none'", "") : x.value); })); } catch (e) {}
     res.end(buf);
   });
 }).listen(process.env.PORT || 4174, () => console.log("http://localhost:" + (process.env.PORT || 4174)));

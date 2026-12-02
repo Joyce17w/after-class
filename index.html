@@ -94,7 +94,9 @@ svg.i{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-widt
 :root[data-accent]{--seal:var(--acc);--pen:var(--acc);--pen-soft:color-mix(in oklab,var(--acc) 9%,var(--surface))}
 @media (prefers-color-scheme: dark){ :root[data-accent]:not([data-theme="light"]){--pen:color-mix(in oklab,var(--acc) 55%,#fff);--pen-soft:color-mix(in oklab,var(--acc) 22%,var(--surface))} }
 :root[data-accent][data-theme="dark"]{--pen:color-mix(in oklab,var(--acc) 55%,#fff);--pen-soft:color-mix(in oklab,var(--acc) 22%,var(--surface))}
-.asw{width:34px;height:34px;border-radius:50%;border:3px solid var(--surface);background:var(--c);box-shadow:0 0 0 1.5px var(--line)}
+.asw{width:34px;height:34px;border-radius:50%;border:3px solid var(--surface);background:var(--c);box-shadow:0 0 0 1.5px color-mix(in srgb,var(--ink) 40%,transparent)}
+.btn.see{flex:none;gap:6px}
+.btn.see span{white-space:nowrap}
 .asw[aria-pressed="true"]{box-shadow:0 0 0 2.5px var(--ink)}
 button.brand{border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer;width:100%;border-radius:8px}
 button.brand:hover b{text-decoration:underline;text-underline-offset:3px}
@@ -371,6 +373,9 @@ label.f{font-size:12.5px}
 .agd{font-size:12.5px;color:var(--muted);font-weight:500;padding:14px 0 0}
 .agd+.agr{border-top:0;padding-top:6px}
 .mv{display:flex;gap:8px 10px;align-items:flex-end;flex-wrap:wrap;padding:4px 0 14px}
+.addc{display:flex;flex-direction:column;gap:12px;padding:12px 14px;margin:4px 0 10px;border:1px solid var(--line);border-radius:10px;background:var(--soft)}
+.addc .g{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px 12px;align-items:end}
+.addc input,.addc select{width:100%;min-width:0}
 .mv input,.mv select{width:auto}
 .needs{display:flex;flex-direction:column}
 .need{display:flex;gap:6px 12px;align-items:center;flex-wrap:wrap;padding:10px 0;border-top:1px solid var(--rule)}
@@ -1221,6 +1226,7 @@ function toast(t){ const el = $("#toast"); el.textContent = t; el.hidden = false
 const ICON = { plus: '<path d="M8 3v10M3 8h10"/>', sheets: '<path d="M4 2h6l3 3v9H4z"/><path d="M10 2v3h3"/>',
   students: '<circle cx="6" cy="5.5" r="2.5"/><path d="M1.5 13.5c.4-2.6 2.2-4 4.5-4s4.100 1.400 4.500 4"/><path d="M11 3.300a2.300 2.300 0 0 1 0 4.400M12.300 9.800c1.300.5 2 1.700 2.200 3.200"/>',
   import: '<path d="M8 2v8M5 7l3 3 3-3M3 13.500h10"/>', style: '<path d="M2.500 5h5M11.500 5h2M2.500 11h2M8.500 11h5"/><circle cx="9.500" cy="5" r="1.800"/><circle cx="6.500" cy="11" r="1.800"/>',
+  eye: '<path d="M1.5 8S4 3.5 8 3.500 14.500 8 14.500 8 12 12.500 8 12.500 1.500 8 1.500 8z"/><circle cx="8" cy="8" r="2"/>',
   back: '<path d="M10 3L5 8l5 5"/>', photo: '<rect x="2" y="4" width="12" height="9" rx="1.500"/><circle cx="8" cy="8.500" r="2.300"/><path d="M6 4l1-1.500h2L10 4"/>',
   app: '<rect x="2.500" y="3" width="11" height="8" rx="1.200"/><path d="M6 13.500h4"/>',
   today: '<rect x="2.500" y="3.500" width="11" height="10" rx="1.500"/><path d="M2.500 6.500h11M5.500 2v3M10.500 2v3"/>' };
@@ -1392,16 +1398,16 @@ function viewToday(){
   let week = ""; all.forEach((c, i) => { if (!i || all[i - 1].date !== c.date) week += `<div class="agd">${dayLabel(c.d, c.n)}</div>`; week += row(c); });
   const far = classes(8, 90).filter(c => c.xid); let later = "";
   far.forEach((c, i) => { if (!i || far[i - 1].date !== c.date) later += `<div class="agd">${dayLabel(c.d, c.n)}</div>`; later += row(c); });
-  const addForm = `<div class="mv"><label class="f">Student<select id="ac-who">${ss.map(s => `<option value="${s.id}">${esc(s.name)}</option>`).join("")}</select></label><label class="f">Day<input type="date" id="ac-date" min="${today()}" value="${today()}"></label><label class="f">Time<input type="time" id="ac-time" value="16:00"></label><label class="f">Length<select id="ac-mins">${opts(LENGTHS, "50")}</select></label>
-    <button class="btn sm primary" data-act="class-add-save">Add it</button><button class="btn sm quiet" data-act="class-add">Never mind</button></div>`;
+  const addForm = `<div class="addc"><div class="g"><label class="f">Student<select id="ac-who">${ss.map(s => `<option value="${s.id}">${esc(s.name)}</option>`).join("")}</select></label><label class="f">Length<select id="ac-mins">${opts(LENGTHS, "50")}</select></label><label class="f">Day<input type="date" id="ac-date" min="${today()}" value="${today()}"></label><label class="f">Time<input type="time" id="ac-time" value="16:00"></label></div>
+    <div class="actions"><button class="btn sm primary" data-act="class-add-save">Add it</button><button class="btn sm quiet" data-act="class-add">Never mind</button></div></div>`;
   const host = location.host, feed = S.calKey ? "webcal://" + host + "/api/calendar?k=" + S.calKey : "";
   return `<div class="page narrow">${head}
     ${S.sendPick ? `<div class="card"><h2>Send something to</h2><div class="chips">${ss.map(s => `<button class="pick" data-act="send-to" data-id="${s.id}">${esc(s.name)}</button>`).join("")}</div></div>` : ""}
     ${nextLine ? `<div class="next">${nextLine}</div>` : ""}
     ${needs.length ? `<div class="card"><h2>Needs you</h2><div class="needs">${needs.join("")}</div></div>` : anyTimes ? `<p class="hint">Nothing is waiting on you.</p>` : ""}
-    ${anyTimes ? `<div class="card"><h2>This week</h2>${week ? `<div class="ag">${week}</div>` : `<p class="hint">Nothing booked in the next seven days.</p>`}
+    ${anyTimes ? `<div class="card"><div style="display:flex;align-items:center;gap:10px"><h2 class="grow">This week</h2>${S.addClass ? "" : `<button class="btn sm" data-act="class-add">${ico("plus")}Add a class</button>`}</div>${S.addClass ? addForm : ""}${week ? `<div class="ag">${week}</div>` : `<p class="hint">Nothing booked in the next seven days.</p>`}
       ${later ? `<h2 style="margin-top:8px">Later</h2><div class="ag">${later}</div>` : ""}
-      ${S.addClass ? addForm : `<div class="actions"><button class="btn sm" data-act="class-add">Add a class</button></div>`}</div>` : ""}
+</div>` : ""}
     ${!anyTimes ? `<div class="card"><h2>When do you teach them?</h2><p class="hint">Give each student their usual time and this page shows your week: who is next, what is planned, and which classes still need a review sheet.</p>
       <div class="chips">${unset.map(s => `<button class="pick" data-act="student-times" data-id="${s.id}">${esc(s.name)}</button>`).join("")}</div></div>` : `<details class="card setup"><summary>Calendar and class times</summary>
       ${feed ? `<p class="hint">Subscribe once and your phone's calendar follows this page on its own: moved classes, cancelled days and one-off classes included.</p>
@@ -1429,7 +1435,7 @@ function viewStudents(){
       <button class="btn primary" data-act="quick-add"${S.adding ? " disabled" : ""}>${S.adding ? "Adding…" : "Add student"}</button></div>
       <p class="hint">A name is enough, or add what you know: Tom, 12, speaks Cantonese at home, traditional, loves basketball. Leave the level out and it's set from their first class.</p></div>
     <div class="tbl people">${ss.length ? `<div class="thead"><span>Student</span><span>Level</span><span>Sheets</span><span>Words</span></div>${ss.map(s =>
-      `<div class="trow"><button class="tmain" data-act="student" data-id="${s.id}"><b>${ini(s)}${esc(s.name)}${s.example ? `<span class="tag pen">Sample</span>` : ""}${unreadNotes(s.id).length ? `<span class="tag pen">New note</span>` : ""}</b><span>${esc(levelName(s))}</span><span class="c4">${lessonsOf(s.id).length}</span><span class="c4">${knownWords(s.id, null).length}</span></button></div>`).join("")}`
+      `<div class="trow"><button class="tmain" data-act="student" data-id="${s.id}"><b>${ini(s)}${esc(s.name)}${s.example ? `<span class="tag pen">Sample</span>` : ""}${unreadNotes(s.id).length ? `<span class="tag pen">New note</span>` : ""}</b><span>${esc(levelName(s))}</span><span class="c4">${lessonsOf(s.id).length}</span><span class="c4">${knownWords(s.id, null).length}</span></button>${portal() && !s.example ? `<a class="btn sm see" href="s?as=${encodeURIComponent(s.id)}" aria-label="See what ${esc(s.name)} sees">${ico("eye")}<span>Their view</span></a>` : ""}</div>`).join("")}`
       : `<div class="empty"><p>No students yet. Add one above, or just make a sheet and name them in your notes.</p></div>`}</div></div>`;
 }
 function viewPlan(l){
@@ -1462,7 +1468,7 @@ function viewLesson(){
         : `<span class="hint">Who was this class with?</span>${ss.map(x => `<button class="pick" data-act="assign" data-id="${x.id}">${esc(x.name)}</button>`).join("")}<input class="mini" id="newname" placeholder="New student's name" aria-label="New student's name"><button class="btn sm" data-act="assign-new">Add</button>`}
       <span class="grow"></span>
       <div class="seg"><button data-act="try" data-id="edit" aria-pressed="${!S.tryIt}">Edit</button><button data-act="try" data-id="view" aria-pressed="${S.tryIt}">Student view</button></div>
-      <details class="menu"><summary class="btn sm primary">Export<svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></summary><div class="pop" role="menu"><button data-act="pdf" role="menuitem">PDF<small>Print-ready</small></button><button data-act="word" role="menuitem">Word document<small>.docx</small></button>${portal() && s.id && !l.example ? `<button data-act="to-side" role="menuitem">${l.shared ? "Copy their link" : "Send to their page"}<small>Audio, flashcards, practice</small></button>` : `<button data-act="download" role="menuitem">Web page<small>Audio and flashcards</small></button>`}<hr><button data-act="copy" role="menuitem">Copy as text<small>For messages</small></button>${inApp ? `<button data-act="print" role="menuitem">Print…</button>` : ""}</div></details></div>
+      <details class="menu"><summary class="btn sm primary">Export<svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></summary><div class="pop" role="menu"><button data-act="pdf" role="menuitem">PDF<small>Print-ready</small></button><button data-act="word" role="menuitem">Word document<small>.docx</small></button>${portal() && s.id && !l.example ? `<button data-act="to-side" role="menuitem">${l.shared ? "Copy their link" : "Send to their page"}<small>With audio</small></button>` : `<button data-act="download" role="menuitem">Web page<small>Audio and flashcards</small></button>`}<hr><button data-act="copy" role="menuitem">Copy as text<small>For messages</small></button>${inApp ? `<button data-act="print" role="menuitem">Print…</button>` : ""}</div></details></div>
     <div class="editor"><div style="min-width:0;display:flex;flex-direction:column;gap:12px">
         ${S.textOut ? `<div class="card"><h2>Copy this</h2><textarea id="tout" rows="10" readonly>${esc(S.textOut)}</textarea><div class="actions"><button class="btn" data-act="close-text">Close</button></div></div>` : ""}
         ${l.isNew && s.id ? `<p class="hint">${esc(s.name)} is new, so the level is a guess. Change it in the bar above if it's off.</p>` : ""}
@@ -1505,7 +1511,7 @@ function portalCardInner(s, ls){
   if (!portal() || s.example) return "";
   const p = S.portal[s.id]; if (!p) { portalLoad(s.id); }
   const st = S.portal[s.id], name = esc(s.name || "this student"), sheets = ls.filter(l => !l.prep), on = sheets.filter(l => l.shared).length;
-  const side = s.id ? `<p class="hint" style="margin-bottom:6px">Step into ${name}'s side to see it as they do, and change it for them.</p><div class="actions">${[["today", "首页 Home"], ["sheets", "讲义 Sheets"], ["practice", "练习 Practice"], ["mine", "自学 On my own"]].map(t => `<a class="btn sm" href="s?as=${encodeURIComponent(s.id)}&tab=${t[0]}">${t[1]}</a>`).join("")}</div>` : "";
+  const side = s.id ? `<p class="hint" style="margin-bottom:6px">Open ${name}'s side exactly as they see it. You stay signed in as yourself; no code is needed. Jump straight to:</p><div class="actions">${[["today", "首页 Home"], ["sheets", "讲义 Sheets"], ["practice", "练习 Practice"], ["mine", "自学 On my own"]].map(t => `<a class="btn sm" href="s?as=${encodeURIComponent(s.id)}&tab=${t[0]}">${t[1]}</a>`).join("")}</div>` : "";
   let h = `<div class="card" id="portal"><h2>${name}'s side</h2>${side}`;
   if (st.loading && st.token === undefined) return h + `<p class="hint">Loading…</p></div>`;
   if (st.err) return h + `<p class="err">${esc(st.err)}</p><div class="actions"><button class="btn sm" data-act="portal-load">Try again</button><button class="btn sm" data-act="portal-make">Replace their link</button><button class="btn sm" data-act="portal-off">Turn off their side</button></div></div>`;
@@ -1545,7 +1551,7 @@ function viewStudent(){
     ${unreadNotes(s.id).length ? `<div class="banner newnotes"><div><b>New from ${esc(s.name)}</b>${unreadNotes(s.id).map(n => `<div><p><span class="hint">${n.kind === "hw" ? "Answer" + (n.title ? " for " + esc(n.title) : "") : "Question for class"}, ${esc(fmtDate(n.date))}</span><br>${esc(String(n.text))}</p>${noteReplyUi(s, n, notesOf(s.id).findIndex(x => x.id === n.id))}</div>`).join("")}</div>
       <div class="actions"><button class="btn sm" data-act="notes-topic">Add to next class</button><button class="btn sm primary" data-act="notes-read">Mark as read</button></div></div>` : ""}
     <div class="ph"><div class="who grow">${ini(s)}<div><h1>${esc(s.name)}</h1><p>${esc(levelName(s))}${s.example ? ", sample student" : ""}</p></div></div>
-      <button class="btn" data-act="profile-toggle" aria-expanded="${!!(S.profileOpen || S.justAdded === s.id)}">${S.profileOpen || S.justAdded === s.id ? "Close profile" : "Edit profile"}</button><button class="btn" data-act="import-for" data-id="${s.id}">Import past lessons</button><button class="btn primary" data-act="sheet-for" data-id="${s.id}">${ico("plus")}New sheet</button></div>
+      ${portal() && !s.example && s.id ? `<a class="btn" href="s?as=${encodeURIComponent(s.id)}">${ico("eye")}See what ${esc(s.name)} sees</a>` : ""}<button class="btn" data-act="profile-toggle" aria-expanded="${!!(S.profileOpen || S.justAdded === s.id)}">${S.profileOpen || S.justAdded === s.id ? "Close profile" : "Edit profile"}</button><button class="btn" data-act="import-for" data-id="${s.id}">Import past lessons</button><button class="btn primary" data-act="sheet-for" data-id="${s.id}">${ico("plus")}New sheet</button></div>
     ${!(S.profileOpen || S.justAdded === s.id) ? "" : `<div class="card" id="profile"><h2>${esc(s.name)}'s profile</h2><div class="row"><label class="f">Name<input ${b("name")} value="${esc(s.name)}"></label>
         <label class="f">Level<select ${b("level")}>${s.levelUnset ? `<option value="" selected>Set it from the first class</option>` : ""}${opts(LEVELS, s.levelUnset ? "" : s.level)}</select></label>
         <label class="f">Characters<select ${b("script")}>${opts(SCRIPTS, s.script)}</select></label><label class="f">Pinyin on sheets<select ${b("pinyin")}>${opts(PINYIN, s.pinyin)}</select></label>
