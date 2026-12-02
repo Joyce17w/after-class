@@ -329,7 +329,7 @@ const duoFigs = (dl) => { const g = duoGain(dl); return `<div class="fig"><div><
 function vToday() {
   const cs = deck(), due = cs.filter(isDue), last = D.sheets[0], st = streak(), kn = known(cs), days = D.own.progress.days, dl = D.own.duolink;
   let h = `<h1><span class="zh">${esc(D.student.name || "")}${D.student.name ? "，" : ""}你好</span></h1><div class="stack">`;
-  if (!cs.length) h += `<div class="box"><h2>No words yet</h2><p class="mut">Words from your class sheets show up here to practise. You can also add your own under Mine.</p></div>`;
+  if (!cs.length) h += `<div class="box"><h2>No words yet</h2><p class="mut">Words from your class sheets show up here to practise. You can also add your own under On my own.</p></div>`;
   else if (due.length) h += `<div class="box due"><p class="big">${due.length}</p><p>${due.length === 1 ? "word" : "words"} to review today</p><div class="row"><button class="btn go" data-act="go">Start</button><button class="btn plain" data-act="tab" data-id="practice">Choose an exercise</button></div></div>`;
   else h += `<div class="box"><h2>All caught up</h2><p class="mut">Nothing to review today.${nextBack(cs) ? " The next words come back " + nextBack(cs) + "." : ""}</p><div><button class="btn plain" data-act="tab" data-id="practice">Practise anyway</button></div></div>`;
   if (cs.length) {
@@ -367,7 +367,7 @@ function vPractice() {
     fixSrc();
     const due = cs.filter(isDue), pl = pool(), mine = cs.filter((c) => c.mine).length, hasS = sentences().length > 0;
     let h = `<h1>Practice</h1>`;
-    if (!cs.length && !hasS) return h + `<p class="sub">Words from your class sheets show up here. You can also add your own under Mine.</p>`;
+    if (!cs.length && !hasS) return h + `<p class="sub">Words from your class sheets show up here. You can also add your own under On my own.</p>`;
     h += `<p class="sub">${due.length ? due.length + (due.length === 1 ? " word is" : " words are") + " ready to review." : cs.length ? "Nothing is due today." + (nextBack(cs) ? " The next words come back " + nextBack(cs) + "." : "") : ""}</p><div class="stack">`;
     if (cs.length) {
       const o = (v, t) => `<option value="${esc(v)}"${S.src === v ? " selected" : ""}>${esc(t)}</option>`;
@@ -418,7 +418,7 @@ function vPractice() {
 }
 function vMine() {
   const items = D.own.cards.items, es = D.own.duo.entries, dl = D.own.duolink, busy = S.busy === "duo";
-  let h = `<h1>Mine</h1><div class="stack"><div class="box"><h2>My words</h2><p class="mut small">Words you want to remember. They join your practice.</p>
+  let h = `<h1>On my own</h1><div class="stack"><div class="box"><h2>My words</h2><p class="mut small">Words you want to remember. They join your practice.</p>
     <div class="row"><label class="f">Characters<input class="zh" id="c-h" autocomplete="off" autocapitalize="off" lang="zh"></label><label class="f">Pinyin<input id="c-p" autocomplete="off" autocapitalize="off"></label><label class="f">Meaning<input id="c-m" autocomplete="off"></label></div>
     <div><button class="btn" data-act="card-add">Add word</button></div>
     <details><summary>Add a whole list</summary><textarea id="c-list" rows="5" placeholder="One word per line: characters, pinyin, meaning&#10;苹果, píngguǒ, apple"></textarea><div style="margin-top:8px"><button class="btn plain" data-act="card-list">Add these</button></div></details>
@@ -440,8 +440,8 @@ function vMine() {
 }
 const VIEWS = { today: vToday, sheets: vSheets, practice: vPractice, mine: vMine };
 function render() {
-  const zh = trad ? { today: "今天", sheets: "講義", practice: "練習", mine: "我的" } : { today: "今天", sheets: "讲义", practice: "练习", mine: "我的" };
-  const en = { today: "Today", sheets: "Sheets", practice: "Practice", mine: "Mine" };
+  const zh = trad ? { today: "首頁", sheets: "講義", practice: "練習", mine: "自學" } : { today: "首页", sheets: "讲义", practice: "练习", mine: "自学" };
+  const en = { today: "Home", sheets: "Sheets", practice: "Practice", mine: "On my own" };
   const P = S.P, inSession = S.view === "practice" && P && P.i < P.queue.length;
   $("#app").innerHTML = (D.tutor.brand && !inSession ? `<p class="brand">${esc(D.tutor.brand)}</p>` : "") + VIEWS[S.view]();
   const nav = $("#tabs"); nav.hidden = inSession;
