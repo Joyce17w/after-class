@@ -90,6 +90,13 @@ extension Color {
         if let h = hex?.trimmingCharacters(in: CharacterSet(charactersIn: "#")), h.count == 6, let n = UInt32(h, radix: 16) { v = n }
         self.init(red: Double((v >> 16) & 255) / 255, green: Double((v >> 8) & 255) / 255, blue: Double(v & 255) / 255)
     }
+    // The same colour, moved part of the way to white.
+    init(hex: String?, lift: Double) {
+        var v: UInt32 = 0xE8421A
+        if let h = hex?.trimmingCharacters(in: CharacterSet(charactersIn: "#")), h.count == 6, let n = UInt32(h, radix: 16) { v = n }
+        func up(_ n: UInt32) -> Double { let x = Double(n & 255); return (x + (255 - x) * lift) / 255 }
+        self.init(red: up(v >> 16), green: up(v >> 8), blue: up(v))
+    }
     static let paper = Color(red: 0.957, green: 0.937, blue: 0.890)   // #F4EFE3
     static let ink = Color(red: 0.102, green: 0.098, blue: 0.082)     // #1A1915
 }
@@ -218,10 +225,11 @@ struct KView: View {
     let entry: KEntry
 
     var raw: Color { Color(hex: entry.data?.accent) }
-    // The four darkest accents would vanish against a dark widget, so there the block turns to paper.
+    // The four darkest accents sit too close to a dark widget's sheet. There the block keeps its colour but a shade lighter
+    // (the black one becomes a warm grey), and coloured writing on the sheet turns to paper.
     var pale: Bool { scheme == .dark && ["#1A1614", "#1F2F5C", "#4A1D4F", "#14503F"].contains(entry.data?.accent?.uppercased() ?? "") }
-    var block: Color { pale ? .paper : raw }                       // the block of colour
-    var onBlock: Color { pale ? .ink : .paper }                    // writing on it
+    var block: Color { pale ? Color(hex: entry.data?.accent, lift: entry.data?.accent?.uppercased() == "#1A1614" ? 0.3 : 0.16) : raw }   // the block of colour
+    var onBlock: Color { .paper }                                  // writing on it
     var back: Color { scheme == .dark ? .ink : .paper }            // the sheet lying over it
     var fg: Color { scheme == .dark ? .paper : .ink }              // writing on the sheet
     var accent: Color { pale ? .paper : raw }                      // coloured writing on the sheet
@@ -280,7 +288,7 @@ struct KView: View {
         }
     }
     var colour: some View {
-        block.overlay(LinearGradient(colors: [Color.white.opacity(pale ? 0 : 0.07), Color.black.opacity(pale ? 0.06 : 0.12)], startPoint: .topLeading, endPoint: .bottomTrailing))
+        block.overlay(LinearGradient(colors: [Color.white.opacity(0.07), Color.black.opacity(0.12)], startPoint: .topLeading, endPoint: .bottomTrailing))
     }
 
     var small: some View {
