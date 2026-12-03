@@ -285,7 +285,7 @@ struct KView: View {
                 if let c = c {
                     if tutor { Text(c.title).font(.system(size: 21, weight: .semibold)).tracking(-0.4).minimumScaleFactor(0.65).lineLimit(1).foregroundColor(fg) }
                     else { clock(c.start, 25).lineLimit(1).minimumScaleFactor(0.7) }
-                    Text(tutor ? timeWord(c.start) + " · " + c.sub : c.sub)
+                    Text(tutor ? timeWord(c.start) + " · " + c.sub : "Class · " + c.sub)
                         .font(.system(size: 12.5, weight: .medium)).minimumScaleFactor(0.85).lineLimit(1).foregroundColor(fg.opacity(0.62))
                 } else {
                     Text(idleLine).font(.system(size: 15, weight: .semibold)).lineLimit(2).minimumScaleFactor(0.8).foregroundColor(fg)
@@ -312,7 +312,7 @@ struct KView: View {
                     if let c = c {
                         if tutor { Text(c.title).font(.system(size: 22, weight: .semibold)).tracking(-0.4).minimumScaleFactor(0.65).lineLimit(1).foregroundColor(fg) }
                         else { clock(c.start, 26).lineLimit(1) }
-                        Text(tutor ? timeWord(c.start) + " · " + c.sub : c.sub).font(.system(size: 13, weight: .medium)).lineLimit(1).foregroundColor(fg.opacity(0.62))
+                        Text(tutor ? timeWord(c.start) + " · " + c.sub : "Class · " + c.sub).font(.system(size: 13, weight: .medium)).lineLimit(1).foregroundColor(fg.opacity(0.62))
                     } else {
                         Text(idleLine).font(.system(size: 17, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8).foregroundColor(fg)
                     }
