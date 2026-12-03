@@ -274,17 +274,17 @@ struct KView: View {
             + Text(p.1.isEmpty ? "" : " " + p.1).font(.system(size: size * 0.5, weight: .semibold)).foregroundColor(fg.opacity(0.55))
     }
     // The block of colour with the day written on it in practice squares, and under it how to say it.
-    @ViewBuilder func dayBlock(wide: CGFloat) -> some View { blockText(zh: day.zh, py: day.py, en: soon ?? day.en, wide: wide, most: 3) }
-    @ViewBuilder func blockText(zh: String, py: String, en: String, wide: CGFloat, most: Int) -> some View {
+    @ViewBuilder func dayBlock(wide: CGFloat, cap: CGFloat = 46) -> some View { blockText(zh: day.zh, py: day.py, en: soon ?? day.en, wide: wide, most: 3, cap: cap) }
+    @ViewBuilder func blockText(zh: String, py: String, en: String, wide: CGFloat, most: Int, cap: CGFloat = 46) -> some View {
         let d = (zh: zh, py: py, en: en), n = zh.count, boxed = n <= most && zh.unicodeScalars.allSatisfy { $0.value >= 0x4E00 }
         VStack(alignment: .leading, spacing: 6) {
             if boxed {
-                HanziGrid(text: d.zh, cell: min(46, (wide / CGFloat(n)).rounded(.down)), ink: onBlock, line: onBlock.opacity(0.42), trad: trad)
+                HanziGrid(text: d.zh, cell: min(cap, (wide / CGFloat(n)).rounded(.down)), ink: onBlock, line: onBlock.opacity(0.42), trad: trad)
             } else {
                 Text(d.zh).font(hanzi(32, trad: trad, light: false)).minimumScaleFactor(0.6).lineLimit(1).foregroundColor(onBlock).frame(height: 46)
             }
             // how to say it and what it means, so nobody has to know the characters already
-            Text([d.py, d.en].filter { !$0.isEmpty }.joined(separator: " · ")).font(.system(size: 12.5, weight: .medium)).foregroundColor(onBlock.opacity(0.85)).lineLimit(1).fixedSize()
+            Text([d.py, d.en].filter { !$0.isEmpty }.joined(separator: " · ")).font(.system(size: 12.5, weight: .medium)).foregroundColor(onBlock.opacity(0.85)).lineLimit(1).minimumScaleFactor(0.8).frame(width: wide, alignment: .leading).fixedSize(horizontal: false, vertical: true)
         }
     }
     var colour: some View {
@@ -320,31 +320,33 @@ struct KView: View {
                 colour
                 SheetBeside().fill(back).shadow(color: Color.black.opacity(0.22), radius: 5, x: -1.5, y: 0)
                 // On the colour: the day.
-                VStack(alignment: .leading, spacing: 0) {
-                    dayBlock(wide: 112)
-                }
-                .padding(.leading, 16).padding(.top, 15).padding(.bottom, 14)
+                dayBlock(wide: 116, cap: 58)
+                    .frame(height: g.size.height, alignment: .center)
+                    .padding(.leading, 18)
                 // On the paper: the class, and at the foot one line: a word to practise, or the class after.
                 VStack(alignment: .leading, spacing: 0) {
                     if let c = c {
-                        if tutor { Text(c.title).font(.system(size: 22, weight: .semibold)).tracking(-0.4).minimumScaleFactor(0.65).lineLimit(1).foregroundColor(fg) }
-                        else { clock(c.start, 26).lineLimit(1) }
-                        Text(tutor ? timeWord(c.start) + " · " + c.sub : "Class · " + c.sub).font(.system(size: 13, weight: .medium)).lineLimit(1).foregroundColor(fg.opacity(0.62))
+                        if tutor { Text(c.title).font(.system(size: 26, weight: .semibold)).tracking(-0.4).minimumScaleFactor(0.65).lineLimit(1).foregroundColor(fg) }
+                        else { clock(c.start, 34).lineLimit(1) }
+                        Text(tutor ? timeWord(c.start) + " · " + c.sub : "Class · " + c.sub).font(.system(size: 14.5, weight: .medium)).lineLimit(1).foregroundColor(fg.opacity(0.62))
                     } else {
-                        Text(idleLine).font(.system(size: 17, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8).foregroundColor(fg)
+                        Text(idleLine).font(.system(size: 20, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8).foregroundColor(fg)
                     }
                     Spacer(minLength: 6)
                     if let w = word {
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Text(w.h).font(hanzi(22, trad: trad, light: false)).foregroundColor(accent).layoutPriority(1)
-                            Text([w.p ?? "", w.m ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")).font(.system(size: 13, weight: .medium)).foregroundColor(fg.opacity(0.62))
-                        }.lineLimit(1).minimumScaleFactor(0.7)
+                        HStack(alignment: .center, spacing: 10) {
+                            Text(w.h).font(hanzi(30, trad: trad, light: false)).foregroundColor(accent).minimumScaleFactor(0.6).layoutPriority(1)
+                            VStack(alignment: .leading, spacing: 0) {
+                                if let p = w.p, !p.isEmpty { Text(p).font(.system(size: 14, weight: .semibold)).foregroundColor(fg) }
+                                if let m = w.m, !m.isEmpty { Text(m).font(.system(size: 13.5, weight: .medium)).foregroundColor(fg.opacity(0.62)) }
+                            }
+                        }.lineLimit(1)
                     } else if let n = then {
                         Text("Then " + (tutor ? n.title + ", " : "") + dayShort(n.start, from: entry.date) + " " + timeWord(n.start))
-                            .font(.system(size: 13, weight: .medium)).lineLimit(1).minimumScaleFactor(0.8).foregroundColor(fg.opacity(0.62))
+                            .font(.system(size: 14.5, weight: .medium)).lineLimit(1).minimumScaleFactor(0.75).foregroundColor(fg.opacity(0.62))
                     }
                 }
-                .padding(.trailing, 16).padding(.top, 15).padding(.bottom, 14)
+                .padding(.trailing, 16).padding(.top, 18).padding(.bottom, 17)
                 .frame(width: g.size.width * 0.545, height: g.size.height, alignment: .topLeading)
                 .offset(x: g.size.width * 0.455)
             }
