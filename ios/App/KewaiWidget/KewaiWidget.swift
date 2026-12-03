@@ -34,6 +34,15 @@ struct KData: Decodable {
         return try? JSONDecoder().decode(KData.self, from: d)
     }
 
+    // What the widget picker shows: the person's own colour, classes and words where there are some, the sample where not.
+    static func forPicker() -> KData {
+        guard let d = load() else { return sample }
+        let now = Date().timeIntervalSince1970 * 1000, coming = d.classes.filter { $0.end > now }
+        return KData(side: d.side, accent: d.accent ?? sample.accent, ready: d.ready, write: d.write, trad: d.trad,
+                     words: (d.words ?? []).isEmpty && d.side != "tutor" ? sample.words : d.words,
+                     classes: coming.isEmpty ? sample.classes : coming)
+    }
+
     static let sample = KData(side: "student", accent: "#E8421A", ready: 8, trad: false,
         words: [KWord(h: "奶茶", p: "nǎichá", m: "milk tea")], classes: [
         KClass(at: (Date().timeIntervalSince1970 + 26 * 3600) * 1000, end: (Date().timeIntervalSince1970 + 27 * 3600) * 1000, title: "Chinese class", sub: "Online")
@@ -50,7 +59,7 @@ struct KProvider: TimelineProvider {
     func placeholder(in context: Context) -> KEntry { KEntry(date: Date(), data: KData.sample) }
 
     func getSnapshot(in context: Context, completion: @escaping (KEntry) -> Void) {
-        completion(KEntry(date: Date(), data: context.isPreview ? KData.sample : KData.load()))
+        completion(KEntry(date: Date(), data: context.isPreview ? KData.forPicker() : KData.load()))
     }
 
     // One entry for now, one at each midnight of the coming week (so "Tomorrow" becomes "Today"),
