@@ -23,6 +23,39 @@
     if (man) man.href = "icons/a/" + id + ".webmanifest";
     [].forEach.call(document.querySelectorAll("img[data-logo]"), function (im) { im.src = icon(192); });
   }
+  // Which maps app a place opens in. Asked the first time someone taps a map button, remembered on this device,
+  // and changeable in settings. Nothing is guessed: the person says which one they use.
+  var MAPS = [["apple", "Apple Maps"], ["google", "Google Maps"]];
+  function maps() { var v = ""; try { v = localStorage.getItem("kewai-maps") || ""; } catch (e) {} return v === "apple" || v === "google" ? v : ""; }
+  function mapUrl(place, which) { var q = encodeURIComponent(String(place || "")); return which === "google" ? "https://www.google.com/maps/search/?api=1&query=" + q : "https://maps.apple.com/?q=" + q; }
+  function go(url) { var a = document.createElement("a"); a.href = url; a.target = "_blank"; a.rel = "noopener noreferrer"; document.body.appendChild(a); a.click(); a.remove(); }
+  function openMap(place) {
+    if (!String(place || "").trim()) return;
+    var which = maps(); if (which) { go(mapUrl(place, which)); return; }
+    var old = document.getElementById("kewai-maps"); if (old) old.remove();
+    var dark = getComputedStyle(document.documentElement).colorScheme === "dark" || document.documentElement.getAttribute("data-theme") === "dark";
+    var back = document.createElement("div"); back.id = "kewai-maps"; back.setAttribute("role", "dialog"); back.setAttribute("aria-modal", "true"); back.setAttribute("aria-label", "Choose your maps app");
+    back.style.cssText = "position:fixed;inset:0;z-index:2000;background:rgba(20,18,14,.45);display:grid;place-items:end center;padding:16px;padding-bottom:calc(16px + env(safe-area-inset-bottom))";
+    var box = document.createElement("div");
+    box.style.cssText = "width:100%;max-width:380px;border-radius:16px;padding:18px;display:grid;gap:10px;font:inherit;box-shadow:0 12px 40px rgba(0,0,0,.25);background:" + (dark ? "#24221D" : "#FBF7EE") + ";color:" + (dark ? "#F4EFE3" : "#1A1915");
+    var h = document.createElement("div"); h.textContent = "Which maps app do you use?"; h.style.cssText = "font-weight:650;font-size:17px";
+    var p = document.createElement("div"); p.textContent = "Places will open there from now on. You can change it later in your settings."; p.style.cssText = "font-size:14px;opacity:.72;margin-bottom:4px";
+    box.appendChild(h); box.appendChild(p);
+    var close = function () { back.remove(); document.removeEventListener("keydown", esc); };
+    var esc = function (e) { if (e.key === "Escape") close(); };
+    MAPS.forEach(function (m) {
+      var b = document.createElement("button"); b.type = "button"; b.textContent = m[1];
+      b.style.cssText = "font:inherit;font-weight:600;padding:13px 14px;border-radius:11px;cursor:pointer;border:1.5px solid " + (dark ? "#4A463D" : "#CFC8B8") + ";background:" + (dark ? "#2E2B25" : "#fff") + ";color:inherit";
+      b.addEventListener("click", function () { try { localStorage.setItem("kewai-maps", m[0]); } catch (e) {} close(); go(mapUrl(place, m[0])); });
+      box.appendChild(b);
+    });
+    var no = document.createElement("button"); no.type = "button"; no.textContent = "Not now"; no.style.cssText = "font:inherit;padding:8px;border:0;background:none;color:inherit;opacity:.7;cursor:pointer";
+    no.addEventListener("click", close); box.appendChild(no);
+    back.addEventListener("click", function (e) { if (e.target === back) close(); });
+    document.addEventListener("keydown", esc);
+    back.appendChild(box); document.body.appendChild(back); box.querySelector("button").focus();
+  }
+  window.kewaiMaps = { list: MAPS, get: maps, set: function (v) { try { if (v === "apple" || v === "google") localStorage.setItem("kewai-maps", v); else localStorage.removeItem("kewai-maps"); } catch (e) {} }, open: openMap };
   window.kewaiAccent = {
     list: LIST, get: get, hex: hex, icon: icon, theme: theme,
     set: function (id) { try { localStorage.setItem("kewai-accent", id); } catch (e) {} apply(); },

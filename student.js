@@ -287,7 +287,7 @@ function vToday() {
       const time = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }), link = nc.where !== "person" && /^https:\/\/\S+$/.test(nc.place);
       C.class = `<div class="box"><p class="small mut">Next class</p><h2>${same ? "Today" : tom ? "Tomorrow" : DAYN[d.getDay()] + " " + d.getDate() + " " + MON[d.getMonth()]} at ${esc(time)}</h2>
         <p>${nc.where === "person" ? "In person" + (nc.place ? " at " + esc(nc.place) : "") : "Online"}, ${nc.mins} minutes${nc.other ? `<span class="mut small"> (shown in your local time)</span>` : ""}</p>
-        <div class="row">${link ? `<a class="btn" href="${esc(nc.place)}" target="_blank" rel="noopener noreferrer">Join the class</a>` : nc.where === "person" && nc.place ? `<a class="btn plain" href="https://maps.apple.com/?q=${encodeURIComponent(nc.place)}" target="_blank" rel="noopener noreferrer">Open in Maps</a>` : ""}${calLink()}</div></div>`; } }
+        <div class="row">${link ? `<a class="btn" href="${esc(nc.place)}" target="_blank" rel="noopener noreferrer">Join the class</a>` : nc.where === "person" && nc.place ? `<button class="btn plain" data-act="map" data-id="${esc(nc.place)}">Open in Maps</button>` : ""}${calLink()}</div></div>`; } }
   if (cs.length) {
     const wk = [], DAY = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
     for (let i = 6; i >= 0; i--) { const d = new Date(); d.setDate(d.getDate() - i); wk.push(d); }
@@ -356,7 +356,9 @@ function syncReminders() {
 // The home-screen widget on the phone app: the coming classes and how many words are ready.
 function syncWidget() {
   if (!window.kewaiNative || !kewaiNative.widget || !D || D.admin) return;
-  kewaiNative.widget({ side: "student", ready: deck().filter(isDue).length,
+  // A few short words for the widget to show: ones that are due first, and only ones with a meaning.
+  const dk = deck(), short = (c) => c.m && c.h.length <= 5, pick = dk.filter((c) => short(c) && isDue(c)).concat(dk.filter((c) => short(c) && !isDue(c))).slice(0, 10);
+  kewaiNative.widget({ side: "student", ready: dk.filter(isDue).length, trad, words: pick.map((c) => ({ h: c.h, p: String(c.p).slice(0, 40), m: String(c.m).slice(0, 40) })),
     classes: comingClasses().slice(0, 12).map((x) => ({ at: +x.at, end: +x.at + x.mins * 60000, title: "Chinese class", sub: x.where === "person" ? (x.place || "In person") : "Online" })) });
 }
 // What the tutor said back to one of the student's notes.
@@ -540,6 +542,8 @@ function vMine() {
       <div class="seg"><span>A nudge to practise</span>${b("practice", "", "Off", rp.practice)}${b("practice", "morning", "Morning", rp.practice)}${b("practice", "midday", "Midday", rp.practice)}${b("practice", "evening", "Evening", rp.practice)}</div>
       <div class="seg"><span>Before class</span>${b("lead", 0, "Off", rp.lead)}${b("lead", 30, "30 minutes before", rp.lead)}${b("lead", 60, "An hour before", rp.lead)}</div>
       ${kewaiNative.canNews ? `<div class="seg"><span>New sheets and replies</span>${b("news", "", "Off", rp.news ? "on" : "")}${b("news", "on", "On", rp.news ? "on" : "")}</div>` : ""}</div>`; }
+  if (!D.admin && window.kewaiMaps && D.classes && (D.classes.slots || []).concat(D.classes.extras || []).some((x) => x.where === "person")) h += `<div class="box"><h2>Maps</h2><p class="mut small">Where the place for an in-person class opens.</p>
+    <div class="seg"><span>Open places in</span>${kewaiMaps.list.map((m) => `<button data-act="maps" data-id="${m[0]}" aria-pressed="${kewaiMaps.get() === m[0]}">${m[1]}</button>`).join("")}</div></div>`;
   if (!D.admin && window.kewaiAccent) h += `<div class="box"><h2>My colour</h2><p class="mut small">Pick the colour for your page and its icon. If you've added the page to your home screen, add it again to change the icon there.</p>
     <div class="row">${kewaiAccent.list.map((a) => `<button class="sw" data-act="accent" data-id="${a[0]}" aria-pressed="${kewaiAccent.get() === a[0]}" aria-label="${a[1]}" title="${a[1]}" style="--c:${a[2]}"></button>`).join("")}</div></div>`;
   h += `</div>${D.admin ? "" : `<p style="margin-top:18px"><button class="back" data-act="signout">Sign out on this device</button></p>`}`;
@@ -805,6 +809,8 @@ const ACT = {
   reload() { location.reload(); },
   code() { useCode(); return false; },
   accent(id) { kewaiAccent.set(id); },
+  map(place) { if (window.kewaiMaps) kewaiMaps.open(place); return false; },
+  maps(id) { if (window.kewaiMaps) kewaiMaps.set(id); },
   custom() { S.custom = !S.custom; window.scrollTo(0, 0); },
   "words-toggle"() { S.wordsOpen = !S.wordsOpen; },
   "words-wipe-ask"() { S.wipeAsk = !S.wipeAsk; },
