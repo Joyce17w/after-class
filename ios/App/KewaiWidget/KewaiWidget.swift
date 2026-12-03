@@ -1,7 +1,7 @@
 import WidgetKit
 import SwiftUI
 
-// The kewai home-screen widget: the next class, and for a student how many words are ready.
+// The kewai widgets, for the home screen and the lock screen: the next class, and a word to practise.
 // It draws only what the app last saved to the storage they share; it never goes online itself.
 
 struct KClass: Decodable {
@@ -13,10 +13,19 @@ struct KClass: Decodable {
     var finish: Date { Date(timeIntervalSince1970: end / 1000) }
 }
 
+struct KWord: Decodable {
+    let h: String       // the characters
+    let p: String?      // pinyin
+    let m: String?      // meaning
+}
+
 struct KData: Decodable {
     let side: String
     let accent: String?
     let ready: Int?
+    var write: Int? = nil   // the tutor's side: classes that are over and have no sheet yet
+    let trad: Bool?
+    let words: [KWord]?
     let classes: [KClass]
 
     static func load() -> KData? {
@@ -25,7 +34,8 @@ struct KData: Decodable {
         return try? JSONDecoder().decode(KData.self, from: d)
     }
 
-    static let sample = KData(side: "student", accent: "#E8421A", ready: 8, classes: [
+    static let sample = KData(side: "student", accent: "#E8421A", ready: 8, trad: false,
+        words: [KWord(h: "奶茶", p: "nǎichá", m: "milk tea")], classes: [
         KClass(at: (Date().timeIntervalSince1970 + 26 * 3600) * 1000, end: (Date().timeIntervalSince1970 + 27 * 3600) * 1000, title: "Chinese class", sub: "Online")
     ])
 }
@@ -50,7 +60,17 @@ struct KProvider: TimelineProvider {
         var times: [Date] = [now]
         for n in 1...7 { if let d = cal.date(byAdding: .day, value: n, to: cal.startOfDay(for: now)) { times.append(d) } }
         for c in data?.classes ?? [] { times.append(c.start); times.append(c.finish) }
-        let entries = Array(Set(times)).filter { $0 >= now }.sorted().prefix(40).map { KEntry(date: $0, data: data) }
+        if (data?.words?.count ?? 0) > 1 {   // the word on show changes every three hours
+            let step = 3.0 * 3600, first = (now.timeIntervalSince1970 / step).rounded(.down) * step
+            for n in 1...16 { times.append(Date(timeIntervalSince1970: first + Double(n) * step)) }
+        }
+        // "in 2 hr", "in 45 min": a class within a day and a half gets an entry each time those words change.
+        for c in data?.classes ?? [] where c.start > now && c.start.timeIntervalSince(now) < 36 * 3600 {
+            for h in 2...12 { times.append(c.start.addingTimeInterval(Double(-h) * 3600)) }
+            for q in 4...7 { times.append(c.start.addingTimeInterval(Double(-q) * 900)) }
+            for m in 0...11 { times.append(c.start.addingTimeInterval(Double(-m) * 300)) }
+        }
+        let entries = Array(Set(times)).filter { $0 >= now }.sorted().prefix(120).map { KEntry(date: $0, data: data) }
         completion(Timeline(entries: entries, policy: .atEnd))
     }
 }
@@ -75,6 +95,22 @@ func dayWord(_ d: Date, from now: Date) -> String {
     return f.string(from: d)
 }
 
+// For a list, where room is short: "Today", or the day as three letters.
+func dayShort(_ d: Date, from now: Date) -> String {
+    if Calendar.current.isDate(d, inSameDayAs: now) { return "Today" }
+    let f = DateFormatter(); f.setLocalizedDateFormatFromTemplate("EEE")
+    return f.string(from: d)
+}
+
+// How long until a class today: "in 3 hr", "in 1 hr 15 min", "in 20 min".
+func inWord(_ d: Date, from now: Date) -> String {
+    let m = Int((d.timeIntervalSince(now) / 60).rounded(.up))
+    if m <= 1 { return "starting now" }
+    if m >= 120 { return "in \(m / 60) hr" }
+    if m >= 60 { let q = (m - 60) / 15 * 15; return q > 0 ? "in 1 hr \(q) min" : "in 1 hr" }
+    return "in \((m + 4) / 5 * 5) min"
+}
+
 func timeWord(_ d: Date) -> String {
     let f = DateFormatter(); f.timeStyle = .short; f.dateStyle = .none
     return f.string(from: d)
@@ -82,141 +118,371 @@ func timeWord(_ d: Date) -> String {
 
 func readyWord(_ n: Int) -> String { n == 1 ? "1 word ready" : "\(n) words ready" }
 
+// The time with its AM or PM set apart, so the digits can be large and the rest quiet.
+func timeParts(_ d: Date) -> (String, String) {
+    let s = timeWord(d), f = DateFormatter()
+    for sym in [f.amSymbol, f.pmSymbol] {
+        if let sym = sym, !sym.isEmpty, s.hasSuffix(sym) { return (String(s.dropLast(sym.count)).trimmingCharacters(in: .whitespaces), sym) }
+    }
+    return (s, "")
+}
+
+// The day in Chinese with its pinyin and what it means: 今天, 明天, 星期四, or a date further out.
+func dayZh(_ d: Date, from now: Date, live: Bool, trad: Bool) -> (zh: String, py: String, en: String) {
+    let cal = Calendar.current
+    if live { return (trad ? "現在" : "现在", "xiànzài", "now") }
+    if cal.isDate(d, inSameDayAs: now) { return ("今天", "jīntiān", "today") }
+    if let t = cal.date(byAdding: .day, value: 1, to: now), cal.isDate(d, inSameDayAs: t) { return ("明天", "míngtiān", "tomorrow") }
+    let days = cal.dateComponents([.day], from: cal.startOfDay(for: now), to: cal.startOfDay(for: d)).day ?? 0
+    if days < 7 {
+        let w = [("日", "rì"), ("一", "yī"), ("二", "èr"), ("三", "sān"), ("四", "sì"), ("五", "wǔ"), ("六", "liù")][(cal.component(.weekday, from: d) + 6) % 7]
+        return ("星期" + w.0, "xīngqī" + w.1, dayWord(d, from: now))
+    }
+    return ("\(cal.component(.month, from: d))月\(cal.component(.day, from: d))日", "", dayWord(d, from: now))
+}
+
+func hanzi(_ size: CGFloat, trad: Bool, light: Bool = true) -> Font {
+    .custom((trad ? "PingFangTC-" : "PingFangSC-") + (light ? "Light" : "Regular"), size: size)
+}
+
+// The sheet of paper that lies over the colour. Its edge leans the way the cut in the app icon leans.
+struct SheetBelow: Shape {     // small widget: the paper covers the lower part
+    func path(in r: CGRect) -> Path {
+        var p = Path()
+        p.move(to: CGPoint(x: -20, y: r.height * 0.635)); p.addLine(to: CGPoint(x: r.width + 20, y: r.height * 0.515))
+        p.addLine(to: CGPoint(x: r.width + 20, y: r.height + 20)); p.addLine(to: CGPoint(x: -20, y: r.height + 20)); p.closeSubpath()
+        return p
+    }
+}
+struct SheetBeside: Shape {    // medium widget: the paper covers the right part
+    func path(in r: CGRect) -> Path {
+        var p = Path()
+        p.move(to: CGPoint(x: r.width * 0.425, y: -20)); p.addLine(to: CGPoint(x: r.width + 20, y: -20))
+        p.addLine(to: CGPoint(x: r.width + 20, y: r.height + 20)); p.addLine(to: CGPoint(x: r.width * 0.365, y: r.height + 20)); p.closeSubpath()
+        return p
+    }
+}
+// The squares a learner writes characters in (田字格): a box for each character, with a faint dashed cross.
+struct GridBoxes: Shape {
+    let n: Int
+    func path(in r: CGRect) -> Path {
+        var p = Path(roundedRect: r.insetBy(dx: 0.5, dy: 0.5), cornerRadius: 4, style: .continuous)
+        let w = r.width / CGFloat(max(n, 1))
+        for i in 1..<max(n, 1) { p.move(to: CGPoint(x: w * CGFloat(i), y: 0.5)); p.addLine(to: CGPoint(x: w * CGFloat(i), y: r.height - 0.5)) }
+        return p
+    }
+}
+struct GridGuides: Shape {
+    let n: Int
+    func path(in r: CGRect) -> Path {
+        var p = Path()
+        let w = r.width / CGFloat(max(n, 1))
+        p.move(to: CGPoint(x: 3, y: r.height / 2)); p.addLine(to: CGPoint(x: r.width - 3, y: r.height / 2))
+        for i in 0..<max(n, 1) { let x = w * (CGFloat(i) + 0.5); p.move(to: CGPoint(x: x, y: 3)); p.addLine(to: CGPoint(x: x, y: r.height - 3)) }
+        return p
+    }
+}
+struct HanziGrid: View {
+    let text: String
+    let cell: CGFloat
+    let ink: Color
+    let line: Color
+    let trad: Bool
+    var body: some View {
+        let chars = Array(text)
+        return ZStack {
+            GridGuides(n: chars.count).stroke(line.opacity(0.75), style: StrokeStyle(lineWidth: 0.75, dash: [2, 2.5]))
+            GridBoxes(n: chars.count).stroke(line, lineWidth: 1)
+            HStack(spacing: 0) {
+                ForEach(Array(chars.enumerated()), id: \.offset) { _, ch in
+                    Text(String(ch)).font(hanzi(cell * 0.7, trad: trad, light: false)).foregroundColor(ink).frame(width: cell, height: cell)
+                }
+            }
+        }
+        .frame(width: cell * CGFloat(chars.count), height: cell)
+    }
+}
+
 struct KView: View {
-    @Environment(\.widgetFamily) var family
     @Environment(\.colorScheme) var scheme
+    let look: String        // which of the layouts below to draw
     let entry: KEntry
 
-    var accent: Color {
-        // The darkest accents would vanish on a dark widget, so there the mark and labels use the paper colour.
-        let c = Color(hex: entry.data?.accent)
-        if scheme == .dark, let h = entry.data?.accent?.uppercased(), ["#1A1614", "#1F2F5C", "#4A1D4F", "#14503F"].contains(h) { return .paper }
-        return c
-    }
-    var fg: Color { scheme == .dark ? .paper : .ink }
+    var raw: Color { Color(hex: entry.data?.accent) }
+    // The four darkest accents would vanish against a dark widget, so there the block turns to paper.
+    var pale: Bool { scheme == .dark && ["#1A1614", "#1F2F5C", "#4A1D4F", "#14503F"].contains(entry.data?.accent?.uppercased() ?? "") }
+    var block: Color { pale ? .paper : raw }                       // the block of colour
+    var onBlock: Color { pale ? .ink : .paper }                    // writing on it
+    var back: Color { scheme == .dark ? .ink : .paper }            // the sheet lying over it
+    var fg: Color { scheme == .dark ? .paper : .ink }              // writing on the sheet
+    var accent: Color { pale ? .paper : raw }                      // coloured writing on the sheet
     var tutor: Bool { entry.data?.side == "tutor" }
+    var trad: Bool { entry.data?.trad ?? false }
 
-    var body: some View {
-        switch family {
-        case .accessoryRectangular: lock
-        case .systemMedium: medium
+    @ViewBuilder var body: some View {
+        switch look {
+        case "medium": medium
+        case "word": wordSmall
+        case "rect": lock
+        case "inline": inline
+        case "wordRect": wordRect
+        case "wordCircle": wordCircle
+        case "wordInline": wordInline
         default: small
         }
     }
 
-    // The label over the time: "Now" while a class is on, otherwise the day.
-    func when(_ c: KClass) -> String { c.start <= entry.date ? "Now" : dayWord(c.start, from: entry.date) }
-
-    @ViewBuilder func head(_ text: String) -> some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text(text.uppercased()).font(.system(size: 11, weight: .semibold)).tracking(0.8).foregroundColor(accent)
-            Spacer(minLength: 4)
-            Text("外").font(.system(size: 15, weight: .regular)).foregroundColor(accent)
-        }
+    func live(_ c: KClass) -> Bool { c.start <= entry.date }
+    // The day the next class is on; with no class, a word that says so.
+    var day: (zh: String, py: String, en: String) {
+        if let c = entry.coming.first { return dayZh(c.start, from: entry.date, live: live(c), trad: trad) }
+        return entry.data == nil ? ("你好", "nǐhǎo", "hello") : ("休息", "xiūxi", "rest")
+    }
+    // For a class that is today, how soon; for one that is on, when it ends. Otherwise nothing, and the day says it.
+    var soon: String? {
+        guard let c = entry.coming.first else { return nil }
+        if live(c) { return "until " + timeWord(c.finish) }
+        return Calendar.current.isDate(c.start, inSameDayAs: entry.date) ? inWord(c.start, from: entry.date) : nil
+    }
+    var idleLine: String { entry.data == nil ? "Open the app to sign in" : "No class coming up" }
+    var ready: Int { tutor ? 0 : max(0, entry.data?.ready ?? 0) }
+    var word: KWord? {
+        guard let w = entry.data?.words, !w.isEmpty else { return nil }
+        return w[Int(entry.date.timeIntervalSince1970 / (3 * 3600)) % w.count]
     }
 
-    @ViewBuilder func next(_ c: KClass) -> some View {
-        VStack(alignment: .leading, spacing: 1) {
-            Text(timeWord(c.start)).font(.system(size: 28, weight: .semibold)).minimumScaleFactor(0.6).lineLimit(1).foregroundColor(fg)
-            Text(tutor ? c.title : c.sub).font(.system(size: 15, weight: .medium)).lineLimit(1).foregroundColor(fg)
-            if tutor { Text(c.sub).font(.system(size: 13)).lineLimit(1).foregroundColor(fg.opacity(0.62)) }
+    func clock(_ d: Date, _ size: CGFloat) -> Text {
+        let p = timeParts(d)
+        return Text(p.0).font(.system(size: size, weight: .semibold)).tracking(-0.5).foregroundColor(fg)
+            + Text(p.1.isEmpty ? "" : " " + p.1).font(.system(size: size * 0.5, weight: .semibold)).foregroundColor(fg.opacity(0.55))
+    }
+    // The block of colour with the day written on it in practice squares, and under it how to say it.
+    @ViewBuilder func dayBlock(wide: CGFloat) -> some View { blockText(zh: day.zh, py: day.py, en: soon ?? day.en, wide: wide, most: 3) }
+    @ViewBuilder func blockText(zh: String, py: String, en: String, wide: CGFloat, most: Int) -> some View {
+        let d = (zh: zh, py: py, en: en), n = zh.count, boxed = n <= most && zh.unicodeScalars.allSatisfy { $0.value >= 0x4E00 }
+        VStack(alignment: .leading, spacing: 6) {
+            if boxed {
+                HanziGrid(text: d.zh, cell: min(46, (wide / CGFloat(n)).rounded(.down)), ink: onBlock, line: onBlock.opacity(0.42), trad: trad)
+            } else {
+                Text(d.zh).font(hanzi(32, trad: trad, light: false)).minimumScaleFactor(0.6).lineLimit(1).foregroundColor(onBlock).frame(height: 46)
+            }
+            // how to say it and what it means, so nobody has to know the characters already
+            Text([d.py, d.en].filter { !$0.isEmpty }.joined(separator: " · ")).font(.system(size: 12.5, weight: .medium)).foregroundColor(onBlock.opacity(0.85)).lineLimit(1).fixedSize()
         }
     }
-
-    @ViewBuilder var foot: some View {
-        if !tutor, let n = entry.data?.ready, n > 0 {
-            Text(readyWord(n)).font(.system(size: 13, weight: .medium)).foregroundColor(fg.opacity(0.62))
-        }
-    }
-
-    @ViewBuilder var empty: some View {
-        if entry.data == nil {
-            Text("Open kewai to sign in").font(.system(size: 15, weight: .medium)).foregroundColor(fg)
-        } else {
-            Text("No class coming up").font(.system(size: 17, weight: .semibold)).foregroundColor(fg)
-        }
+    var colour: some View {
+        block.overlay(LinearGradient(colors: [Color.white.opacity(pale ? 0 : 0.07), Color.black.opacity(pale ? 0.06 : 0.12)], startPoint: .topLeading, endPoint: .bottomTrailing))
     }
 
     var small: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if let c = entry.coming.first {
-                head(when(c)); Spacer(minLength: 6); next(c); Spacer(minLength: 6); foot
-            } else {
-                head(entry.data == nil ? "kewai" : "Next class"); Spacer(minLength: 6); empty; Spacer(minLength: 6); foot
+        let c = entry.coming.first
+        return ZStack(alignment: .topLeading) {
+            colour
+            SheetBelow().fill(back).shadow(color: Color.black.opacity(0.22), radius: 5, x: 0, y: -1.5)
+            VStack(alignment: .leading, spacing: 0) {
+                dayBlock(wide: 138)
+                Spacer(minLength: 0)
+                if let c = c {
+                    if tutor { Text(c.title).font(.system(size: 21, weight: .semibold)).tracking(-0.4).minimumScaleFactor(0.65).lineLimit(1).foregroundColor(fg) }
+                    else { clock(c.start, 25).lineLimit(1).minimumScaleFactor(0.7) }
+                    Text(tutor ? timeWord(c.start) + " · " + c.sub : c.sub)
+                        .font(.system(size: 12.5, weight: .medium)).minimumScaleFactor(0.85).lineLimit(1).foregroundColor(fg.opacity(0.62))
+                } else {
+                    Text(idleLine).font(.system(size: 15, weight: .semibold)).lineLimit(2).minimumScaleFactor(0.8).foregroundColor(fg)
+                }
             }
+            .padding(.horizontal, 16).padding(.top, 15).padding(.bottom, 14)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
     var medium: some View {
-        HStack(alignment: .top, spacing: 16) {
-            VStack(alignment: .leading, spacing: 0) {
-                if let c = entry.coming.first {
-                    Text(when(c).uppercased()).font(.system(size: 11, weight: .semibold)).tracking(0.8).foregroundColor(accent)
-                    Spacer(minLength: 6); next(c); Spacer(minLength: 6); foot
-                } else {
-                    Text((entry.data == nil ? "kewai" : "Next class").uppercased()).font(.system(size: 11, weight: .semibold)).tracking(0.8).foregroundColor(accent)
-                    Spacer(minLength: 6); empty; Spacer(minLength: 6); foot
+        let c = entry.coming.first
+        let then = entry.coming.dropFirst().first
+        return GeometryReader { g in
+            ZStack(alignment: .topLeading) {
+                colour
+                SheetBeside().fill(back).shadow(color: Color.black.opacity(0.22), radius: 5, x: -1.5, y: 0)
+                // On the colour: the day.
+                VStack(alignment: .leading, spacing: 0) {
+                    dayBlock(wide: 112)
                 }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            VStack(alignment: .leading, spacing: 7) {
-                HStack { Text("AFTER THAT").font(.system(size: 11, weight: .semibold)).tracking(0.8).foregroundColor(fg.opacity(0.5)); Spacer(); Text("外").font(.system(size: 15)).foregroundColor(accent) }
-                let rest = Array(entry.coming.dropFirst().prefix(3))
-                if rest.isEmpty {
-                    Text("Nothing else yet").font(.system(size: 13)).foregroundColor(fg.opacity(0.62))
-                } else {
-                    ForEach(Array(rest.enumerated()), id: \.offset) { _, c in
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text(dayWord(c.start, from: entry.date) + ", " + timeWord(c.start)).font(.system(size: 13, weight: .medium)).lineLimit(1).foregroundColor(fg)
-                            Text(tutor ? c.title : c.sub).font(.system(size: 12)).lineLimit(1).foregroundColor(fg.opacity(0.62))
-                        }
+                .padding(.leading, 16).padding(.top, 15).padding(.bottom, 14)
+                // On the paper: the class, and at the foot one line: a word to practise, or the class after.
+                VStack(alignment: .leading, spacing: 0) {
+                    if let c = c {
+                        if tutor { Text(c.title).font(.system(size: 22, weight: .semibold)).tracking(-0.4).minimumScaleFactor(0.65).lineLimit(1).foregroundColor(fg) }
+                        else { clock(c.start, 26).lineLimit(1) }
+                        Text(tutor ? timeWord(c.start) + " · " + c.sub : c.sub).font(.system(size: 13, weight: .medium)).lineLimit(1).foregroundColor(fg.opacity(0.62))
+                    } else {
+                        Text(idleLine).font(.system(size: 17, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8).foregroundColor(fg)
+                    }
+                    Spacer(minLength: 6)
+                    if let w = word {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Text(w.h).font(hanzi(22, trad: trad, light: false)).foregroundColor(accent).layoutPriority(1)
+                            Text([w.p ?? "", w.m ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")).font(.system(size: 13, weight: .medium)).foregroundColor(fg.opacity(0.62))
+                        }.lineLimit(1).minimumScaleFactor(0.7)
+                    } else if let n = then {
+                        Text("Then " + (tutor ? n.title + ", " : "") + dayShort(n.start, from: entry.date) + " " + timeWord(n.start))
+                            .font(.system(size: 13, weight: .medium)).lineLimit(1).minimumScaleFactor(0.8).foregroundColor(fg.opacity(0.62))
                     }
                 }
-                Spacer(minLength: 0)
+                .padding(.trailing, 16).padding(.top, 15).padding(.bottom, 14)
+                .frame(width: g.size.width * 0.545, height: g.size.height, alignment: .topLeading)
+                .offset(x: g.size.width * 0.455)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
     }
 
+    // A word from the student's own list on the home screen: the characters on the colour, what they mean on the paper.
+    var wordSmall: some View {
+        let w = word
+        return ZStack(alignment: .topLeading) {
+            colour
+            SheetBelow().fill(back).shadow(color: Color.black.opacity(0.22), radius: 5, x: 0, y: -1.5)
+            VStack(alignment: .leading, spacing: 0) {
+                blockText(zh: w?.h ?? (trad ? "生詞" : "生词"), py: w?.p ?? "shēngcí", en: w == nil ? "new words" : "", wide: 138, most: 4)
+                Spacer(minLength: 0)
+                Text(w.map { $0.m ?? "" } ?? "No words yet").font(.system(size: 16, weight: .semibold)).tracking(-0.2).lineLimit(2).minimumScaleFactor(0.8).foregroundColor(fg)
+                if w == nil { Text(tutor ? "For a student's phone" : "Open the app to add some")
+                    .font(.system(size: 12.5, weight: .medium)).minimumScaleFactor(0.8).lineLimit(1).foregroundColor(fg.opacity(0.62)) }
+            }
+            .padding(.horizontal, 16).padding(.top, 15).padding(.bottom, 14)
+        }
+    }
+
+    // ---- The lock screen. The phone draws these in one colour over the wallpaper, so they are words and nothing else. ----
+
+    @ViewBuilder var disc: some View {
+        #if PREVIEW
+        Circle().fill(Color.white.opacity(0.18))
+        #else
+        AccessoryWidgetBackground()
+        #endif
+    }
+    // The day in English, for a student who can't read it yet: "Now", "Today", "Tomorrow", "Friday".
+    func dayEn(_ c: KClass) -> String { live(c) ? "Now" : dayWord(c.start, from: entry.date) }
+    // Next class: when, in bold, and under it who or where.
     var lock: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: 1) {
             if let c = entry.coming.first {
-                Text(when(c) + ", " + timeWord(c.start)).font(.headline).lineLimit(1)
-                Text(tutor ? c.title : "Chinese class").lineLimit(1)
-                Text(c.sub).lineLimit(1).opacity(0.7)
+                Text(day.zh + " " + timeWord(c.start)).font(.system(size: 18, weight: .bold)).lineLimit(1).minimumScaleFactor(0.8)
+                Text(tutor ? c.title : dayEn(c) + " · " + c.sub).font(.system(size: 15)).lineLimit(2)
             } else {
-                Text("kewai 课外").font(.headline)
-                Text(entry.data == nil ? "Open to sign in" : "No class coming up")
+                Text(day.zh + " " + day.py).font(.system(size: 18, weight: .bold)).lineLimit(1)
+                Text(idleLine).font(.system(size: 15)).lineLimit(2)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
+    // Next class on the line above the clock.
+    var inline: some View {
+        Group {
+            if let c = entry.coming.first { Text(day.zh + " " + timeWord(c.start) + " · " + (tutor ? c.title : dayEn(c))) }
+            else { Text(entry.data == nil ? idleLine : "休息 · " + idleLine) }
+        }
+    }
+
+    // A word to practise: the characters and how to say them, then what they mean.
+    var wordRect: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            if let w = word {
+                Text(w.h).font(.system(size: 19, weight: .bold)).lineLimit(1).minimumScaleFactor(0.6)
+                Text([(w.p ?? "").isEmpty ? "" : "(" + (w.p ?? "") + ")", w.m ?? ""].filter { !$0.isEmpty }.joined(separator: " ")).font(.system(size: 15)).lineLimit(2)
+            } else {
+                Text(trad ? "生詞" : "生词").font(.system(size: 19, weight: .bold))
+                Text(tutor ? "Words show on a student's phone" : "No words yet. Open the app to add some.").font(.system(size: 15)).lineLimit(2)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+    // How many words are ready; on the tutor's phone, how many sheets are still to write.
+    var wordCircle: some View {
+        let n = tutor ? max(0, entry.data?.write ?? 0) : ready
+        return ZStack {
+            disc
+            if entry.data != nil && (n > 0 || !tutor) {
+                VStack(spacing: -2) {
+                    Text("\(n)").font(.system(size: 24, weight: .bold)).lineLimit(1).minimumScaleFactor(0.6)
+                    Text(tutor ? "to write" : n == 1 ? "word" : "words").font(.system(size: 10, weight: .semibold)).opacity(0.85)
+                }.padding(.horizontal, 5)
+            } else {
+                Text("外").font(.system(size: 30, weight: .medium))
+            }
+        }
+    }
+    var wordInline: some View {
+        var t = ready > 0 ? readyWord(ready) : "No words yet"
+        if let w = word {
+            let p: String = w.p ?? "", m: String = w.m ?? ""
+            t = w.h + " " + p
+            if !m.isEmpty { t += " · " + m }
+        }
+        return Text(t)
+    }
 }
 
+#if !PREVIEW
 struct KFrame: View {
     @Environment(\.colorScheme) var scheme
     @Environment(\.widgetFamily) var family
     let entry: KEntry
+    let word: Bool
     var back: Color { scheme == .dark ? .ink : .paper }
+    var look: String {
+        switch family {
+        case .accessoryRectangular: return word ? "wordRect" : "rect"
+        case .accessoryCircular: return "wordCircle"
+        case .accessoryInline: return word ? "wordInline" : "inline"
+        case .systemMedium: return "medium"
+        default: return word ? "word" : "small"
+        }
+    }
+    var home: Bool { family == .systemSmall || family == .systemMedium }
 
     var body: some View {
         if #available(iOSApplicationExtension 17.0, *) {
-            KView(entry: entry).containerBackground(for: .widget) { back }
-        } else if family == .accessoryRectangular {
-            KView(entry: entry)
+            KView(look: look, entry: entry).containerBackground(for: .widget) { back }
+        } else if home {
+            KView(look: look, entry: entry).background(back)
         } else {
-            KView(entry: entry).padding(16).background(back)
+            KView(look: look, entry: entry)
         }
     }
 }
 
-@main
-struct KewaiWidget: Widget {
-    var body: some WidgetConfiguration {
-        StaticConfiguration(kind: "app.kewai.next", provider: KProvider()) { entry in KFrame(entry: entry) }
-            .configurationDisplayName("Next class")
-            .description("Your next Chinese class, and the words that are ready to practise.")
-            .supportedFamilies([.systemSmall, .systemMedium, .accessoryRectangular])
+extension WidgetConfiguration {
+    // The widget draws edge to edge, so it sets its own margins.
+    func edgeToEdge() -> some WidgetConfiguration {
+        if #available(iOSApplicationExtension 17.0, *) { return self.contentMarginsDisabled() } else { return self }
     }
 }
+
+struct KewaiWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "app.kewai.next", provider: KProvider()) { entry in KFrame(entry: entry, word: false) }
+            .configurationDisplayName("Next class")
+            .description("Your next Chinese class: the day in Chinese, the time, and how soon.")
+            .supportedFamilies([.systemSmall, .systemMedium, .accessoryRectangular, .accessoryInline])
+            .edgeToEdge()
+    }
+}
+
+struct KewaiWordWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "app.kewai.word", provider: KProvider()) { entry in KFrame(entry: entry, word: true) }
+            .configurationDisplayName("A word to practise")
+            .description("A word from your own list, with its pinyin and meaning. It changes through the day.")
+            .supportedFamilies([.systemSmall, .accessoryRectangular, .accessoryCircular, .accessoryInline])
+            .edgeToEdge()
+    }
+}
+
+@main
+struct KewaiWidgets: WidgetBundle {
+    var body: some Widget {
+        KewaiWidget()
+        KewaiWordWidget()
+    }
+}
+#endif
