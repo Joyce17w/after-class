@@ -334,8 +334,11 @@ struct KView: View {
                     }
                     Spacer(minLength: 6)
                     if let w = word {
+                        // set apart and named, so the word isn't read as where the class is
+                        Rectangle().fill(fg.opacity(0.13)).frame(height: 1)
+                        Text("WORD TO PRACTISE").font(.system(size: 10, weight: .bold)).tracking(0.9).lineLimit(1).foregroundColor(fg.opacity(0.5)).padding(.top, 8).padding(.bottom, 1)
                         HStack(alignment: .center, spacing: 10) {
-                            Text(w.h).font(hanzi(30, trad: trad, light: false)).foregroundColor(accent).minimumScaleFactor(0.6).layoutPriority(1)
+                            Text(w.h).font(hanzi(28, trad: trad, light: false)).foregroundColor(accent).minimumScaleFactor(0.6).layoutPriority(1)
                             VStack(alignment: .leading, spacing: 0) {
                                 if let p = w.p, !p.isEmpty { Text(p).font(.system(size: 14, weight: .semibold)).foregroundColor(fg) }
                                 if let m = w.m, !m.isEmpty { Text(m).font(.system(size: 13.5, weight: .medium)).foregroundColor(fg.opacity(0.62)) }
@@ -346,7 +349,7 @@ struct KView: View {
                             .font(.system(size: 14.5, weight: .medium)).lineLimit(1).minimumScaleFactor(0.75).foregroundColor(fg.opacity(0.62))
                     }
                 }
-                .padding(.trailing, 16).padding(.top, 18).padding(.bottom, 17)
+                .padding(.trailing, 16).padding(.top, 16).padding(.bottom, 14)
                 .frame(width: g.size.width * 0.545, height: g.size.height, alignment: .topLeading)
                 .offset(x: g.size.width * 0.455)
             }
