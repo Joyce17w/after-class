@@ -824,14 +824,17 @@ const HOW_DO = { invoice: "Invoice", paypal: "PayPal", cash: "Cash", other: "Pay
 const HOW_DONE = { invoice: "Invoiced", paypal: "Requested", cash: "Paid", other: "Paid" };
 const HOW_MARK = { invoice: "Mark as invoiced", paypal: "Mark as requested", cash: "Mark as paid", other: "Mark as paid" };
 const paypalName = () => { const m = /^(?:(?:https?:\/\/)?(?:www\.)?paypal\.me\/)?@?([A-Za-z0-9]{1,20})\/?$/i.exec(String(settings().paypal || "").trim()); return m ? m[1] : ""; };
+// The message a student gets when the tutor asks for payment: short, with the PayPal link when there is one.
+const billNote = c => { const pp = paypalName(), amt = amountFor(c), first = String(c.s.name || "").trim().split(/\s+/)[0];
+  return "Hi" + (first ? " " + first : "") + ", for our class on " + DAYS[c.d.getDay()] + " " + c.d.getDate() + " " + MONTHS[c.d.getMonth()] + ": " + money(amt) + "." + (pp ? " You can pay here: https://paypal.me/" + pp + "/" + amt : "") + " Thank you!"; };
 function billForm(c){
   const b = billOf(c.s), how = howOf(c.s), u = how === "invoice" ? invUrl() : "", email = String(b.email || "").trim(), amt = amountFor(c), pp = how === "paypal" ? paypalName() : "";
   const line = (label, val, can) => `<div class="bl"><span class="hint">${label}</span><b>${esc(val)}</b>${can ? `<button class="btn sm quiet" data-act="bill-copy" data-id="${esc(val)}">Copy</button>` : ""}</div>`;
   return `<div class="addc">${how === "invoice" || (how === "paypal" && email) ? line("Send to", email || "No email yet", !!email) : ""}${line("Amount", money(amt), how !== "cash")}${how === "cash" ? "" : line("For", billLine(c), true)}${pp ? line("Link", "https://paypal.me/" + pp + "/" + amt, true) : ""}
     ${how === "invoice" && !email ? `<p class="hint">Add ${esc(c.s.name)}'s email on their page, under Getting paid.</p>` : ""}
     ${how === "invoice" && !u ? `<p class="hint">Add the address of your invoicing page under My style, and a button here opens it.</p>` : ""}
-    ${how === "paypal" ? `<p class="hint">${pp ? "Send " + esc(c.s.name) + " that link and it opens PayPal with the amount filled in." : "Add your PayPal.me name under My style and a ready-made payment link shows here."}</p>` : ""}
-    <div class="actions">${u ? `<a class="btn sm primary" href="${esc(u)}" target="_blank" rel="noopener noreferrer">Open ${esc(invHost() || "invoicing")}</a>` : ""}<button class="btn sm${u ? "" : " primary"}" data-act="bill-done" data-id="${c.key}">${HOW_MARK[how]}</button><button class="btn sm quiet" data-act="bill-skip" data-id="${c.key}">No charge for this class</button><button class="btn sm quiet" data-act="bill-open" data-id="${c.key}">Close</button></div></div>`;
+    ${how === "paypal" ? `<p class="hint">${pp ? "Send writes the message with that link for you; you choose where it goes. The link opens PayPal with the amount filled in." : "Add your PayPal.me name under My style and the message carries a ready-made payment link."}</p>` : ""}
+    <div class="actions">${u ? `<a class="btn sm primary" href="${esc(u)}" target="_blank" rel="noopener noreferrer">Open ${esc(invHost() || "invoicing")}</a>` : ""}${how === "paypal" ? `<button class="btn sm primary" data-act="bill-send" data-id="${c.key}">Send to ${esc(c.s.name)}</button>` : ""}<button class="btn sm${u || how === "paypal" ? "" : " primary"}" data-act="bill-done" data-id="${c.key}">${HOW_MARK[how]}</button><button class="btn sm quiet" data-act="bill-skip" data-id="${c.key}">No charge for this class</button><button class="btn sm quiet" data-act="bill-open" data-id="${c.key}">Close</button></div></div>`;
 }
 function billCard(s){
   const b = billOf(s), how = howOf(s), d = `data-sid="${s.id}"`, cs = billable(s.id).reverse();
@@ -1415,6 +1418,12 @@ const ACT = {
     if (own(m, bkey(c))) { S.bill = ""; return; }                                             // already dealt with: a second tap changes nothing
     m[bkey(c)] = skip === true ? { on: today(), skip: true } : { on: today(), amt: amountFor(c), how: howOf(s) }; s.billed = m; save(s.id); S.bill = "";
     toast(skip === true ? "No charge. Undo it on " + s.name + "'s page." : HOW_DONE[howOf(s)] + ". Undo it on " + s.name + "'s page."); },
+  // Hands a ready-written message to the phone's own share sheet (Messages, Mail, WeChat…); kewai itself sends nothing. Once it has gone, the class is marked as requested.
+  "bill-send"(key){ const c = billable().find(c => c.key === key); if (!c) return; const text = billNote(c), email = String(billOf(c.s).email || "").trim(), ok = /^[^\s@<>"'?&]+@[^\s@<>"'?&]+$/.test(email);
+    const done = () => { ACT["bill-done"](key); render(); };
+    if (navigator.share) { navigator.share({ text }).then(done, e => { if (!e || e.name !== "AbortError") toast("Couldn't open sharing. Copy the link instead."); }); return "norender"; }
+    if (ok) { location.href = "mailto:" + email + "?subject=" + encodeURIComponent((String(settings().billWhat || "").trim() || "Mandarin class") + ", " + money(amountFor(c))) + "&body=" + encodeURIComponent(text); toast("Your email is open with the message written. Mark it as requested once it's sent."); return "norender"; }
+    (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(() => toast("Message copied. Paste it wherever you text them."), () => toast("Couldn't copy the message.")); return "norender"; },
   "bill-skip"(key){ return ACT["bill-done"](key, true); },
   "bill-undo"(key){ const c = billable().find(c => c.key === key); if (!c || !own(billedOf(c.s), bkey(c))) return; const m = Object.assign({}, c.s.billed); delete m[bkey(c)]; c.s.billed = m; save(c.s.id); toast("Back on the list."); },
   "inbox-open"(sid){ S.studentId = sid; S.view = "student"; window.scrollTo(0, 0); },
