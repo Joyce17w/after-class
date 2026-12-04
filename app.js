@@ -799,6 +799,40 @@ function classes(from, to){
 const sheetFor = c => lessonsOf(c.s.id).some(l => !l.prep && !l.extra && l.date === c.date);
 const openPlan = s => { const l = lessonsOf(s.id).find(x => !x.extra); return l && l.prep ? l : null; };
 const toWrite = () => classes(-7, 0).filter(c => !c.off && c.end < new Date() && !sheetFor(c));
+/* ---------- invoices: kewai keeps who to bill, how much, and which classes are done. It sends nothing and holds no bank key:
+   the tutor sends each invoice from their own invoicing page, whatever that is, with the details handed over ready to paste. ---------- */
+const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+const billOf = s => (isObj(s.bill) ? s.bill : {});
+const billedOf = s => (isObj(s.billed) ? s.billed : {});
+const rateOf = s => { const n = parseFloat(String(billOf(s).rate || "").replace(/[^0-9.]/g, "")); return Number.isFinite(n) && n > 0 ? Math.min(n, 100000) : 0; };
+const amountFor = c => { const r = rateOf(c.s); return Math.round((billOf(c.s).per === "hour" ? r * c.mins / 60 : r) * 100) / 100; };
+const money = n => { const cur = String(settings().cur || "$").trim().slice(0, 4) || "$"; return /^[A-Za-z]{2,}$/.test(cur) ? n.toFixed(2) + " " + cur.toUpperCase() : cur + n.toFixed(2); };
+const bkey = c => c.date + (c.xid ? "|" + c.xid : "");
+const invUrl = () => { const u = String(settings().invUrl || "").trim(); return u.length <= 500 && /^https:\/\/[^\s"'<>\\]+$/.test(u) ? u : ""; };
+const invHost = () => { try { return new URL(invUrl()).hostname.replace(/^(www|app)\./, ""); } catch (e) { return ""; } };
+const billLine = c => (String(settings().billWhat || "").trim() || "Mandarin class") + ", " + DAYS[c.d.getDay()] + " " + c.d.getDate() + " " + MONTHS[c.d.getMonth()] + " " + c.d.getFullYear() + ", " + (LENGTHS[c.mins] || c.mins + " min");
+// Finished classes since billing was switched on for that student. Only the last 45 days are looked at.
+const billable = sid => classes(-45, 0).filter(c => (!sid || c.s.id === sid) && !c.off && c.end < new Date() && rateOf(c.s) && billOf(c.s).since && c.date >= billOf(c.s).since);
+const toBill = () => billable().filter(c => !own(billedOf(c.s), bkey(c)));
+function billForm(c){
+  const b = billOf(c.s), u = invUrl(), email = String(b.email || "").trim();
+  const line = (label, val, can) => `<div class="bl"><span class="hint">${label}</span><b>${esc(val)}</b>${can ? `<button class="btn sm quiet" data-act="bill-copy" data-id="${esc(val)}">Copy</button>` : ""}</div>`;
+  return `<div class="addc">${line("Send to", email || "No email yet", !!email)}${line("Amount", money(amountFor(c)), true)}${line("For", billLine(c), true)}
+    ${email ? "" : `<p class="hint">Add ${esc(c.s.name)}'s email for invoices on their page, under Invoices.</p>`}
+    ${u ? "" : `<p class="hint">Add the address of your invoicing page under My style, and a button here opens it.</p>`}
+    <div class="actions">${u ? `<a class="btn sm primary" href="${esc(u)}" target="_blank" rel="noopener noreferrer">Open ${esc(invHost() || "invoicing")}</a>` : ""}<button class="btn sm${u ? "" : " primary"}" data-act="bill-done" data-id="${c.key}">Mark as invoiced</button><button class="btn sm quiet" data-act="bill-skip" data-id="${c.key}">No invoice for this class</button><button class="btn sm quiet" data-act="bill-open" data-id="${c.key}">Close</button></div></div>`;
+}
+function billCard(s){
+  const b = billOf(s), d = `data-sid="${s.id}"`, cs = billable(s.id).reverse(), on = fmtDate;
+  const state = c => { const r = billedOf(s)[bkey(c)]; return !r ? `<button class="btn sm primary" data-act="bill-open" data-id="${c.key}">Invoice</button>`
+    : `<span class="hint">${r.skip ? "No invoice" : "Invoiced " + esc(on(r.on))}</span><button class="btn sm quiet" data-act="bill-undo" data-id="${c.key}">Undo</button>`; };
+  return `<div class="card" id="billing"><h2>Invoices</h2>
+    <div class="row"><label class="f">Email for invoices<input type="email" id="b-email" data-bill="email" ${d} value="${esc(b.email || "")}" placeholder="name@example.com" maxlength="200" autocomplete="off"></label>
+      <label class="f">Rate<input id="b-rate" data-bill="rate" ${d} inputmode="decimal" value="${esc(b.rate || "")}" placeholder="50" maxlength="10" autocomplete="off"></label>
+      <label class="f">Charged<select id="b-per" data-bill="per" ${d}><option value="class"${b.per === "hour" ? "" : " selected"}>Per class</option><option value="hour"${b.per === "hour" ? " selected" : ""}>Per hour</option></select></label></div>
+    ${cs.length ? `<div class="needs" style="margin-top:12px">${cs.map(c => `<div class="need"><span><b>${DAYS[c.d.getDay()]} ${c.d.getDate()} ${MONTHS[c.d.getMonth()]}</b>, ${LENGTHS[c.mins] || c.mins + " min"}${(billedOf(s)[bkey(c)] || {}).skip ? "" : ", " + money(+(billedOf(s)[bkey(c)] || {}).amt || amountFor(c))}</span><span class="acts">${state(c)}</span></div>${S.bill === c.key && !own(billedOf(s), bkey(c)) ? billForm(c) : ""}`).join("")}</div>` : ""}
+    <p class="hint">Only you see these; ${esc(s.name)} doesn't. With a rate set, each class from today on is lined up here and on Today once it's over, ready to send from your own invoicing page. kewai sends nothing itself and takes no payment.</p></div>`;
+}
 function inWords(ms){ const m = Math.round(ms / 60000), h = Math.round(m / 60); return m < 1 ? "now" : m < 60 ? "in " + m + " min" : h < 24 ? "in " + h + (h === 1 ? " hour" : " hours") : ""; }
 function icsText(){
   const E = t => String(t).replace(/([\;,])/g, "\\$1").replace(/\n/g, "\\n"), BY = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
@@ -967,6 +1001,7 @@ function viewToday(){
   // What needs doing, one line each: classes to write up, a class within a day with no plan, notes students sent.
   const needs = [];
   due.forEach(c => needs.push(`<div class="need"><span><b>Write up ${esc(c.s.name)}'s class</b> from ${c.n === -1 ? "yesterday" : DAYS[c.d.getDay()] + " " + c.d.getDate() + " " + MONTHS[c.d.getMonth()]}</span><span class="acts"><button class="btn sm primary" data-act="class-sheet" data-id="${c.key}">Write the sheet</button><button class="btn sm quiet" data-act="class-move" data-id="${c.key}">Move</button><button class="btn sm quiet" data-act="class-skip" data-id="${c.key}">Didn't happen</button></span></div>${S.move === c.key ? moveForm(c) : ""}`));
+  toBill().forEach(c => needs.push(`<div class="need"><span><b>Invoice ${esc(c.s.name)}</b> for ${c.n === 0 ? "today" : c.n === -1 ? "yesterday" : DAYS[c.d.getDay()] + " " + c.d.getDate() + " " + MONTHS[c.d.getMonth()]}, ${money(amountFor(c))}</span><span class="acts"><button class="btn sm${S.bill === c.key ? "" : " primary"}" data-act="bill-open" data-id="${c.key}">${S.bill === c.key ? "Close" : "Invoice"}</button></span></div>${S.bill === c.key ? billForm(c) : ""}`));
   all.filter(c => !c.off && c.end > now && c.start - now < 24 * 3600e3 && planned[c.s.id] === c.key && !openPlan(c.s) && !(nx && nx.key === c.key)).forEach(c =>
     needs.push(`<div class="need"><span><b>No plan yet for ${esc(c.s.name)}</b>, ${dayLabel(c.d, c.n).toLowerCase()} at ${fmtTime(c.start)}</span><span class="acts"><button class="btn sm" data-act="class-plan" data-id="${c.s.id}">Plan it</button></span></div>`));
   ss.forEach(s => { const ns = unreadNotes(s.id); if (!ns.length) return;
@@ -1154,6 +1189,7 @@ function viewStudent(){
       <label class="f" style="margin-top:12px">Usual place for in-person classes<input ${b("usual")} data-addr value="${esc(s.usual || "")}" placeholder="Start typing an address or a place" maxlength="300" autocomplete="off"></label>
       <div class="actions"><button class="btn sm" data-act="slot-add" data-id="slots">Add a weekly time</button><button class="btn sm" data-act="slot-add" data-id="extras">Add a one-off class</button></div>
       <p class="hint">These fill your Today page. A class you cancel there only skips that one day. ${esc(s.name)} sees the next class on their side, with the link or the place. An in-person class with no address of its own uses the usual place.</p></div>`}
+    ${s.example ? "" : billCard(s)}
     ${portalCard(s, ls)}
     ${sendCard(s, ls)}
     <div class="card"><h2>Next class</h2>${S.busy && S.busy.prep === s.id ? working("Planning the class…") : `
@@ -1194,6 +1230,10 @@ function viewStyle(){
     <div class="card"><div class="row">${f("tutorName", "Your name", "Joyce")}${f("brand", "Line above the title on sheets", "Mandarin with Joyce")}${f("lang", "Usually explain in", "English")}</div>
       <label class="f">Sign-off at the bottom of sheets<textarea id="st-signoff" data-set="signoff" rows="2" placeholder="下次见！&#10;Joyce">${esc(st.signoff)}</textarea></label>
       <div class="f">Colour on sheets<div class="swatches">${Object.keys(ACCENTS).map(k => `<button class="sw" data-act="accent" data-id="${k}" aria-pressed="${st.accent === k}" aria-label="${k}" style="background:${ACCENTS[k]}"></button>`).join("")}</div></div></div>
+    <div class="card"><h2>Invoices</h2><p class="hint">kewai lines up each finished class with who to bill and how much; you send the invoice from wherever you already do. Set each student's email and rate on their page.</p>
+      <label class="f">Your invoicing page<input id="st-invUrl" data-set="invUrl" type="url" value="${esc(st.invUrl || "")}" placeholder="https://… the page where you write a new invoice" maxlength="500" autocomplete="off"></label>
+      <div class="row"><label class="f">What an invoice is for<input id="st-billWhat" data-set="billWhat" value="${esc(st.billWhat || "")}" placeholder="Mandarin class" maxlength="80"></label><label class="f">Currency<input id="st-cur" data-set="cur" value="${esc(st.cur || "")}" placeholder="$" maxlength="4"></label></div>
+      ${st.invUrl && !invUrl() ? `<p class="err">That address needs to start with https://</p>` : ""}</div>
     <div class="card"><label class="f">How you write to students<textarea id="st-voice" data-set="voice" rows="8" placeholder="Paste two or three real messages you've written to students. Drafts copy your sentence length, your punctuation, how warm or brisk you are, and whether you mix Chinese into your English.">${esc(st.voice)}</textarea></label></div>${window.kehouLocal ? window.kehouLocal.card() : ""}</div>`;
 }
 const VIEWS = { today: viewToday, new: viewNew, sheets: viewSheets, students: viewStudents, student: viewStudent, lesson: viewLesson, import: viewImport, style: viewStyle };
@@ -1345,6 +1385,15 @@ const ACT = {
   "cal-reset"(){ fetch("api/calendar", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: "{}" }).then(r => (r.ok ? r.json() : Promise.reject())).then(j => { S.calKey = j.k; toast("New address made. The old one has stopped working, so subscribe again on your phone."); render(); }, () => toast("Couldn't reset it. Check your connection.")); return "norender"; },
   "cal-copy"(){ const t = "webcal://" + location.host + "/api/calendar?k=" + S.calKey;
     (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => toast("Address copied."), () => toast("Couldn't copy. Use the Subscribe button instead.")); return "norender"; },
+  "bill-open"(key){ S.bill = S.bill === key ? "" : key; },
+  "bill-copy"(v){ (navigator.clipboard ? navigator.clipboard.writeText(String(v || "")) : Promise.reject()).then(() => toast("Copied."), () => toast("Couldn't copy. Select it and copy by hand.")); return "norender"; },
+  "bill-done"(key, skip){ const c = billable().find(c => c.key === key); if (!c) return; const s = c.s, old = isoDay(new Date(Date.now() - 400 * 864e5)), m = {};
+    Object.keys(billedOf(s)).forEach(k => { if (k.slice(0, 10) >= old) m[k] = s.billed[k]; });   // a year or so of history is plenty
+    if (own(m, bkey(c))) { S.bill = ""; return; }                                             // already dealt with: a second tap changes nothing
+    m[bkey(c)] = skip === true ? { on: today(), skip: true } : { on: today(), amt: amountFor(c) }; s.billed = m; save(s.id); S.bill = "";
+    toast(skip === true ? "Left off. Undo it on " + s.name + "'s page." : "Marked as invoiced."); },
+  "bill-skip"(key){ return ACT["bill-done"](key, true); },
+  "bill-undo"(key){ const c = billable().find(c => c.key === key); if (!c || !own(billedOf(c.s), bkey(c))) return; const m = Object.assign({}, c.s.billed); delete m[bkey(c)]; c.s.billed = m; save(c.s.id); toast("Back on the list."); },
   "inbox-open"(sid){ S.studentId = sid; S.view = "student"; window.scrollTo(0, 0); },
   "note-reply"(i){ const el = document.getElementById("rp-" + i), text = ((el && el.value) || "").trim().slice(0, 1000); if (!text) { toast("Write your reply first."); return "norender"; }
     if (setReply(i, { text, seen: true }) === false) return "norender"; toast("Reply sent. They'll see it on their side."); },
@@ -1526,6 +1575,11 @@ document.addEventListener("input", ev => {
   if (el.hasAttribute("data-slot")) { const s = docs[S.studentId], x = s && (s[el.getAttribute("data-slot")] || [])[+el.getAttribute("data-i")]; if (!x) return;
     const f = el.getAttribute("data-f"); x[f] = f === "day" || f === "mins" ? +el.value : f === "place" ? el.value.slice(0, 300) : el.value; if (f === "day") x.since = today(); if (f === "where") { const was = x.place || ""; x.place = x.alt || ""; x.alt = was; } save(s.id); noteZone();
     if (f === "where") render(); return; }
+  if (el.hasAttribute("data-bill")) { const s = docs[el.getAttribute("data-sid")]; if (!s || s.example) return;
+    const f = el.getAttribute("data-bill"), b = s.bill = Object.assign({}, billOf(s));
+    if (f === "email") b.email = el.value.trim().slice(0, 200); else if (f === "rate") b.rate = el.value.replace(/[^0-9.]/g, "").slice(0, 10); else if (f === "per") b.per = el.value === "hour" ? "hour" : "class";
+    if (!b.since && rateOf(s)) b.since = today();
+    save(s.id); if (f === "per") render(); return; }
   if (el.hasAttribute("data-set")) { settings()[el.getAttribute("data-set")] = el.value; save("settings"); return; }
   if (el.hasAttribute("data-sbind")) {
     const s = docs[el.getAttribute("data-sid")]; if (!s) return;
