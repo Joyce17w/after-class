@@ -423,13 +423,17 @@ struct KView: View {
         let n = tutor ? max(0, entry.data?.write ?? 0) : ready
         return ZStack {
             disc
-            if entry.data != nil && (n > 0 || !tutor) {
+            if entry.data != nil {
                 VStack(spacing: -2) {
                     Text("\(n)").font(.system(size: 24, weight: .bold)).lineLimit(1).minimumScaleFactor(0.6)
                     Text(tutor ? "to write" : n == 1 ? "word" : "words").font(.system(size: 10, weight: .semibold)).opacity(0.85)
                 }.padding(.horizontal, 5)
             } else {
-                Text("外").font(.system(size: 30, weight: .medium))
+                // Signed out: the same hello the other widgets show, small enough to fit the circle.
+                VStack(spacing: -1) {
+                    Text("你好").font(.system(size: 19, weight: .bold)).lineLimit(1).minimumScaleFactor(0.7)
+                    Text("sign in").font(.system(size: 10, weight: .semibold)).opacity(0.85)
+                }.padding(.horizontal, 5)
             }
         }
     }

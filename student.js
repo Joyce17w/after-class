@@ -548,7 +548,7 @@ function vMine() {
       ${kewaiNative.canNews ? `<div class="seg"><span>New sheets and replies</span>${b("news", "", "Off", rp.news ? "on" : "")}${b("news", "on", "On", rp.news ? "on" : "")}</div>` : ""}</div>`; }
   if (!D.admin && window.kewaiMaps && D.classes && (D.classes.slots || []).concat(D.classes.extras || []).some((x) => x.where === "person")) h += `<div class="box"><h2>Maps</h2><p class="mut small">Where the place for an in-person class opens.</p>
     <div class="seg"><span>Open places in</span>${kewaiMaps.list.map((m) => `<button data-act="maps" data-id="${m[0]}" aria-pressed="${kewaiMaps.get() === m[0]}">${m[1]}</button>`).join("")}</div></div>`;
-  if (!D.admin && window.kewaiAccent) h += `<div class="box"><h2>My colour</h2><p class="mut small">Pick the colour for your page and its icon. If you've added the page to your home screen, add it again to change the icon there.</p>
+  if (!D.admin && window.kewaiAccent) h += `<div class="box"><h2>My colour</h2><p class="mut small">${window.kewaiNative ? "Pick the colour for your page. Your widgets follow it too." : "Pick the colour for your page and its icon. If you've added the page to your home screen, add it again to change the icon there."}</p>
     <div class="row">${kewaiAccent.list.map((a) => `<button class="sw" data-act="accent" data-id="${a[0]}" aria-pressed="${kewaiAccent.get() === a[0]}" aria-label="${a[1]}" title="${a[1]}" style="--c:${a[2]}"></button>`).join("")}</div></div>`;
   h += `</div>${D.admin ? "" : `<p style="margin-top:18px"><button class="back" data-act="signout">Sign out on this device</button></p>`}`;
   return h;
