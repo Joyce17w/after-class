@@ -286,7 +286,7 @@ function vToday() {
     if (nc) { const d = nc.at, same = iso(d) === today(), tom = iso(d) === iso(new Date(Date.now() + 864e5)), DAYN = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
       const time = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }), link = nc.where !== "person" && /^https:\/\/\S+$/.test(nc.place);
       C.class = `<div class="box"><p class="small mut">Next class</p><h2>${same ? "Today" : tom ? "Tomorrow" : DAYN[d.getDay()] + " " + d.getDate() + " " + MON[d.getMonth()]} at ${esc(time)}</h2>
-        <p>${nc.where === "person" ? "In person" + (nc.place ? " at " + esc(nc.place) : "") : "Online"}, ${nc.mins} minutes${nc.other ? `<span class="mut small"> (shown in your local time)</span>` : ""}</p>
+        <p>${nc.where === "person" ? "In person" + (nc.place ? " at " + esc(nc.place) : "") : /^\s*face\s?time\b/i.test(nc.place || "") ? "On FaceTime" : "Online"}, ${nc.mins} minutes${nc.other ? `<span class="mut small"> (shown in your local time)</span>` : ""}</p>
         <div class="row">${link ? `<a class="btn" href="${esc(nc.place)}" target="_blank" rel="noopener noreferrer">Join the class</a>` : nc.where === "person" && nc.place ? `<button class="btn plain" data-act="map" data-id="${esc(nc.place)}">Open in Maps</button>` : ""}${calLink()}</div></div>`; } }
   if (cs.length) {
     const wk = [], DAY = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];

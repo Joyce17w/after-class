@@ -782,6 +782,9 @@ const knownPlaces = s => { const out = [];
     .forEach(v => { v = String(v || "").replace(/\s+/g, " ").trim(); if (v && !/^https?:\/\//i.test(v) && out.indexOf(v) < 0) out.push(v); });
   return out.slice(0, 4); };
 const lastLink = s => { const x = (s.slots || []).concat(s.extras || []).filter(x => x.where !== "person" && x.place).slice(-1)[0]; return x ? x.place : ""; };
+// An online class can be on FaceTime: the link box holds the word FaceTime, with the student's number or Apple ID after it if the tutor wants a button that starts the call.
+const ftOf = p => { const m = /^\s*face\s?time\b[\s:,-]*(.*)$/i.exec(String(p || "")); if (!m) return null; const v = m[1].trim(), ph = v.replace(/[\s().-]/g, "");
+  return { to: /^\+?\d{5,16}$/.test(ph) ? ph : /^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,80}\.[A-Za-z]{2,}$/.test(v) ? v : "" }; };
 const cut = (t, n) => (t.length > n ? t.slice(0, n - 1).trim() + "…" : t);
 function classes(from, to){
   const out = [], n0 = new Date();
@@ -814,24 +817,33 @@ const billLine = c => (String(settings().billWhat || "").trim() || "Mandarin cla
 // Finished classes since billing was switched on for that student. Only the last 45 days are looked at.
 const billable = sid => classes(-45, 0).filter(c => (!sid || c.s.id === sid) && !c.off && c.end < new Date() && rateOf(c.s) && billOf(c.s).since && c.date >= billOf(c.s).since);
 const toBill = () => billable().filter(c => !own(billedOf(c.s), bkey(c)));
+// How each student pays: an emailed invoice, PayPal, cash, or something else. It decides what the tutor is handed after a class.
+const HOWS = { invoice: "Invoice by email", paypal: "PayPal", cash: "Cash", other: "Another way" };
+const howOf = s => (own(HOWS, billOf(s).how) ? billOf(s).how : "invoice");
+const HOW_DO = { invoice: "Invoice", paypal: "PayPal", cash: "Cash", other: "Payment" };
+const HOW_DONE = { invoice: "Invoiced", paypal: "Requested", cash: "Paid", other: "Paid" };
+const HOW_MARK = { invoice: "Mark as invoiced", paypal: "Mark as requested", cash: "Mark as paid", other: "Mark as paid" };
+const paypalName = () => { const m = /^(?:(?:https?:\/\/)?(?:www\.)?paypal\.me\/)?@?([A-Za-z0-9]{1,20})\/?$/i.exec(String(settings().paypal || "").trim()); return m ? m[1] : ""; };
 function billForm(c){
-  const b = billOf(c.s), u = invUrl(), email = String(b.email || "").trim();
+  const b = billOf(c.s), how = howOf(c.s), u = how === "invoice" ? invUrl() : "", email = String(b.email || "").trim(), amt = amountFor(c), pp = how === "paypal" ? paypalName() : "";
   const line = (label, val, can) => `<div class="bl"><span class="hint">${label}</span><b>${esc(val)}</b>${can ? `<button class="btn sm quiet" data-act="bill-copy" data-id="${esc(val)}">Copy</button>` : ""}</div>`;
-  return `<div class="addc">${line("Send to", email || "No email yet", !!email)}${line("Amount", money(amountFor(c)), true)}${line("For", billLine(c), true)}
-    ${email ? "" : `<p class="hint">Add ${esc(c.s.name)}'s email for invoices on their page, under Invoices.</p>`}
-    ${u ? "" : `<p class="hint">Add the address of your invoicing page under My style, and a button here opens it.</p>`}
-    <div class="actions">${u ? `<a class="btn sm primary" href="${esc(u)}" target="_blank" rel="noopener noreferrer">Open ${esc(invHost() || "invoicing")}</a>` : ""}<button class="btn sm${u ? "" : " primary"}" data-act="bill-done" data-id="${c.key}">Mark as invoiced</button><button class="btn sm quiet" data-act="bill-skip" data-id="${c.key}">No invoice for this class</button><button class="btn sm quiet" data-act="bill-open" data-id="${c.key}">Close</button></div></div>`;
+  return `<div class="addc">${how === "invoice" || (how === "paypal" && email) ? line("Send to", email || "No email yet", !!email) : ""}${line("Amount", money(amt), how !== "cash")}${how === "cash" ? "" : line("For", billLine(c), true)}${pp ? line("Link", "https://paypal.me/" + pp + "/" + amt, true) : ""}
+    ${how === "invoice" && !email ? `<p class="hint">Add ${esc(c.s.name)}'s email on their page, under Getting paid.</p>` : ""}
+    ${how === "invoice" && !u ? `<p class="hint">Add the address of your invoicing page under My style, and a button here opens it.</p>` : ""}
+    ${how === "paypal" ? `<p class="hint">${pp ? "Send " + esc(c.s.name) + " that link and it opens PayPal with the amount filled in." : "Add your PayPal.me name under My style and a ready-made payment link shows here."}</p>` : ""}
+    <div class="actions">${u ? `<a class="btn sm primary" href="${esc(u)}" target="_blank" rel="noopener noreferrer">Open ${esc(invHost() || "invoicing")}</a>` : ""}<button class="btn sm${u ? "" : " primary"}" data-act="bill-done" data-id="${c.key}">${HOW_MARK[how]}</button><button class="btn sm quiet" data-act="bill-skip" data-id="${c.key}">No charge for this class</button><button class="btn sm quiet" data-act="bill-open" data-id="${c.key}">Close</button></div></div>`;
 }
 function billCard(s){
-  const b = billOf(s), d = `data-sid="${s.id}"`, cs = billable(s.id).reverse(), on = fmtDate;
-  const state = c => { const r = billedOf(s)[bkey(c)]; return !r ? `<button class="btn sm primary" data-act="bill-open" data-id="${c.key}">Invoice</button>`
-    : `<span class="hint">${r.skip ? "No invoice" : "Invoiced " + esc(on(r.on))}</span><button class="btn sm quiet" data-act="bill-undo" data-id="${c.key}">Undo</button>`; };
-  return `<div class="card" id="billing"><h2>Invoices</h2>
-    <div class="row"><label class="f">Email for invoices<input type="email" id="b-email" data-bill="email" ${d} value="${esc(b.email || "")}" placeholder="name@example.com" maxlength="200" autocomplete="off"></label>
+  const b = billOf(s), how = howOf(s), d = `data-sid="${s.id}"`, cs = billable(s.id).reverse();
+  const state = c => { const r = billedOf(s)[bkey(c)]; return !r ? `<button class="btn sm${S.bill === c.key ? "" : " primary"}" data-act="bill-open" data-id="${c.key}">${S.bill === c.key ? "Close" : HOW_DO[how]}</button>`
+    : `<span class="hint">${r.skip ? "No charge" : (HOW_DONE[r.how] || "Invoiced") + " " + esc(fmtDate(r.on))}</span><button class="btn sm quiet" data-act="bill-undo" data-id="${c.key}">Undo</button>`; };
+  return `<div class="card" id="billing"><h2>Getting paid</h2>
+    <div class="row"><label class="f">How ${esc(s.name)} pays<select id="b-how" data-bill="how" ${d}>${opts(HOWS, how)}</select></label>
       <label class="f">Rate<input id="b-rate" data-bill="rate" ${d} inputmode="decimal" value="${esc(b.rate || "")}" placeholder="50" maxlength="10" autocomplete="off"></label>
-      <label class="f">Charged<select id="b-per" data-bill="per" ${d}><option value="class"${b.per === "hour" ? "" : " selected"}>Per class</option><option value="hour"${b.per === "hour" ? " selected" : ""}>Per hour</option></select></label></div>
+      <label class="f">Charged<select id="b-per" data-bill="per" ${d}><option value="class"${b.per === "hour" ? "" : " selected"}>Per class</option><option value="hour"${b.per === "hour" ? " selected" : ""}>Per hour</option></select></label>
+      ${how === "invoice" || how === "paypal" ? `<label class="f">${how === "invoice" ? "Email for invoices" : "Their PayPal email, if you want it handy"}<input type="email" id="b-email" data-bill="email" ${d} value="${esc(b.email || "")}" placeholder="name@example.com" maxlength="200" autocomplete="off"></label>` : ""}</div>
     ${cs.length ? `<div class="needs" style="margin-top:12px">${cs.map(c => `<div class="need"><span><b>${DAYS[c.d.getDay()]} ${c.d.getDate()} ${MONTHS[c.d.getMonth()]}</b>, ${LENGTHS[c.mins] || c.mins + " min"}${(billedOf(s)[bkey(c)] || {}).skip ? "" : ", " + money(+(billedOf(s)[bkey(c)] || {}).amt || amountFor(c))}</span><span class="acts">${state(c)}</span></div>${S.bill === c.key && !own(billedOf(s), bkey(c)) ? billForm(c) : ""}`).join("")}</div>` : ""}
-    <p class="hint">Only you see these; ${esc(s.name)} doesn't. With a rate set, each class from today on is lined up here and on Today once it's over, ready to send from your own invoicing page. kewai sends nothing itself and takes no payment.</p></div>`;
+    <p class="hint">${rateOf(s) ? "" : "Leave the rate empty and kewai stays out of it for " + esc(s.name) + ". "}Only you see this. With a rate set, each class from today on is lined up here and on Today once it's over. kewai sends nothing itself and takes no payment.</p></div>`;
 }
 function inWords(ms){ const m = Math.round(ms / 60000), h = Math.round(m / 60); return m < 1 ? "now" : m < 60 ? "in " + m + " min" : h < 24 ? "in " + h + (h === 1 ? " hour" : " hours") : ""; }
 function icsText(){
@@ -967,7 +979,7 @@ function viewToday(){
     <button class="btn sm primary" data-act="class-move-save" data-id="${c.key}">Move it</button><button class="btn sm quiet" data-act="class-move" data-id="">Never mind</button></div>`;
   const placeChips = (s, act, cur) => { const ps = knownPlaces(s); return ps.length ? `<div class="chips"><span class="hint">Places you've used</span>${ps.map((v, i) => `<button class="pick" data-act="${act}" data-id="${i}" aria-pressed="${cur === v}" title="${esc(v)}">${esc(cut(v, 34))}${v === String(s.usual || "").replace(/\s+/g, " ").trim() ? " (usual)" : ""}</button>`).join("")}</div>` : ""; };
   const placeForm = c => { const person = c.where === "person";
-    return `<div class="addc"><label class="f">${person ? "Where you're meeting " + esc(c.s.name) + " this time" : "Meeting link for this class"}<input id="pl-in" data-pl${person ? " data-addr" : ""} value="${esc(S.placeVal || "")}" placeholder="${person ? (c.s.usual ? "Usual place: " + esc(c.s.usual) : "Address or name of the place") : "Meeting link"}" maxlength="300" autocomplete="off"></label>
+    return `<div class="addc"><label class="f">${person ? "Where you're meeting " + esc(c.s.name) + " this time" : "Meeting link for this class"}<input id="pl-in" data-pl${person ? " data-addr" : ""} value="${esc(S.placeVal || "")}" placeholder="${person ? (c.s.usual ? "Usual place: " + esc(c.s.usual) : "Address or name of the place") : "Paste the link, or type FaceTime"}" maxlength="300" autocomplete="off"></label>
       ${person ? placeChips(c.s, "pl-pick", S.placeVal || "") : ""}
       ${c.xid ? "" : `<p class="hint">Only this class changes. ${person && c.s.usual ? "Leave it empty to meet at the usual place." : "Your weekly time stays as it is."}</p>`}
       <div class="actions"><button class="btn sm primary" data-act="class-place-save" data-id="${c.key}">Save</button><button class="btn sm quiet" data-act="class-place" data-id="">Never mind</button></div></div>`; };
@@ -985,16 +997,16 @@ function viewToday(){
         <span class="chip${c.n === 0 ? " today" : ""}${same ? " same" : ""}" aria-hidden="${same}"><small>${DAYS[c.d.getDay()].slice(0, 3)}</small><b>${c.d.getDate()}</b></span>
         <span class="m"><b>${esc(c.s.name)}</b><span>${c.n === 0 ? "Today, " : c.n === 1 ? "Tomorrow, " : c.n > 7 ? MONTHS[c.d.getMonth()] + ", " : ""}${fmtTime(c.start)}, ${LENGTHS[c.mins] || c.mins + " min"}${c.where === "person" ? ", in person" : ""}${c.xid ? ", one-off" : ""}</span></span>
         ${state ? `<span class="tag${state === "To write up" || state === "On now" ? " pen" : ""}">${state}</span>` : ""}${ico("chev")}</button>
-      ${open && !c.off && !over ? `<p class="hint" style="padding:0 0 8px 56px">${c.where === "person" ? "In person" + (c.place ? " at " + esc(c.place) : ", no place yet") : "Online" + (c.place ? "" : ", no link yet")}</p>` : ""}
+      ${open && !c.off && !over ? `<p class="hint" style="padding:0 0 8px 56px">${c.where === "person" ? "In person" + (c.place ? " at " + esc(c.place) : ", no place yet") : (ftOf(c.place) ? "On FaceTime" : "Online" + (c.place ? "" : ", no link yet"))}</p>` : ""}
       ${open && !c.off && !over && !live ? moveForm(c, true) : ""}
       ${open ? `<div class="ara">${acts(c)}<button class="btn sm quiet" data-act="student" data-id="${c.s.id}">${esc(c.s.name)}'s page</button></div>${S.move === c.key && !c.off && !(over && done) ? moveForm(c) : ""}${placing && !c.off && !over ? placeForm(c) : ""}` : ""}</div>`;
   };
   // The next class leads the page: who, when, and the one thing to do about it.
   const live = nx && nx.start <= now, nxPlan = nx ? openPlan(nx.s) : null, when = !nx ? "" : live ? "Until " + fmtTime(nx.end) : (nx.n === 0 ? "Today" : dayLabel(nx.d, nx.n)) + " at " + fmtTime(nx.start);
   const hero = !nx ? "" : `<div class="heroT${live ? " live" : ""}"><button class="hgo" data-act="${nxPlan ? "lesson" : "student"}" data-id="${nxPlan ? nxPlan.id : nx.s.id}" aria-label="${nxPlan ? "Open the plan for " + esc(nx.s.name) + "'s class" : "Open " + esc(nx.s.name) + "'s page"}"><span class="lab">${live ? "On now" : "Next class"}</span>
-      <span class="hw">${ini(nx.s)}<span class="grow"><b>${esc(nx.s.name)}</b><span>${when}${!live && inWords(nx.start - now) ? ", " + inWords(nx.start - now) : ""}</span><span>${nx.where === "person" ? "In person" + (nx.place ? " at " + esc(nx.place) : "") : "Online"}</span></span>${ico("chev")}</span></button>
+      <span class="hw">${ini(nx.s)}<span class="grow"><b>${esc(nx.s.name)}</b><span>${when}${!live && inWords(nx.start - now) ? ", " + inWords(nx.start - now) : ""}</span><span>${nx.where === "person" ? "In person" + (nx.place ? " at " + esc(nx.place) : "") : ftOf(nx.place) ? "On FaceTime" : "Online"}</span></span>${ico("chev")}</span></button>
       <div class="actions">${live ? `<button class="btn primary" data-act="class-sheet" data-id="${nx.key}">Write the sheet</button>` : nxPlan ? `<button class="btn primary" data-act="lesson" data-id="${nxPlan.id}">Open the plan</button>` : `<button class="btn primary" data-act="class-plan" data-id="${nx.s.id}">Plan this class</button>`}
-        ${nx.where !== "person" && /^https:\/\/\S+$/.test(nx.place) ? `<a class="btn" href="${esc(nx.place)}" target="_blank" rel="noopener noreferrer">Join</a>` : nx.where === "person" && nx.place ? `<button class="btn" data-act="map" data-id="${esc(nx.place)}">Map</button>` : ""}
+        ${nx.where !== "person" && /^https:\/\/\S+$/.test(nx.place) ? `<a class="btn" href="${esc(nx.place)}" target="_blank" rel="noopener noreferrer">Join</a>` : nx.where !== "person" && ftOf(nx.place) && ftOf(nx.place).to ? `<a class="btn" href="facetime://${esc(ftOf(nx.place).to)}">Start FaceTime</a>` : nx.where === "person" && nx.place ? `<button class="btn" data-act="map" data-id="${esc(nx.place)}">Map</button>` : ""}
         <button class="btn" data-act="class-move-hero" data-id="${nx.key}">Move</button>${placeBtn(nx, true)}${live ? "" : `<button class="btn" data-act="class-skip" data-id="${nx.key}">${nx.xid ? "Remove" : "Cancel"}</button>`}<button class="btn quiet" data-act="student" data-id="${nx.s.id}">${esc(nx.s.name)}'s page</button></div>
       ${S.move === nx.key && S.moveAt === "hero" ? moveForm(nx) : ""}${S.placeFor === nx.key && S.placeAt === "hero" ? placeForm(nx) : ""}</div>`;
   const anyTimes = ss.some(hasSchedule), unset = ss.filter(s => !hasSchedule(s));
@@ -1004,7 +1016,7 @@ function viewToday(){
   const owed = {}; due.forEach(c => { owed[c.key] = { c, write: true }; }); toBill().forEach(c => { (owed[c.key] = owed[c.key] || { c }).bill = true; });
   Object.keys(owed).map(k => owed[k]).sort((a, b) => a.c.start - b.c.start).forEach(o => { const c = o.c, more = S.needMore === c.key, billing = S.bill === c.key;
     needs.push(`<div class="need"><span class="nw">${ini(c.s)}<span><b>${esc(c.s.name)}</b><span class="hint">${c.n === 0 ? "Today" : c.n === -1 ? "Yesterday" : DAYS[c.d.getDay()].slice(0, 3) + " " + c.d.getDate() + " " + MONTHS[c.d.getMonth()]}, ${LENGTHS[c.mins] || c.mins + " min"}</span></span></span>
-      <span class="acts">${o.write ? `<button class="btn sm primary" data-act="class-sheet" data-id="${c.key}">Write the sheet</button>` : ""}${o.bill ? `<button class="btn sm${o.write || billing ? "" : " primary"}" data-act="bill-open" data-id="${c.key}" aria-expanded="${billing}">${billing ? "Close" : "Invoice " + money(amountFor(c))}</button>` : ""}${!o.write ? "" : more ? `<button class="btn sm quiet" data-act="class-move" data-id="${c.key}">Move</button><button class="btn sm quiet" data-act="class-skip" data-id="${c.key}">Didn't happen</button>` : `<button class="btn sm quiet" data-act="need-more" data-id="${c.key}" aria-label="More for ${esc(c.s.name)}'s class">More</button>`}</span></div>${S.move === c.key ? moveForm(c) : ""}${billing && o.bill ? billForm(c) : ""}`); });
+      <span class="acts">${o.write ? `<button class="btn sm primary" data-act="class-sheet" data-id="${c.key}">Write the sheet</button>` : ""}${o.bill ? `<button class="btn sm${o.write || billing ? "" : " primary"}" data-act="bill-open" data-id="${c.key}" aria-expanded="${billing}">${billing ? "Close" : HOW_DO[howOf(c.s)] + " " + money(amountFor(c))}</button>` : ""}${!o.write ? "" : more ? `<button class="btn sm quiet" data-act="class-move" data-id="${c.key}">Move</button><button class="btn sm quiet" data-act="class-skip" data-id="${c.key}">Didn't happen</button>` : `<button class="btn sm quiet" data-act="need-more" data-id="${c.key}" aria-label="More for ${esc(c.s.name)}'s class">More</button>`}</span></div>${S.move === c.key ? moveForm(c) : ""}${billing && o.bill ? billForm(c) : ""}`); });
   all.filter(c => !c.off && c.end > now && c.start - now < 24 * 3600e3 && planned[c.s.id] === c.key && !openPlan(c.s) && !(nx && nx.key === c.key)).forEach(c =>
     needs.push(`<div class="need"><span><b>No plan yet for ${esc(c.s.name)}</b>, ${dayLabel(c.d, c.n).toLowerCase()} at ${fmtTime(c.start)}</span><span class="acts"><button class="btn sm" data-act="class-plan" data-id="${c.s.id}">Plan it</button></span></div>`));
   ss.forEach(s => { const ns = unreadNotes(s.id); if (!ns.length) return;
@@ -1013,7 +1025,7 @@ function viewToday(){
   const ac = S.ac || (S.ac = { who: ss[0] ? ss[0].id : "", mins: "50", where: "online", date: today(), time: "16:00", place: ss[0] ? lastLink(ss[0]) : "", usual: false });
   const acS = docs[ac.who] || ss[0] || {}, acP = ac.where === "person";
   const addForm = `<div class="addc"><div class="g"><label class="f">Student<select id="ac-who" data-ac="who">${ss.map(s => `<option value="${s.id}"${s.id === ac.who ? " selected" : ""}>${esc(s.name)}</option>`).join("")}</select></label><label class="f">Length<select id="ac-mins" data-ac="mins">${opts(LENGTHS, String(ac.mins))}</select></label><label class="f">How<select id="ac-where" data-ac="where"><option value="online"${acP ? "" : " selected"}>Online</option><option value="person"${acP ? " selected" : ""}>In person</option></select></label><label class="f">Day<input type="date" id="ac-date" data-ac="date" min="${today()}" value="${esc(ac.date)}"></label><label class="f">Time<input type="time" id="ac-time" data-ac="time" value="${esc(ac.time)}"></label></div>
-    <label class="f">${acP ? "Where" : "Meeting link"}<input id="ac-place" data-ac="place"${acP ? " data-addr" : ""} value="${esc(ac.place || "")}" placeholder="${acP ? (acS.usual ? "Usual place: " + esc(acS.usual) : "Address or name of the place") : "Paste the link, or leave it for later"}" maxlength="300" autocomplete="off"></label>
+    <label class="f">${acP ? "Where" : "Meeting link"}<input id="ac-place" data-ac="place"${acP ? " data-addr" : ""} value="${esc(ac.place || "")}" placeholder="${acP ? (acS.usual ? "Usual place: " + esc(acS.usual) : "Address or name of the place") : "Paste the link, or type FaceTime"}" maxlength="300" autocomplete="off"></label>
     ${acP ? placeChips(acS, "ac-place", ac.place || "") : ""}
     ${acP ? `<label style="display:flex;gap:10px;align-items:center"><input type="checkbox" id="ac-usual" data-ac="usual"${ac.usual ? " checked" : ""} style="width:18px;height:18px;flex:none">Make this ${esc(acS.name || "their")}${acS.name ? "'s" : ""} usual place from now on</label>${acS.usual ? `<p class="hint">Leave Where empty to meet at the usual place.</p>` : ""}` : ""}
     <div class="actions"><button class="btn sm primary" data-act="class-add-save">Add it</button><button class="btn sm quiet" data-act="class-add">Never mind</button></div></div>`;
@@ -1178,10 +1190,10 @@ function viewStudent(){
       <p class="hint">Changes save as you type.</p></div>`}
     ${s.example ? "" : `<div class="card" id="times"><h2>Class times</h2>
       ${(s.slots || []).map((x, i) => `<div class="slot"><select data-slot="slots" data-i="${i}" data-f="day" aria-label="Day">${DAYS.map((d, n) => `<option value="${n}"${+x.day === n ? " selected" : ""}>Every ${d}</option>`).join("")}</select>
-        <input type="time" data-slot="slots" data-i="${i}" data-f="time" value="${esc(x.time)}" aria-label="Start time"><select data-slot="slots" data-i="${i}" data-f="mins" aria-label="Length">${opts(LENGTHS, String(x.mins))}</select><select data-slot="slots" data-i="${i}" data-f="where" aria-label="Online or in person"><option value="online"${x.where !== "person" ? " selected" : ""}>Online</option><option value="person"${x.where === "person" ? " selected" : ""}>In person</option></select><input data-slot="slots" data-i="${i}" data-f="place"${x.where === "person" ? " data-addr" : ""} value="${esc(x.place || "")}" placeholder="${x.where === "person" ? esc(s.usual || "Street address") : "Meeting link"}" aria-label="${x.where === "person" ? "Where you meet" : "Meeting link"}" maxlength="300" autocomplete="off" style="flex:1 1 ${x.where === "person" ? "calc(100% - 40px)" : "110px"}">
+        <input type="time" data-slot="slots" data-i="${i}" data-f="time" value="${esc(x.time)}" aria-label="Start time"><select data-slot="slots" data-i="${i}" data-f="mins" aria-label="Length">${opts(LENGTHS, String(x.mins))}</select><select data-slot="slots" data-i="${i}" data-f="where" aria-label="Online or in person"><option value="online"${x.where !== "person" ? " selected" : ""}>Online</option><option value="person"${x.where === "person" ? " selected" : ""}>In person</option></select><input data-slot="slots" data-i="${i}" data-f="place"${x.where === "person" ? " data-addr" : ""} value="${esc(x.place || "")}" placeholder="${x.where === "person" ? esc(s.usual || "Street address") : "Link, or type FaceTime"}" aria-label="${x.where === "person" ? "Where you meet" : "Meeting link"}" maxlength="300" autocomplete="off" style="flex:1 1 ${x.where === "person" ? "calc(100% - 40px)" : "110px"}">
         <button class="x" data-act="slot-del" data-id="slots.${i}" aria-label="Remove this class time">×</button></div>`).join("")}
       ${(s.extras || []).map((x, i) => x.date < today() ? "" : `<div class="slot"><input type="date" data-slot="extras" data-i="${i}" data-f="date" value="${esc(x.date)}" aria-label="Date">
-        <input type="time" data-slot="extras" data-i="${i}" data-f="time" value="${esc(x.time)}" aria-label="Start time"><select data-slot="extras" data-i="${i}" data-f="mins" aria-label="Length">${opts(LENGTHS, String(x.mins))}</select><select data-slot="extras" data-i="${i}" data-f="where" aria-label="Online or in person"><option value="online"${x.where !== "person" ? " selected" : ""}>Online</option><option value="person"${x.where === "person" ? " selected" : ""}>In person</option></select><input data-slot="extras" data-i="${i}" data-f="place"${x.where === "person" ? " data-addr" : ""} value="${esc(x.place || "")}" placeholder="${x.where === "person" ? esc(s.usual || "Street address") : "Meeting link"}" aria-label="${x.where === "person" ? "Where you meet" : "Meeting link"}" maxlength="300" autocomplete="off" style="flex:1 1 ${x.where === "person" ? "calc(100% - 40px)" : "110px"}">
+        <input type="time" data-slot="extras" data-i="${i}" data-f="time" value="${esc(x.time)}" aria-label="Start time"><select data-slot="extras" data-i="${i}" data-f="mins" aria-label="Length">${opts(LENGTHS, String(x.mins))}</select><select data-slot="extras" data-i="${i}" data-f="where" aria-label="Online or in person"><option value="online"${x.where !== "person" ? " selected" : ""}>Online</option><option value="person"${x.where === "person" ? " selected" : ""}>In person</option></select><input data-slot="extras" data-i="${i}" data-f="place"${x.where === "person" ? " data-addr" : ""} value="${esc(x.place || "")}" placeholder="${x.where === "person" ? esc(s.usual || "Street address") : "Link, or type FaceTime"}" aria-label="${x.where === "person" ? "Where you meet" : "Meeting link"}" maxlength="300" autocomplete="off" style="flex:1 1 ${x.where === "person" ? "calc(100% - 40px)" : "110px"}">
         <button class="x" data-act="slot-del" data-id="extras.${i}" aria-label="Remove this class">×</button></div>`).join("")}
       <label class="f" style="margin-top:12px">Usual place for in-person classes<input ${b("usual")} data-addr value="${esc(s.usual || "")}" placeholder="Start typing an address or a place" maxlength="300" autocomplete="off"></label>
       <div class="actions"><button class="btn sm" data-act="slot-add" data-id="slots">Add a weekly time</button><button class="btn sm" data-act="slot-add" data-id="extras">Add a one-off class</button></div>
@@ -1237,10 +1249,12 @@ function viewStyle(){
       <label class="f">Sign-off at the bottom of sheets<textarea id="st-signoff" data-set="signoff" rows="2" placeholder="下次见！&#10;Joyce">${esc(st.signoff)}</textarea></label>
       <div class="f">Colour on sheets<div class="swatches">${Object.keys(ACCENTS).map(k => `<button class="sw" data-act="accent" data-id="${k}" aria-pressed="${st.accent === k}" aria-label="${k}" style="background:${ACCENTS[k]}"></button>`).join("")}</div></div></div>
     ${calCard()}
-    <div class="card"><h2>Invoices</h2><p class="hint">kewai lines up each finished class with who to bill and how much; you send the invoice from wherever you already do. Set each student's email and rate on their page.</p>
-      <label class="f">Your invoicing page<input id="st-invUrl" data-set="invUrl" type="url" value="${esc(st.invUrl || "")}" placeholder="https://… the page where you write a new invoice" maxlength="500" autocomplete="off"></label>
-      <div class="row"><label class="f">What an invoice is for<input id="st-billWhat" data-set="billWhat" value="${esc(st.billWhat || "")}" placeholder="Mandarin class" maxlength="80"></label><label class="f">Currency<input id="st-cur" data-set="cur" value="${esc(st.cur || "")}" placeholder="$" maxlength="4"></label></div>
-      ${st.invUrl && !invUrl() ? `<p class="err">That address needs to start with https://</p>` : ""}</div>
+    <div class="card"><h2>Getting paid</h2><p class="hint">After each class kewai hands you who owes what, ready to send the way that student pays. Set how each student pays, and their rate, on their page. Everything here is optional.</p>
+      <label class="f">Your invoicing page, for students you invoice<input id="st-invUrl" data-set="invUrl" type="url" value="${esc(st.invUrl || "")}" placeholder="https://… the page where you write a new invoice" maxlength="500" autocomplete="off"></label>
+      ${st.invUrl && !invUrl() ? `<p class="err">That address needs to start with https://</p>` : ""}
+      <label class="f">Your PayPal.me name, for students who pay by PayPal<input id="st-paypal" data-set="paypal" value="${esc(st.paypal || "")}" placeholder="paypal.me/yourname" maxlength="60" autocomplete="off"></label>
+      ${st.paypal && !paypalName() ? `<p class="err">That should look like paypal.me/yourname</p>` : ""}
+      <div class="row"><label class="f">What the charge is for<input id="st-billWhat" data-set="billWhat" value="${esc(st.billWhat || "")}" placeholder="Mandarin class" maxlength="80"></label><label class="f">Currency<input id="st-cur" data-set="cur" value="${esc(st.cur || "")}" placeholder="$" maxlength="4"></label></div></div>
     <div class="card"><label class="f">How you write to students<textarea id="st-voice" data-set="voice" rows="8" placeholder="Paste two or three real messages you've written to students. Drafts copy your sentence length, your punctuation, how warm or brisk you are, and whether you mix Chinese into your English.">${esc(st.voice)}</textarea></label></div>${window.kehouLocal ? window.kehouLocal.card() : ""}</div>`;
 }
 const VIEWS = { today: viewToday, new: viewNew, sheets: viewSheets, students: viewStudents, student: viewStudent, lesson: viewLesson, import: viewImport, style: viewStyle };
@@ -1398,8 +1412,8 @@ const ACT = {
   "bill-done"(key, skip){ const c = billable().find(c => c.key === key); if (!c) return; const s = c.s, old = isoDay(new Date(Date.now() - 400 * 864e5)), m = {};
     Object.keys(billedOf(s)).forEach(k => { if (k.slice(0, 10) >= old) m[k] = s.billed[k]; });   // a year or so of history is plenty
     if (own(m, bkey(c))) { S.bill = ""; return; }                                             // already dealt with: a second tap changes nothing
-    m[bkey(c)] = skip === true ? { on: today(), skip: true } : { on: today(), amt: amountFor(c) }; s.billed = m; save(s.id); S.bill = "";
-    toast(skip === true ? "Left off. Undo it on " + s.name + "'s page." : "Marked as invoiced."); },
+    m[bkey(c)] = skip === true ? { on: today(), skip: true } : { on: today(), amt: amountFor(c), how: howOf(s) }; s.billed = m; save(s.id); S.bill = "";
+    toast(skip === true ? "No charge. Undo it on " + s.name + "'s page." : HOW_DONE[howOf(s)] + ". Undo it on " + s.name + "'s page."); },
   "bill-skip"(key){ return ACT["bill-done"](key, true); },
   "bill-undo"(key){ const c = billable().find(c => c.key === key); if (!c || !own(billedOf(c.s), bkey(c))) return; const m = Object.assign({}, c.s.billed); delete m[bkey(c)]; c.s.billed = m; save(c.s.id); toast("Back on the list."); },
   "inbox-open"(sid){ S.studentId = sid; S.view = "student"; window.scrollTo(0, 0); },
@@ -1585,9 +1599,9 @@ document.addEventListener("input", ev => {
     if (f === "where") render(); return; }
   if (el.hasAttribute("data-bill")) { const s = docs[el.getAttribute("data-sid")]; if (!s || s.example) return;
     const f = el.getAttribute("data-bill"), b = s.bill = Object.assign({}, billOf(s));
-    if (f === "email") b.email = el.value.trim().slice(0, 200); else if (f === "rate") b.rate = el.value.replace(/[^0-9.]/g, "").slice(0, 10); else if (f === "per") b.per = el.value === "hour" ? "hour" : "class";
+    if (f === "email") b.email = el.value.trim().slice(0, 200); else if (f === "rate") b.rate = el.value.replace(/[^0-9.]/g, "").slice(0, 10); else if (f === "per") b.per = el.value === "hour" ? "hour" : "class"; else if (f === "how") b.how = own(HOWS, el.value) ? el.value : "invoice";
     if (!b.since && rateOf(s)) b.since = today();
-    save(s.id); if (f === "per") render(); return; }
+    save(s.id); if (f === "per" || f === "how") render(); return; }
   if (el.hasAttribute("data-set")) { settings()[el.getAttribute("data-set")] = el.value; save("settings"); return; }
   if (el.hasAttribute("data-sbind")) {
     const s = docs[el.getAttribute("data-sid")]; if (!s) return;
