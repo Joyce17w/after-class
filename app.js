@@ -755,7 +755,8 @@ async function exportAs(kind){
 /* ---------- rendering ---------- */
 let toastT;
 function toast(t){ const el = $("#toast"); el.textContent = t; el.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { el.hidden = true; }, 2600); }
-const ICON = { plus: '<path d="M8 3v10M3 8h10"/>', sheets: '<path d="M4 2h6l3 3v9H4z"/><path d="M10 2v3h3"/>',
+const ICON = { clock: '<circle cx="8" cy="8" r="5.500"/><path d="M8 5v3l2 1.500"/>', pay: '<rect x="2" y="4" width="12" height="8" rx="1.500"/><circle cx="8" cy="8" r="1.800"/>',
+  look: '<circle cx="8" cy="8" r="5.500"/><path d="M8 2.500v11M8 5a3 3 0 010 6"/>', user: '<circle cx="8" cy="5.500" r="2.500"/><path d="M3 13.500c.600-2.600 2.600-4 5-4s4.400 1.400 5 4"/>', plus: '<path d="M8 3v10M3 8h10"/>', sheets: '<path d="M4 2h6l3 3v9H4z"/><path d="M10 2v3h3"/>',
   students: '<circle cx="6" cy="5.5" r="2.5"/><path d="M1.5 13.5c.4-2.6 2.2-4 4.5-4s4.100 1.400 4.500 4"/><path d="M11 3.300a2.300 2.300 0 0 1 0 4.400M12.300 9.800c1.300.5 2 1.700 2.200 3.200"/>',
   import: '<path d="M8 2v8M5 7l3 3 3-3M3 13.500h10"/>', style: '<path d="M2.500 5h5M11.500 5h2M2.500 11h2M8.500 11h5"/><circle cx="9.500" cy="5" r="1.800"/><circle cx="6.500" cy="11" r="1.800"/>',
   eye: '<path d="M1.5 8S4 3.5 8 3.500 14.500 8 14.500 8 12 12.500 8 12.500 1.500 8 1.500 8z"/><circle cx="8" cy="8" r="2"/>',
@@ -1289,28 +1290,34 @@ function viewStyle(){
   const cal = calBody();
   // Each part of Settings is one line that opens; only one is open at a time, so the page stays a short list.
   const parts = [
-    ["sheets", "Sheets and drafts", "Your name, sign-off and colour on sheets, and how drafts sound",
+    ["sheets", "Sheets and drafts", "sheets", 215,
       setRow("On every sheet", "", `<div class="row">${f("tutorName", "Your name", "Joyce")}${f("brand", "Line above the title", "Mandarin with Joyce")}${f("lang", "Usually explain in", "English")}</div>
         <label class="f">Sign-off at the bottom<textarea id="st-signoff" data-set="signoff" rows="2" placeholder="下次见！&#10;Joyce">${esc(st.signoff)}</textarea></label>
         <div class="f">Colour<div class="swatches">${Object.keys(ACCENTS).map(k => `<button class="sw" data-act="accent" data-id="${k}" aria-pressed="${st.accent === k}" aria-label="${k}" style="background:${ACCENTS[k]}"></button>`).join("")}</div></div>`)
       + setRow("How you write to students", "Paste two or three real messages you've sent. Drafts copy your sentence length, punctuation and warmth. Without it, drafts follow sheets you've already edited.",
         `<textarea id="st-voice" data-set="voice" rows="6" aria-label="How you write to students" placeholder="Hi Bill! Great work today…">${esc(st.voice)}</textarea>`)],
-    ["classes", "Classes", [N ? "Reminders" : "", cal ? "calendar" : "", window.kewaiMaps ? "maps" : ""].filter(Boolean).join(", ").replace(/^./, c => c.toUpperCase()),
+    ["classes", "Classes", "clock", 18,
       (N ? setRow("Remind me before a class", "", picks("remind", [[0, "Off"], [15, "15 minutes"], [30, "30 minutes"], [60, "An hour"]], v => N.prefs().lead === v))
         + (N.canNews ? setRow("Tell me when a student sends something", "Notifications are set on each device separately.", picks("remind-news", [["0", "Off"], ["1", "On"]], v => N.prefs().news === (v === "1"))) : "") : "")
       + cal + (window.kewaiMaps ? setRow("Open addresses in", "", picks("app-maps", kewaiMaps.list, v => kewaiMaps.get() === v)) : "")],
-    ["pay", "Getting paid", "Your invoicing page, PayPal and currency",
+    ["pay", "Getting paid", "pay", 150,
       setRow("Invoices", "For students you invoice: the page where you write a new invoice. A button after class opens it.", `<input id="st-invUrl" data-set="invUrl" type="url" aria-label="Your invoicing page" value="${esc(st.invUrl || "")}" placeholder="https://…" maxlength="500" autocomplete="off">${st.invUrl && !invUrl() ? `<p class="err">That address needs to start with https://</p>` : ""}`)
       + setRow("PayPal", "For students who pay by PayPal: your PayPal.me name, so requests carry a ready-made link.", `<input id="st-paypal" data-set="paypal" aria-label="Your PayPal.me name" value="${esc(st.paypal || "")}" placeholder="paypal.me/yourname" maxlength="60" autocomplete="off">${st.paypal && !paypalName() ? `<p class="err">That should look like paypal.me/yourname</p>` : ""}`)
       + (S.mail ? setRow("Your email", "So a student's reply to a payment request reaches you.", `<input id="st-replyTo" data-set="replyTo" type="email" aria-label="Your email" value="${esc(st.replyTo || "")}" placeholder="you@example.com" maxlength="200" autocomplete="off">`) : "")
       + setRow("Wording", "Each student's rate, and how they pay, are set on that student's page.", `<div class="row"><label class="f">What the charge is for<input id="st-billWhat" data-set="billWhat" value="${esc(st.billWhat || "")}" placeholder="Mandarin class" maxlength="80"></label><label class="f">Currency symbol, if not $<input id="st-cur" data-set="cur" value="${esc(st.cur || "")}" placeholder="$" maxlength="4"></label></div>`)],
-    ["look", "Appearance", "Your colour, and light or dark", window.kewaiAccent ?
+    ["look", "Appearance", "look", 285, window.kewaiAccent ?
       setRow("Colour", "The logo, the home-screen icon and your widgets follow it. Students pick their own.", `<div class="actions">${kewaiAccent.list.map(a => `<button class="asw" data-act="app-accent" data-id="${a[0]}" aria-pressed="${kewaiAccent.get() === a[0]}" aria-label="${a[1]}" title="${a[1]}" style="--c:${a[2]}"></button>`).join("")}</div>`)
       + setRow("Light or dark", "", picks("app-theme", [["auto", "Match my device"], ["light", "Light"], ["dark", "Dark"]], v => kewaiAccent.theme() === v)) : ""],
-    ["device", "This device and backup", "Sign-in, your saved copy, and this device's settings", window.kehouLocal ? window.kehouLocal.card() : ""]
-  ].filter(p => p[3] && p[3].trim());
+    ["device", portal() ? "Account and backup" : "This device and backup", "user", 40, window.kehouLocal ? window.kehouLocal.card() : ""]
+  ].filter(p => p[4] && p[4].trim());
+  const one = parts.find(p => p[0] === S.setOpen);
+  // A part opens as its own page with a way back, the way a phone's own settings do.
+  if (one) return `<div class="page narrow"><div class="toprow"><button class="btn sm quiet" data-act="set-open" data-id="">${ico("back")}Settings</button></div>
+    <div class="ph"><div><h1>${one[1]}</h1></div></div>${one[0] === "device" ? one[4] : `<div class="card setp">${one[4]}</div>`}</div>`;
+  const line = p => `<button class="arh" data-act="set-open" data-id="${p[0]}"><span class="ini" style="--h:${p[3]}" aria-hidden="true">${ico(p[2])}</span><span class="m"><b>${p[1]}</b></span>${ico("chev")}</button>`;
+  const main = parts.filter(p => p[0] !== "device"), dev = parts.filter(p => p[0] === "device");
   return `<div class="page narrow"><div class="ph"><div><h1>Settings</h1></div></div>
-    <div class="card set">${parts.map(p => { const open = S.setOpen === p[0]; return `<div class="ss${open ? " open" : ""}"><button class="arh" data-act="set-open" data-id="${p[0]}" aria-expanded="${open}"><span class="m"><b>${p[1]}</b><span>${p[2]}</span></span>${ico("chev")}</button>${open ? `<div class="setb">${p[3]}</div>` : ""}</div>`; }).join("")}</div></div>`;
+    <div class="card set">${main.map(line).join("")}</div>${dev.length ? `<div class="card set">${dev.map(line).join("")}</div>` : ""}</div>`;
 }
 const VIEWS = { today: viewToday, new: viewNew, sheets: viewSheets, students: viewStudents, student: viewStudent, lesson: viewLesson, import: viewImport, style: viewStyle };
 // Drawing is guarded: if one view ever fails, the tutor is taken back to Today, never left on a blank page.
@@ -1375,7 +1382,7 @@ use("desktop").then(async d => {
 
 /* ---------- actions ---------- */
 const ACT = {
-  nav(id){ S.undo = null; S.view = VIEWS[id] ? id : "new"; S.forDate = ""; S.err = ""; S.textOut = ""; S.justAdded = null; try { history.replaceState(null, "", "#" + S.view); } catch (e) {} window.scrollTo(0, 0); },
+  nav(id){ S.undo = null; S.setOpen = ""; S.view = VIEWS[id] ? id : "new"; S.forDate = ""; S.err = ""; S.textOut = ""; S.justAdded = null; try { history.replaceState(null, "", "#" + S.view); } catch (e) {} window.scrollTo(0, 0); },
   install(){ if (desktop) desktop.install.request().then(r => { if (r === "installed") { canInstall = false; paintInstall(); } }, () => {}); return "norender"; },
   print(){ S.tryIt = true; render(); desktop.window.print().catch(() => toast("Couldn't open the print dialog. Click the window and try again.")); return "norender"; },
   "run-import"(){ runImport(); return "norender"; },
@@ -1419,7 +1426,7 @@ const ACT = {
     (s[list] = s[list] || []).push(list === "slots" ? { id: newId("k"), day: n.getDay(), time: last.time || "16:00", mins: +last.mins || 50, since: today() } : { id: newId("k"), date: today(), time: last.time || "16:00", mins: +last.mins || 50 }); save(s.id); },
   "slot-del"(id){ const s = docs[S.studentId], [list, i] = id.split("."); if (!s || !s[list]) return; s[list].splice(+i, 1); S.slotOpen = ""; save(s.id); },
   "need-all"(){ S.needAll = !S.needAll; },
-  "set-open"(id){ S.setOpen = S.setOpen === id ? "" : id; },
+  "set-open"(id){ S.setOpen = id || ""; window.scrollTo(0, 0); },
   "need-more"(key){ S.needMore = S.needMore === key ? "" : key; },
   "class-place"(key, at){ if (!key || (S.placeFor === key && (S.placeAt || "") === (at || ""))) { S.placeFor = ""; S.placeAt = ""; return; }
     const c = classes(0, 90).find(x => x.key === key), usual = c ? String(c.s.usual || "").replace(/\s+/g, " ").trim() : "";
