@@ -1254,7 +1254,8 @@ function viewStyle(){
       ${st.invUrl && !invUrl() ? `<p class="err">That address needs to start with https://</p>` : ""}
       <label class="f">Your PayPal.me name, for students who pay by PayPal<input id="st-paypal" data-set="paypal" value="${esc(st.paypal || "")}" placeholder="paypal.me/yourname" maxlength="60" autocomplete="off"></label>
       ${st.paypal && !paypalName() ? `<p class="err">That should look like paypal.me/yourname</p>` : ""}
-      <div class="row"><label class="f">What the charge is for<input id="st-billWhat" data-set="billWhat" value="${esc(st.billWhat || "")}" placeholder="Mandarin class" maxlength="80"></label><label class="f">Currency<input id="st-cur" data-set="cur" value="${esc(st.cur || "")}" placeholder="$" maxlength="4"></label></div></div>
+      <div class="row"><label class="f">What the charge is for<input id="st-billWhat" data-set="billWhat" value="${esc(st.billWhat || "")}" placeholder="Mandarin class" maxlength="80"></label><label class="f">Currency symbol, if not $<input id="st-cur" data-set="cur" value="${esc(st.cur || "")}" placeholder="$" maxlength="4"></label></div>
+      <p class="hint">Rates aren't set here: each student has their own, on their page.</p></div>
     <div class="card"><label class="f">How you write to students<textarea id="st-voice" data-set="voice" rows="8" placeholder="Paste two or three real messages you've written to students. Drafts copy your sentence length, your punctuation, how warm or brisk you are, and whether you mix Chinese into your English.">${esc(st.voice)}</textarea></label></div>${window.kehouLocal ? window.kehouLocal.card() : ""}</div>`;
 }
 const VIEWS = { today: viewToday, new: viewNew, sheets: viewSheets, students: viewStudents, student: viewStudent, lesson: viewLesson, import: viewImport, style: viewStyle };
