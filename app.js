@@ -133,6 +133,7 @@ async function load(){
   S.ready = true; render();
   if (portal()) {
     const get = u => fetch(u, { credentials: "same-origin", cache: "no-store" }).then(r => (r.ok ? r.json() : null)).catch(() => null);
+    get("api/bill").then(b => { if (b && b.on) { S.mail = true; render(); } });
     Promise.all([get("api/invite?student=_all"), get("api/calendar?link=1")]).then(([a, c]) => { if (a && a.notes) S.inbox = a.notes; if (c && c.k) S.calKey = c.k; render(); });
   }
 }
@@ -837,11 +838,14 @@ const billNote = c => { const pp = paypalName(), amt = amountFor(c), first = Str
 function billForm(c){
   const b = billOf(c.s), how = howOf(c.s), u = how === "invoice" ? invUrl() : "", email = String(b.email || "").trim(), amt = amountFor(c), pp = how === "paypal" ? paypalName() : "";
   const line = (label, val, can) => `<div class="bl"><span class="hint">${label}</span><b>${esc(val)}</b>${can ? `<button class="btn sm quiet" data-act="bill-copy" data-id="${esc(val)}">Copy</button>` : ""}</div>`;
-  return `<div class="addc">${how === "invoice" || (how === "paypal" && email) ? line("Send to", email || "No email yet", !!email) : ""}${line("Amount", money(amt), how !== "cash")}${how === "cash" ? "" : line("For", billLine(c), true)}${pp ? line("Link", "https://paypal.me/" + pp + "/" + amt, true) : ""}
+  // kewai can email the request itself when the server is set up for it, the student has an email, and replies have somewhere to go.
+  const byMail = S.mail && (how === "paypal" || how === "other"), canMail = byMail && !!email && !!String(settings().replyTo || "").trim();
+  return `<div class="addc">${how === "invoice" || ((how === "paypal" || byMail) && email) ? line("Send to", email || "No email yet", !!email) : ""}${line("Amount", money(amt), how !== "cash")}${how === "cash" ? "" : line("For", billLine(c), true)}${pp ? line("Link", "https://paypal.me/" + pp + "/" + amt, true) : ""}
     ${how === "invoice" && !email ? `<p class="hint">Add ${esc(c.s.name)}'s email on their page, under Getting paid.</p>` : ""}
     ${how === "invoice" && !u ? `<p class="hint">Add the address of your invoicing page under My style, and a button here opens it.</p>` : ""}
-    ${how === "paypal" ? `<p class="hint">${pp ? "Send writes the message with that link for you; you choose where it goes. The link opens PayPal with the amount filled in." : "Add your PayPal.me name under My style and the message carries a ready-made payment link."}</p>` : ""}
-    <div class="actions">${u ? `<a class="btn sm primary" href="${esc(u)}" target="_blank" rel="noopener noreferrer">Open ${esc(invHost() || "invoicing")}</a>` : ""}${how === "paypal" ? `<button class="btn sm primary" data-act="bill-send" data-id="${c.key}">Send to ${esc(c.s.name)}</button>` : ""}<button class="btn sm${u || how === "paypal" ? "" : " primary"}" data-act="bill-done" data-id="${c.key}">${HOW_MARK[how]}</button><button class="btn sm quiet" data-act="bill-skip" data-id="${c.key}">No charge for this class</button><button class="btn sm quiet" data-act="bill-open" data-id="${c.key}">Close</button></div></div>`;
+    ${byMail && !canMail ? `<p class="hint">To have kewai email this for you: ${email ? "" : "add " + esc(c.s.name) + "'s email on their page"}${email || String(settings().replyTo || "").trim() ? "" : ", and "}${String(settings().replyTo || "").trim() ? "" : "add your own email under My style, so replies reach you"}.</p>` : ""}
+    ${canMail ? `<p class="hint">Email it sends ${esc(c.s.name)} the amount${pp ? " and the PayPal link" : ""} from kewai, with replies going to you.</p>` : how === "paypal" ? `<p class="hint">${pp ? "Send writes the message with that link for you; you choose where it goes. The link opens PayPal with the amount filled in." : "Add your PayPal.me name under My style and the message carries a ready-made payment link."}</p>` : ""}
+    <div class="actions">${u ? `<a class="btn sm primary" href="${esc(u)}" target="_blank" rel="noopener noreferrer">Open ${esc(invHost() || "invoicing")}</a>` : ""}${canMail ? `<button class="btn sm primary" data-act="bill-mail" data-id="${c.key}"${S.mailing === c.key ? " disabled" : ""}>${S.mailing === c.key ? "Sending…" : "Email it to " + esc(c.s.name)}</button>` : ""}${how === "paypal" ? `<button class="btn sm${canMail ? "" : " primary"}" data-act="bill-send" data-id="${c.key}">${canMail ? "Send another way" : "Send to " + esc(c.s.name)}</button>` : ""}<button class="btn sm${u || how === "paypal" || canMail ? "" : " primary"}" data-act="bill-done" data-id="${c.key}">${HOW_MARK[how]}</button><button class="btn sm quiet" data-act="bill-skip" data-id="${c.key}">No charge for this class</button><button class="btn sm quiet" data-act="bill-open" data-id="${c.key}">Close</button></div></div>`;
 }
 function billCard(s){
   const b = billOf(s), how = howOf(s), d = `data-sid="${s.id}"`, cs = billable(s.id).reverse();
@@ -851,7 +855,7 @@ function billCard(s){
     <div class="row"><label class="f">How ${esc(s.name)} pays<select id="b-how" data-bill="how" ${d}>${opts(HOWS, how)}</select></label>
       <label class="f">Rate<input id="b-rate" data-bill="rate" ${d} inputmode="decimal" value="${esc(b.rate || "")}" placeholder="50" maxlength="10" autocomplete="off"></label>
       <label class="f">Charged<select id="b-per" data-bill="per" ${d}><option value="class"${b.per === "hour" ? "" : " selected"}>Per class</option><option value="hour"${b.per === "hour" ? " selected" : ""}>Per hour</option></select></label>
-      ${how === "invoice" || how === "paypal" ? `<label class="f">${how === "invoice" ? "Email for invoices" : "Their PayPal email, if you want it handy"}<input type="email" id="b-email" data-bill="email" ${d} value="${esc(b.email || "")}" placeholder="name@example.com" maxlength="200" autocomplete="off"></label>` : ""}</div>
+      ${how === "invoice" || how === "paypal" || (how === "other" && S.mail) ? `<label class="f">${how === "invoice" ? "Email for invoices" : S.mail ? "Their email, for payment requests" : "Their PayPal email, if you want it handy"}<input type="email" id="b-email" data-bill="email" ${d} value="${esc(b.email || "")}" placeholder="name@example.com" maxlength="200" autocomplete="off"></label>` : ""}</div>
     ${cs.length ? `<div class="needs" style="margin-top:12px">${cs.map(c => `<div class="need"><span><b>${DAYS[c.d.getDay()]} ${c.d.getDate()} ${MONTHS[c.d.getMonth()]}</b>, ${LENGTHS[c.mins] || c.mins + " min"}${(billedOf(s)[bkey(c)] || {}).skip ? "" : ", " + money(+(billedOf(s)[bkey(c)] || {}).amt || amountFor(c))}</span><span class="acts">${state(c)}</span></div>${S.bill === c.key && !own(billedOf(s), bkey(c)) ? billForm(c) : ""}`).join("")}</div>` : ""}
     <p class="hint">${rateOf(s) ? "" : "Leave the rate empty and kewai stays out of it for " + esc(s.name) + ". "}Only you see this. With a rate set, each class from today on is lined up here and on Today once it's over. kewai sends nothing itself and takes no payment.</p></div>`;
 }
@@ -1287,6 +1291,7 @@ function viewStyle(){
       ${st.invUrl && !invUrl() ? `<p class="err">That address needs to start with https://</p>` : ""}
       <label class="f">Your PayPal.me name, for students who pay by PayPal<input id="st-paypal" data-set="paypal" value="${esc(st.paypal || "")}" placeholder="paypal.me/yourname" maxlength="60" autocomplete="off"></label>
       ${st.paypal && !paypalName() ? `<p class="err">That should look like paypal.me/yourname</p>` : ""}
+      ${S.mail ? `<label class="f">Your email, so a student's reply to a payment request reaches you<input id="st-replyTo" data-set="replyTo" type="email" value="${esc(st.replyTo || "")}" placeholder="you@example.com" maxlength="200" autocomplete="off"></label>` : ""}
       <div class="row"><label class="f">What the charge is for<input id="st-billWhat" data-set="billWhat" value="${esc(st.billWhat || "")}" placeholder="Mandarin class" maxlength="80"></label><label class="f">Currency symbol, if not $<input id="st-cur" data-set="cur" value="${esc(st.cur || "")}" placeholder="$" maxlength="4"></label></div>
       <p class="hint">Rates aren't set here: each student has their own, on their page.</p></div>
     <div class="card"><label class="f">How you write to students<textarea id="st-voice" data-set="voice" rows="8" placeholder="Paste two or three real messages you've written to students. Drafts copy your sentence length, your punctuation, how warm or brisk you are, and whether you mix Chinese into your English.">${esc(st.voice)}</textarea></label></div>${window.kehouLocal ? window.kehouLocal.card() : ""}</div>`;
@@ -1459,6 +1464,16 @@ const ACT = {
     if (navigator.share) { navigator.share({ text }).then(done, e => { if (!e || e.name !== "AbortError") toast("Couldn't open sharing. Copy the link instead."); }); return "norender"; }
     if (ok) { location.href = "mailto:" + email + "?subject=" + encodeURIComponent((String(settings().billWhat || "").trim() || "Mandarin class") + ", " + money(amountFor(c))) + "&body=" + encodeURIComponent(text); toast("Your email is open with the message written. Mark it as requested once it's sent."); return "norender"; }
     (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(() => toast("Message copied. Paste it wherever you text them."), () => toast("Couldn't copy the message.")); return "norender"; },
+  // kewai's server sends the email. It decides the recipient and the amount from what is saved, and refuses a class already sent.
+  "bill-mail"(key){ const c = billable().find(c => c.key === key); if (!c || S.mailing) return "norender"; S.mailing = key; render();
+    const WHY = { no_email: "Add their email first.", no_reply: "Add your own email under My style first.", too_many: "That's the daily limit for emails. Try again tomorrow.", not_sent: "The email didn't go. Nothing was marked; try again.", no_class: "Save the class first, then try again.", no_rate: "Set their rate first.", signed_out: "You've been signed out. Sign in and try again." };
+    const fin = (msg, mark) => { S.mailing = ""; if (mark) { const m = Object.assign({}, billedOf(c.s)); m[bkey(c)] = mark; c.s.billed = m; save(c.s.id); S.bill = ""; } toast(msg); render(); };
+    fetch("api/bill", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ student: c.s.id, date: c.date, time: pad2(c.start.getHours()) + ":" + pad2(c.start.getMinutes()), xid: c.xid || "" }) })
+      .then(r => r.json().then(j => ({ r, j }), () => ({ r, j: {} })))
+      .then(({ r, j }) => r.ok && j.ok ? fin("Emailed to " + j.to + ".", j.mark ? Object.assign({}, j.mark, { on: today() }) : { on: today(), amt: amountFor(c), how: howOf(c.s), mail: true })
+        : r.status === 409 ? fin("That one was already sent.", { on: today(), amt: amountFor(c), how: howOf(c.s), mail: true }) : fin(WHY[j.error] || "Couldn't send it. Nothing was marked; try again."),
+        () => fin("Couldn't reach kewai. Nothing was sent; try again."));
+    return "norender"; },
   "bill-skip"(key){ return ACT["bill-done"](key, true); },
   "bill-undo"(key){ const c = billable().find(c => c.key === key); if (!c || !own(billedOf(c.s), bkey(c))) return; const m = Object.assign({}, c.s.billed); delete m[bkey(c)]; c.s.billed = m; save(c.s.id); toast("Back on the list."); },
   "inbox-open"(sid){ S.studentId = sid; S.view = "student"; window.scrollTo(0, 0); },
