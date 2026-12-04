@@ -61,8 +61,12 @@ module.exports = async (req, res) => {
       (Array.isArray(s.slots) ? s.slots : []).filter((x) => x && okTime(x.time)).forEach((x) => {
         let d = okDate(x.since) && x.since > from ? x.since : from;
         for (let i = 0; i < 7 && dayOf(d) !== +x.day; i++) d = plus(d, 1);
+        // Every second or fourth week counts from the class's first day; an end date closes it.
+        const every = +x.every === 2 || +x.every === 4 ? +x.every : 1, no = (k) => Math.round(Date.parse(k + "T00:00:00Z") / 864e5);
+        if (every > 1 && okDate(x.since)) { let first = x.since; for (let i = 0; i < 7 && dayOf(first) !== +x.day; i++) first = plus(first, 1); const off = (no(d) - no(first)) % (7 * every); if (off) d = plus(d, 7 * every - off); }
+        if (okDate(x.until) && x.until < d) return;
         const ex = skips.filter((k) => k >= from && dayOf(k) === +x.day).map((k) => "EXDATE" + zone + ":" + stampOf(k, x.time));
-        ev(x.id, d, x.time, +x.mins || 60, name, ["RRULE:FREQ=WEEKLY;BYDAY=" + BY[+x.day]].concat(ex, loc(x, s)));
+        ev(x.id, d, x.time, +x.mins || 60, name, ["RRULE:FREQ=WEEKLY" + (every > 1 ? ";INTERVAL=" + every : "") + ";BYDAY=" + BY[+x.day] + (okDate(x.until) ? ";UNTIL=" + x.until.replace(/-/g, "") + "T235959" + (zone ? "Z" : "") : "")].concat(ex, loc(x, s)));
         // A weekly class that meets somewhere else on one day: the same event, with that day's own place.
         Object.keys(s.spots && typeof s.spots === "object" ? s.spots : {}).filter((k) => okDate(k) && k >= d && dayOf(k) === +x.day && skips.indexOf(k) < 0 && typeof s.spots[k] === "string" && s.spots[k].trim()).sort().slice(-60)
           .forEach((k) => ev(x.id, k, x.time, +x.mins || 60, name, ["RECURRENCE-ID" + zone + ":" + stampOf(k, x.time)].concat(loc({ where: x.where, place: s.spots[k] }, s))));

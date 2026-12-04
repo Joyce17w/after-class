@@ -334,12 +334,16 @@ function wallToInstant(date, time, tz) {
 function nextClass() { return comingClasses()[0] || null; }
 function comingClasses() {
   const c = D.classes; if (!c || typeof c !== "object") return [];
+  // A class every second or fourth week counts from its first day.
+  const no = (k) => { const p = String(k).split("-").map(Number); return Math.round(Date.UTC(p[0], p[1] - 1, p[2]) / 864e5); };
+  const everyOk = (x, date) => { const e = +x.every === 2 || +x.every === 4 ? +x.every : 1; if (e === 1 || !/^\d{4}-\d{2}-\d{2}$/.test(x.since || "")) return true;
+    const a = no(x.since), first = a + ((x.day - new Date(a * 864e5).getUTCDay() + 7) % 7); return (no(date) - first) % (7 * e) === 0; };
   const tz = c.tz || "", now = Date.now(), skips = Array.isArray(c.skips) ? c.skips : [], out = [];
   let base = new Date();
   try { if (tz) { const p = {}; new Intl.DateTimeFormat("en-US", { timeZone: tz, year: "numeric", month: "numeric", day: "numeric" }).formatToParts(base).forEach((x) => { p[x.type] = +x.value; }); base = new Date(p.year, p.month - 1, p.day); } } catch (e) {}
   for (let n = 0; n < 60; n++) {
     const d = new Date(base.getFullYear(), base.getMonth(), base.getDate() + n), date = iso(d);
-    (Array.isArray(c.slots) ? c.slots : []).forEach((x) => { if (x.day === d.getDay() && (!x.since || x.since <= date) && skips.indexOf(date) < 0) out.push(Object.assign({ date }, x, c.spots && typeof c.spots[date] === "string" && c.spots[date] ? { place: c.spots[date] } : {})); });
+    (Array.isArray(c.slots) ? c.slots : []).forEach((x) => { if (x.day === d.getDay() && (!x.since || x.since <= date) && (!x.until || date <= x.until) && everyOk(x, date) && skips.indexOf(date) < 0) out.push(Object.assign({ date }, x, c.spots && typeof c.spots[date] === "string" && c.spots[date] ? { place: c.spots[date] } : {})); });
     (Array.isArray(c.extras) ? c.extras : []).forEach((x) => { if (x.date === date) out.push(x); });
     if (out.length > 30) break;
   }
