@@ -1034,7 +1034,7 @@ function viewToday(){
   const nx = all.find(c => !c.off && c.end > now);
   const acts = c => { const live = c.start <= now && c.end > now, over = c.end <= now, mine = planned[c.s.id] === c.key, p = mine ? openPlan(c.s) : null, done = sheetFor(c);
     return c.off ? `<button class="btn sm" data-act="class-skip" data-id="${c.key}">Put it back</button>`
-      : over ? (done ? "" : `<button class="btn sm primary" data-act="class-sheet" data-id="${c.key}">Write the sheet</button><button class="btn sm" data-act="class-move" data-id="${c.key}">Move</button><button class="btn sm" data-act="class-skip" data-id="${c.key}">Didn't happen</button>`)
+      : over ? (done ? "" : `<button class="btn sm primary" data-act="class-sheet" data-id="${c.key}">Write the sheet</button><button class="btn sm" data-act="class-move" data-id="${c.key}">Move</button><button class="btn sm" data-act="class-skip" data-id="${c.key}">Didn't happen</button>`) + (c.where === "person" && c.place ? `<button class="btn sm" data-act="map" data-id="${esc(c.place)}">Map</button>` : "")
       : `${live ? `<button class="btn sm primary" data-act="class-sheet" data-id="${c.key}">Write the sheet</button>` : ""}${p ? `<button class="btn sm" data-act="lesson" data-id="${p.id}">Open the plan</button>` : mine ? `<button class="btn sm" data-act="class-plan" data-id="${c.s.id}">Plan it</button>` : ""}${c.where === "person" && c.place ? `<button class="btn sm" data-act="map" data-id="${esc(c.place)}">Map</button>` : ""}${placeBtn(c)}${live ? "" : `<button class="btn sm warn" data-act="class-skip" data-id="${c.key}">${c.xid ? "Remove this class" : "Cancel this class"}</button>`}`; };
   const row = (c, i, list) => {
     const live = c.start <= now && c.end > now, over = c.end <= now, mine = planned[c.s.id] === c.key, done = sheetFor(c), placing = S.placeFor === c.key && S.placeAt !== "hero", open = S.openRow === c.key || placing || (S.move === c.key && !(nx && nx.key === c.key && S.moveAt === "hero"));
@@ -1042,9 +1042,9 @@ function viewToday(){
     const same = i > 0 && list[i - 1].date === c.date;
     return `<div class="ar${live ? " now" : ""}${c.off ? " off" : ""}${open ? " open" : ""}"><button class="arh" data-act="class-open" data-id="${c.key}" aria-expanded="${open}">
         <span class="chip${c.n === 0 ? " today" : ""}${same ? " same" : ""}" aria-hidden="${same}"><small>${DAYS[c.d.getDay()].slice(0, 3)}</small><b>${c.d.getDate()}</b></span>
-        <span class="m"><b>${esc(c.s.name)}</b><span>${c.n === 0 ? "Today, " : c.n === 1 ? "Tomorrow, " : c.n > 7 ? MONTHS[c.d.getMonth()] + ", " : ""}${fmtTime(c.start)}, ${LENGTHS[c.mins] || c.mins + " min"}${c.where === "person" ? ", in person" : ""}${c.xid ? ", one-off" : ""}</span></span>
+        <span class="m"><b>${esc(c.s.name)}</b><span>${c.n === 0 ? "Today, " : c.n === 1 ? "Tomorrow, " : c.n > 7 ? MONTHS[c.d.getMonth()] + ", " : ""}${fmtTime(c.start)}, ${LENGTHS[c.mins] || c.mins + " min"}${c.where === "person" ? (c.place ? ", at " + esc(cut(c.place.split(",")[0], 28)) : ", in person") : ""}${c.xid ? ", one-off" : ""}</span></span>
         ${state ? `<span class="tag${state === "To write up" || state === "On now" ? " pen" : ""}">${state}</span>` : ""}${ico("chev")}</button>
-      ${open && !c.off && !over ? `<p class="hint" style="padding:0 0 8px 56px">${c.where === "person" ? "In person" + (c.place ? " at " + esc(c.place) : ", no place yet") : (ftOf(c.place) ? "On FaceTime" : "Online" + (c.place ? "" : ", no link yet"))}</p>` : ""}
+      ${open && !c.off && (!over || c.place) ? `<p class="hint" style="padding:0 0 8px 56px">${c.where === "person" ? "In person" + (c.place ? " at " + esc(c.place) : ", no place yet") : (ftOf(c.place) ? "On FaceTime" : "Online" + (c.place ? "" : ", no link yet"))}</p>` : ""}
       ${open && !c.off && !over && !live ? moveForm(c, true) : ""}
       ${open ? `<div class="ara">${acts(c)}<button class="btn sm quiet" data-act="student" data-id="${c.s.id}">${esc(c.s.name)}'s page</button></div>${S.move === c.key && !c.off && !(over && done) ? moveForm(c) : ""}${placing && !c.off && !over ? placeForm(c) : ""}` : ""}</div>`;
   };
