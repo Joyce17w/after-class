@@ -147,7 +147,7 @@ On the first screen, tap "Open the student side" and type this code: ________
 You will see Ana's page: her review sheets, Today's session (practice), her next class, her own word list, and the note she sent her tutor with the reply.
 
 NOTIFICATIONS
-Reminders before class and a practice nudge are scheduled on the device (自学 On my own > Reminders on the student side, My style > Reminders on the tutor side). Push notifications are sent when a tutor shares a new sheet or replies, and when a student sends a note. To see one, sign in as the tutor on one device with notifications on, and send a note from the student side on another.
+Reminders before class and a practice nudge are scheduled on the device (自学 On my own > Reminders on the student side, Settings > Classes on the tutor side). Push notifications are sent when a tutor shares a new sheet or replies, and when a student sends a note. To see one, sign in as the tutor on one device with notifications on, and send a note from the student side on another.
 
 CAMERA AND PHOTOS
 Used only when the tutor chooses "Add photo" to attach a photo of class notes, or a student chooses to attach a screenshot. Nothing is taken without that tap.
@@ -187,7 +187,9 @@ Decided 2 Dec 2026: iPhone only for now, so no iPad screenshots are needed. iPad
 - [ ] macOS 15.6 or later on this Mac (it is on 15.5), then Xcode 26. Since 28 April 2026 Apple only accepts uploads built with Xcode 26; Xcode 16.4 can run the app on a phone but cannot submit it.
 - [ ] `aps-environment` in `ios/App/App/App.entitlements` becomes `production` for the store build (Xcode does this on archive when signing is automatic; check it).
 - [ ] Create the app record in App Store Connect under Fusial LLC with bundle ID `app.kewai.ios`
-- [ ] Home-screen widget
+- [x] Home-screen and lock-screen widgets (done 3 Dec 2026)
+- [x] Privacy declaration file (`PrivacyInfo.xcprivacy`) in the app and the widget (done 3 Dec 2026)
+- [x] Store build compiles and signs: iPhone only, 1024 icon with no transparency, camera and photo wording present, encryption answer set (checked 3 Dec 2026 with Xcode 16.4; repeat with Xcode 26)
 - [ ] Screenshots
 - [ ] Paste the listing, privacy answers and review notes from this file
-- [ ] TestFlight on Joyce's phone first, then submit
+- [ ] TestFlight first (decided 3 Dec 2026): Joyce's phone, then students by invitation. Public or unlisted listing later, from the same app record.
