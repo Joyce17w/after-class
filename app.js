@@ -981,7 +981,20 @@ function slotLine(x, list, i){
   const t = validTime(x.time) ? fmtTime(new Date(2000, 0, 1, +x.time.slice(0, 2), +x.time.slice(3))) : "no time yet", e = everyOf(x);
   const when = list === "slots" ? (e === 1 ? "Every " : e === 2 ? "Every 2nd " : "Every 4th ") + DAYS[+x.day || 0] : fmtDate(x.date);
   return `<div class="need"><span><b>${esc(when)}</b>, ${esc(t)}, ${LENGTHS[x.mins] || (+x.mins || 60) + " min"}, ${x.where === "person" ? "in person" : ftOf(x.place) ? "FaceTime" : "online"}${list === "slots" && okDay(x.until) ? ", until " + esc(fmtDate(x.until)) : ""}</span>
-    <span class="acts"><button class="btn sm quiet" data-act="slot-open" data-id="${list}.${i}">Change</button><button class="x" data-act="slot-del" data-id="${list}.${i}" aria-label="Remove this class">×</button></span></div>`;
+    <span class="acts"><button class="btn sm quiet" data-act="slot-open" data-id="${list}.${i}">Change</button></span></div>`;
+}
+// The same class opened up to change: every field named, and removing it is a plain button at the foot, away from the fields.
+function slotEdit(s, x, list, i){
+  const d = f => `data-slot="${list}" data-i="${i}" data-f="${f}"`, P = x.where === "person", weekly = list === "slots";
+  return `<div class="addc"><div class="g">
+      ${weekly ? `<label class="f">Day<select ${d("day")}>${DAYS.map((n, k) => `<option value="${k}"${+x.day === k ? " selected" : ""}>${n}</option>`).join("")}</select></label>` : `<label class="f">Day<input type="date" ${d("date")} value="${esc(x.date)}"></label>`}
+      <label class="f">Time<input type="time" ${d("time")} value="${esc(x.time)}"></label>
+      <label class="f">Length<select ${d("mins")}>${opts(LENGTHS, String(x.mins))}</select></label>
+      <label class="f">How<select ${d("where")}><option value="online"${P ? "" : " selected"}>Online</option><option value="person"${P ? " selected" : ""}>In person</option></select></label>
+      ${weekly ? `<label class="f">Repeats<select ${d("every")}>${opts({ 1: "Every week", 2: "Every 2 weeks", 4: "Every 4 weeks" }, String(everyOf(x)))}</select></label><label class="f">Ends<input type="date" ${d("until")} value="${esc(x.until || "")}"></label>` : ""}</div>
+    <label class="f">${P ? "Where" : "Meeting link"}<input ${d("place")}${P ? " data-addr" : ""} value="${esc(x.place || "")}" placeholder="${P ? esc(s.usual || "Street address") : "Paste the link, or type FaceTime"}" maxlength="300" autocomplete="off"></label>
+    ${weekly ? `<p class="hint">Leave Ends empty and it keeps repeating. Changes save as you make them.</p>` : `<p class="hint">Changes save as you make them.</p>`}
+    <div class="actions"><button class="btn sm primary" data-act="slot-open" data-id="">Done</button><span class="grow"></span><button class="btn sm warn" data-act="slot-del" data-id="${list}.${i}">Remove this class</button></div></div>`;
 }
 // One form for any new class, like a calendar event: when, how long, where, whether it repeats and until when.
 function classForm(ss, lock){
@@ -1213,13 +1226,8 @@ function viewStudent(){
       ${s.memory.length ? `<div class="f">Picked up from your class notes<ul class="mem">${s.memory.map((m, i) => `<li><span>${esc(m)}</span><button class="x" data-act="forget" data-id="${i}" aria-label="Forget this">×</button></li>`).join("")}</ul></div>` : ""}
       <p class="hint">Changes save as you type.</p></div>`}
     ${s.example ? "" : `<div class="card" id="times"><h2>Class times</h2>
-      ${(s.slots || []).map((x, i) => S.slotOpen !== "slots." + i ? slotLine(x, "slots", i) : `<div class="slot"><select data-slot="slots" data-i="${i}" data-f="day" aria-label="Day">${DAYS.map((d, n) => `<option value="${n}"${+x.day === n ? " selected" : ""}>Every ${d}</option>`).join("")}</select>
-        <input type="time" data-slot="slots" data-i="${i}" data-f="time" value="${esc(x.time)}" aria-label="Start time"><select data-slot="slots" data-i="${i}" data-f="mins" aria-label="Length">${opts(LENGTHS, String(x.mins))}</select><select data-slot="slots" data-i="${i}" data-f="where" aria-label="Online or in person"><option value="online"${x.where !== "person" ? " selected" : ""}>Online</option><option value="person"${x.where === "person" ? " selected" : ""}>In person</option></select><input data-slot="slots" data-i="${i}" data-f="place"${x.where === "person" ? " data-addr" : ""} value="${esc(x.place || "")}" placeholder="${x.where === "person" ? esc(s.usual || "Street address") : "Link, or type FaceTime"}" aria-label="${x.where === "person" ? "Where you meet" : "Meeting link"}" maxlength="300" autocomplete="off" style="flex:1 1 ${x.where === "person" ? "calc(100% - 40px)" : "110px"}">
-        <select data-slot="slots" data-i="${i}" data-f="every" aria-label="How often">${opts({ 1: "Weekly", 2: "Every 2 weeks", 4: "Every 4 weeks" }, String(everyOf(x)))}</select><label class="ends">Ends<input type="date" data-slot="slots" data-i="${i}" data-f="until" value="${esc(x.until || "")}" aria-label="Last day, or empty for no end"></label>
-        <button class="btn sm" data-act="slot-open" data-id="">Done</button><button class="x" data-act="slot-del" data-id="slots.${i}" aria-label="Remove this class time">×</button></div>`).join("")}
-      ${(s.extras || []).map((x, i) => x.date < today() ? "" : S.slotOpen !== "extras." + i ? slotLine(x, "extras", i) : `<div class="slot"><input type="date" data-slot="extras" data-i="${i}" data-f="date" value="${esc(x.date)}" aria-label="Date">
-        <input type="time" data-slot="extras" data-i="${i}" data-f="time" value="${esc(x.time)}" aria-label="Start time"><select data-slot="extras" data-i="${i}" data-f="mins" aria-label="Length">${opts(LENGTHS, String(x.mins))}</select><select data-slot="extras" data-i="${i}" data-f="where" aria-label="Online or in person"><option value="online"${x.where !== "person" ? " selected" : ""}>Online</option><option value="person"${x.where === "person" ? " selected" : ""}>In person</option></select><input data-slot="extras" data-i="${i}" data-f="place"${x.where === "person" ? " data-addr" : ""} value="${esc(x.place || "")}" placeholder="${x.where === "person" ? esc(s.usual || "Street address") : "Link, or type FaceTime"}" aria-label="${x.where === "person" ? "Where you meet" : "Meeting link"}" maxlength="300" autocomplete="off" style="flex:1 1 ${x.where === "person" ? "calc(100% - 40px)" : "110px"}">
-        <button class="btn sm" data-act="slot-open" data-id="">Done</button><button class="x" data-act="slot-del" data-id="extras.${i}" aria-label="Remove this class">×</button></div>`).join("")}
+      ${(s.slots || []).map((x, i) => S.slotOpen !== "slots." + i ? slotLine(x, "slots", i) : slotEdit(s, x, "slots", i)).join("")}
+      ${(s.extras || []).map((x, i) => x.date < today() ? "" : S.slotOpen !== "extras." + i ? slotLine(x, "extras", i) : slotEdit(s, x, "extras", i)).join("")}
       <label class="f" style="margin-top:12px">Usual place for in-person classes<input ${b("usual")} data-addr value="${esc(s.usual || "")}" placeholder="Start typing an address or a place" maxlength="300" autocomplete="off"></label>
       ${S.addClass ? classForm([s], s.id) : `<div class="actions"><button class="btn sm" data-act="class-add-for" data-id="${s.id}">${ico("plus")}Add a class</button></div>`}
       <p class="hint">These fill your Today page. A class you cancel there only skips that one day. ${esc(s.name)} sees the next class on their side, with the link or the place. An in-person class with no address of its own uses the usual place.</p></div>`}
