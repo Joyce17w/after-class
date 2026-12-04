@@ -1000,8 +1000,11 @@ function viewToday(){
   const anyTimes = ss.some(hasSchedule), unset = ss.filter(s => !hasSchedule(s));
   // What needs doing, one line each: classes to write up, a class within a day with no plan, notes students sent.
   const needs = [];
-  due.forEach(c => needs.push(`<div class="need"><span><b>Write up ${esc(c.s.name)}'s class</b> from ${c.n === -1 ? "yesterday" : DAYS[c.d.getDay()] + " " + c.d.getDate() + " " + MONTHS[c.d.getMonth()]}</span><span class="acts"><button class="btn sm primary" data-act="class-sheet" data-id="${c.key}">Write the sheet</button><button class="btn sm quiet" data-act="class-move" data-id="${c.key}">Move</button><button class="btn sm quiet" data-act="class-skip" data-id="${c.key}">Didn't happen</button></span></div>${S.move === c.key ? moveForm(c) : ""}`));
-  toBill().forEach(c => needs.push(`<div class="need"><span><b>Invoice ${esc(c.s.name)}</b> for ${c.n === 0 ? "today" : c.n === -1 ? "yesterday" : DAYS[c.d.getDay()] + " " + c.d.getDate() + " " + MONTHS[c.d.getMonth()]}, ${money(amountFor(c))}</span><span class="acts"><button class="btn sm${S.bill === c.key ? "" : " primary"}" data-act="bill-open" data-id="${c.key}">${S.bill === c.key ? "Close" : "Invoice"}</button></span></div>${S.bill === c.key ? billForm(c) : ""}`));
+  // One line per finished class, with whatever is still owed on it: the sheet, the invoice, or both.
+  const owed = {}; due.forEach(c => { owed[c.key] = { c, write: true }; }); toBill().forEach(c => { (owed[c.key] = owed[c.key] || { c }).bill = true; });
+  Object.keys(owed).map(k => owed[k]).sort((a, b) => a.c.start - b.c.start).forEach(o => { const c = o.c, more = S.needMore === c.key, billing = S.bill === c.key;
+    needs.push(`<div class="need"><span class="nw">${ini(c.s)}<span><b>${esc(c.s.name)}</b><span class="hint">${c.n === 0 ? "Today" : c.n === -1 ? "Yesterday" : DAYS[c.d.getDay()].slice(0, 3) + " " + c.d.getDate() + " " + MONTHS[c.d.getMonth()]}, ${LENGTHS[c.mins] || c.mins + " min"}</span></span></span>
+      <span class="acts">${o.write ? `<button class="btn sm primary" data-act="class-sheet" data-id="${c.key}">Write the sheet</button>` : ""}${o.bill ? `<button class="btn sm${o.write || billing ? "" : " primary"}" data-act="bill-open" data-id="${c.key}" aria-expanded="${billing}">${billing ? "Close" : "Invoice " + money(amountFor(c))}</button>` : ""}${!o.write ? "" : more ? `<button class="btn sm quiet" data-act="class-move" data-id="${c.key}">Move</button><button class="btn sm quiet" data-act="class-skip" data-id="${c.key}">Didn't happen</button>` : `<button class="btn sm quiet" data-act="need-more" data-id="${c.key}" aria-label="More for ${esc(c.s.name)}'s class">More</button>`}</span></div>${S.move === c.key ? moveForm(c) : ""}${billing && o.bill ? billForm(c) : ""}`); });
   all.filter(c => !c.off && c.end > now && c.start - now < 24 * 3600e3 && planned[c.s.id] === c.key && !openPlan(c.s) && !(nx && nx.key === c.key)).forEach(c =>
     needs.push(`<div class="need"><span><b>No plan yet for ${esc(c.s.name)}</b>, ${dayLabel(c.d, c.n).toLowerCase()} at ${fmtTime(c.start)}</span><span class="acts"><button class="btn sm" data-act="class-plan" data-id="${c.s.id}">Plan it</button></span></div>`));
   ss.forEach(s => { const ns = unreadNotes(s.id); if (!ns.length) return;
@@ -1342,6 +1345,7 @@ const ACT = {
     (s[list] = s[list] || []).push(list === "slots" ? { id: newId("k"), day: n.getDay(), time: last.time || "16:00", mins: +last.mins || 50, since: today() } : { id: newId("k"), date: today(), time: last.time || "16:00", mins: +last.mins || 50 }); save(s.id); },
   "slot-del"(id){ const s = docs[S.studentId], [list, i] = id.split("."); if (!s || !s[list]) return; s[list].splice(+i, 1); save(s.id); },
   "need-all"(){ S.needAll = !S.needAll; },
+  "need-more"(key){ S.needMore = S.needMore === key ? "" : key; },
   "class-place"(key, at){ if (!key || (S.placeFor === key && (S.placeAt || "") === (at || ""))) { S.placeFor = ""; S.placeAt = ""; return; }
     const c = classes(0, 90).find(x => x.key === key), usual = c ? String(c.s.usual || "").replace(/\s+/g, " ").trim() : "";
     S.placeFor = key; S.placeAt = at || ""; S.placeVal = c && c.place !== usual ? c.place : ""; S.move = ""; S.moveAt = ""; S.addClass = false; },
