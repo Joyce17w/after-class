@@ -1272,13 +1272,15 @@ function viewImport(){
       ${R.students.length ? `<div class="actions">${R.students.filter(id => docs[id]).map(id => `<button class="pick" data-act="student" data-id="${id}">${esc(docs[id].name)}, ${esc(levelName(docs[id]))}</button>`).join("")}</div><p class="hint">Levels are a best guess from the material. Open a student to correct one.</p>` : ""}
       ${R.lessons.length ? sheetTable(R.lessons.filter(id => docs[id]).map(id => docs[id]), "") : ""}</div>` : ""}</div>`;
 }
+// One setting inside a section of Settings: a name, a line about it if it needs one, then its control.
+const setRow = (title, desc, control) => `<div class="sr"><div class="st"><b>${title}</b>${desc ? `<span>${desc}</span>` : ""}</div>${control}</div>`;
 function calBody(){
   if (!students().some(s => !s.example && hasSchedule(s))) return "";
   const feed = S.calKey ? "webcal://" + location.host + "/api/calendar?k=" + S.calKey : "";
-  return `<h3>Calendar</h3>${feed ? `<p class="hint">Subscribe once and your phone's calendar follows this page on its own: moved classes, cancelled days and one-off classes included.</p>
-        <div class="actions"><a class="btn" href="${esc(feed)}">Subscribe in Apple Calendar</a><button class="btn quiet" data-act="cal-copy">Copy the address</button><button class="btn quiet" data-act="cal-reset">Reset the address</button></div>
-        <p class="hint">When the phone asks, switch off Remove Alerts to keep the reminder 15 minutes before. The phone checks for changes on its own timer, so a change can take up to an hour or so to show. If you added classes from a file before, delete those from your calendar first or they will show twice.</p>`
-      : `<p class="hint">Puts every class into your calendar, repeating weekly, with an alert 15 minutes before. Do it again after you change a time.</p><div class="actions"><button class="btn" data-act="cal-export">Add my classes to Calendar</button></div>`}`;
+  return feed ? setRow("Calendar", "Subscribe once and your phone's calendar follows your classes on its own, moved and cancelled ones included.",
+      `<div class="actions"><a class="btn" href="${esc(feed)}">Subscribe in Apple Calendar</a><button class="btn quiet" data-act="cal-copy">Copy the address</button><button class="btn quiet" data-act="cal-reset">Reset the address</button></div>
+       <p class="hint">When the phone asks, switch off Remove Alerts to keep the reminder 15 minutes before. A change can take an hour or so to show. If you added classes from a file before, delete those from your calendar first or they will show twice.</p>`)
+    : setRow("Calendar", "Puts every class into your calendar with an alert 15 minutes before. Do it again after you change a time.", `<div class="actions"><button class="btn" data-act="cal-export">Add my classes to Calendar</button></div>`);
 }
 function viewStyle(){
   const st = settings(), N = window.kewaiNative && kewaiNative.reminders ? kewaiNative : null;
@@ -1287,30 +1289,24 @@ function viewStyle(){
   const cal = calBody();
   // Each part of Settings is one line that opens; only one is open at a time, so the page stays a short list.
   const parts = [
-    ["sheets", "Sheets and drafts", "Your name, sign-off and colour on sheets, and how drafts sound", `
-      <div class="row">${f("tutorName", "Your name", "Joyce")}${f("brand", "Line above the title on sheets", "Mandarin with Joyce")}${f("lang", "Usually explain in", "English")}</div>
-      <label class="f">Sign-off at the bottom of sheets<textarea id="st-signoff" data-set="signoff" rows="2" placeholder="下次见！&#10;Joyce">${esc(st.signoff)}</textarea></label>
-      <div class="f">Colour on sheets<div class="swatches">${Object.keys(ACCENTS).map(k => `<button class="sw" data-act="accent" data-id="${k}" aria-pressed="${st.accent === k}" aria-label="${k}" style="background:${ACCENTS[k]}"></button>`).join("")}</div></div>
-      <label class="f">How you write to students<textarea id="st-voice" data-set="voice" rows="7" placeholder="Paste two or three real messages you've written to students. Drafts copy your sentence length, your punctuation, how warm or brisk you are, and whether you mix Chinese into your English.">${esc(st.voice)}</textarea></label>
-      <p class="hint">All optional. Without it, drafts copy the tone of sheets you've already edited.</p>`],
-    ["classes", "Classes", [N ? "Reminders" : "", cal ? "calendar" : "", window.kewaiMaps ? "maps" : ""].filter(Boolean).join(", ").replace(/^./, c => c.toUpperCase()), `
-      ${N ? `<h3>Remind me before a class</h3>${picks("remind", [[0, "Off"], [15, "15 minutes"], [30, "30 minutes"], [60, "An hour"]], v => N.prefs().lead === v)}
-        ${N.canNews ? `<h3>Tell me when a student sends something</h3>${picks("remind-news", [["0", "Off"], ["1", "On"]], v => N.prefs().news === (v === "1"))}` : ""}
-        <p class="hint">Notifications are set on each device separately.</p>` : ""}
-      ${cal}
-      ${window.kewaiMaps ? `<h3>Open addresses in</h3>${picks("app-maps", kewaiMaps.list, v => kewaiMaps.get() === v)}` : ""}`],
-    ["pay", "Getting paid", "Your invoicing page, PayPal and currency", `
-      <label class="f">Your invoicing page, for students you invoice<input id="st-invUrl" data-set="invUrl" type="url" value="${esc(st.invUrl || "")}" placeholder="https://… the page where you write a new invoice" maxlength="500" autocomplete="off"></label>
-      ${st.invUrl && !invUrl() ? `<p class="err">That address needs to start with https://</p>` : ""}
-      <label class="f">Your PayPal.me name, for students who pay by PayPal<input id="st-paypal" data-set="paypal" value="${esc(st.paypal || "")}" placeholder="paypal.me/yourname" maxlength="60" autocomplete="off"></label>
-      ${st.paypal && !paypalName() ? `<p class="err">That should look like paypal.me/yourname</p>` : ""}
-      ${S.mail ? `<label class="f">Your email, so a student's reply to a payment request reaches you<input id="st-replyTo" data-set="replyTo" type="email" value="${esc(st.replyTo || "")}" placeholder="you@example.com" maxlength="200" autocomplete="off"></label>` : ""}
-      <div class="row"><label class="f">What the charge is for<input id="st-billWhat" data-set="billWhat" value="${esc(st.billWhat || "")}" placeholder="Mandarin class" maxlength="80"></label><label class="f">Currency symbol, if not $<input id="st-cur" data-set="cur" value="${esc(st.cur || "")}" placeholder="$" maxlength="4"></label></div>
-      <p class="hint">All optional. How each student pays, and their rate, are set on that student's page.</p>`],
-    ["look", "Appearance", "Your colour, and light or dark", window.kewaiAccent ? `
-      <h3>Colour</h3><div class="actions">${kewaiAccent.list.map(a => `<button class="asw" data-act="app-accent" data-id="${a[0]}" aria-pressed="${kewaiAccent.get() === a[0]}" aria-label="${a[1]}" title="${a[1]}" style="--c:${a[2]}"></button>`).join("")}</div>
-      <h3>Light or dark</h3>${picks("app-theme", [["auto", "Match my device"], ["light", "Light"], ["dark", "Dark"]], v => kewaiAccent.theme() === v)}
-      <p class="hint">The logo, the home-screen icon and your widgets follow the colour. Add the app to your home screen again to change the icon there. Students pick their own.</p>` : ""],
+    ["sheets", "Sheets and drafts", "Your name, sign-off and colour on sheets, and how drafts sound",
+      setRow("On every sheet", "", `<div class="row">${f("tutorName", "Your name", "Joyce")}${f("brand", "Line above the title", "Mandarin with Joyce")}${f("lang", "Usually explain in", "English")}</div>
+        <label class="f">Sign-off at the bottom<textarea id="st-signoff" data-set="signoff" rows="2" placeholder="下次见！&#10;Joyce">${esc(st.signoff)}</textarea></label>
+        <div class="f">Colour<div class="swatches">${Object.keys(ACCENTS).map(k => `<button class="sw" data-act="accent" data-id="${k}" aria-pressed="${st.accent === k}" aria-label="${k}" style="background:${ACCENTS[k]}"></button>`).join("")}</div></div>`)
+      + setRow("How you write to students", "Paste two or three real messages you've sent. Drafts copy your sentence length, punctuation and warmth. Without it, drafts follow sheets you've already edited.",
+        `<textarea id="st-voice" data-set="voice" rows="6" aria-label="How you write to students" placeholder="Hi Bill! Great work today…">${esc(st.voice)}</textarea>`)],
+    ["classes", "Classes", [N ? "Reminders" : "", cal ? "calendar" : "", window.kewaiMaps ? "maps" : ""].filter(Boolean).join(", ").replace(/^./, c => c.toUpperCase()),
+      (N ? setRow("Remind me before a class", "", picks("remind", [[0, "Off"], [15, "15 minutes"], [30, "30 minutes"], [60, "An hour"]], v => N.prefs().lead === v))
+        + (N.canNews ? setRow("Tell me when a student sends something", "Notifications are set on each device separately.", picks("remind-news", [["0", "Off"], ["1", "On"]], v => N.prefs().news === (v === "1"))) : "") : "")
+      + cal + (window.kewaiMaps ? setRow("Open addresses in", "", picks("app-maps", kewaiMaps.list, v => kewaiMaps.get() === v)) : "")],
+    ["pay", "Getting paid", "Your invoicing page, PayPal and currency",
+      setRow("Invoices", "For students you invoice: the page where you write a new invoice. A button after class opens it.", `<input id="st-invUrl" data-set="invUrl" type="url" aria-label="Your invoicing page" value="${esc(st.invUrl || "")}" placeholder="https://…" maxlength="500" autocomplete="off">${st.invUrl && !invUrl() ? `<p class="err">That address needs to start with https://</p>` : ""}`)
+      + setRow("PayPal", "For students who pay by PayPal: your PayPal.me name, so requests carry a ready-made link.", `<input id="st-paypal" data-set="paypal" aria-label="Your PayPal.me name" value="${esc(st.paypal || "")}" placeholder="paypal.me/yourname" maxlength="60" autocomplete="off">${st.paypal && !paypalName() ? `<p class="err">That should look like paypal.me/yourname</p>` : ""}`)
+      + (S.mail ? setRow("Your email", "So a student's reply to a payment request reaches you.", `<input id="st-replyTo" data-set="replyTo" type="email" aria-label="Your email" value="${esc(st.replyTo || "")}" placeholder="you@example.com" maxlength="200" autocomplete="off">`) : "")
+      + setRow("Wording", "Each student's rate, and how they pay, are set on that student's page.", `<div class="row"><label class="f">What the charge is for<input id="st-billWhat" data-set="billWhat" value="${esc(st.billWhat || "")}" placeholder="Mandarin class" maxlength="80"></label><label class="f">Currency symbol, if not $<input id="st-cur" data-set="cur" value="${esc(st.cur || "")}" placeholder="$" maxlength="4"></label></div>`)],
+    ["look", "Appearance", "Your colour, and light or dark", window.kewaiAccent ?
+      setRow("Colour", "The logo, the home-screen icon and your widgets follow it. Students pick their own.", `<div class="actions">${kewaiAccent.list.map(a => `<button class="asw" data-act="app-accent" data-id="${a[0]}" aria-pressed="${kewaiAccent.get() === a[0]}" aria-label="${a[1]}" title="${a[1]}" style="--c:${a[2]}"></button>`).join("")}</div>`)
+      + setRow("Light or dark", "", picks("app-theme", [["auto", "Match my device"], ["light", "Light"], ["dark", "Dark"]], v => kewaiAccent.theme() === v)) : ""],
     ["device", "This device and backup", "Sign-in, your saved copy, and this device's settings", window.kehouLocal ? window.kehouLocal.card() : ""]
   ].filter(p => p[3] && p[3].trim());
   return `<div class="page narrow"><div class="ph"><div><h1>Settings</h1></div></div>
