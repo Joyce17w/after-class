@@ -1017,7 +1017,6 @@ function viewToday(){
     ${acP ? placeChips(acS, "ac-place", ac.place || "") : ""}
     ${acP ? `<label style="display:flex;gap:10px;align-items:center"><input type="checkbox" id="ac-usual" data-ac="usual"${ac.usual ? " checked" : ""} style="width:18px;height:18px;flex:none">Make this ${esc(acS.name || "their")}${acS.name ? "'s" : ""} usual place from now on</label>${acS.usual ? `<p class="hint">Leave Where empty to meet at the usual place.</p>` : ""}` : ""}
     <div class="actions"><button class="btn sm primary" data-act="class-add-save">Add it</button><button class="btn sm quiet" data-act="class-add">Never mind</button></div></div>`;
-  const host = location.host, feed = S.calKey ? "webcal://" + host + "/api/calendar?k=" + S.calKey : "";
   return `<div class="page narrow">${head}
     ${S.sendPick ? `<div class="card"><h2>Send something to</h2><div class="chips">${ss.map(s => `<button class="pick" data-act="send-to" data-id="${s.id}">${esc(s.name)}</button>`).join("")}</div></div>` : ""}
     ${hero}
@@ -1026,12 +1025,7 @@ function viewToday(){
       ${later ? `<p class="hint" style="margin-top:10px">Further ahead</p><div class="al">${later}</div>` : ""}
 </div>` : ""}
     ${!anyTimes ? `<div class="card"><h2>When do you teach them?</h2><p class="hint">Give each student their usual time and this page shows your week: who is next, what is planned, and which classes still need a review sheet.</p>
-      <div class="chips">${unset.map(s => `<button class="pick" data-act="student-times" data-id="${s.id}">${esc(s.name)}</button>`).join("")}</div></div>` : `<details class="card setup"><summary>Calendar and class times</summary>
-      ${feed ? `<p class="hint">Subscribe once and your phone's calendar follows this page on its own: moved classes, cancelled days and one-off classes included.</p>
-        <div class="actions"><a class="btn" href="${esc(feed)}">Subscribe in Apple Calendar</a><button class="btn quiet" data-act="cal-copy">Copy the address</button><button class="btn quiet" data-act="cal-reset">Reset the address</button></div>
-        <p class="hint">When the phone asks, switch off Remove Alerts to keep the reminder 15 minutes before. The phone checks for changes on its own timer, so a change can take up to an hour or so to show. If you added classes from a file before, delete those from your calendar first or they will show twice.</p>`
-      : `<p class="hint">Puts every class into your calendar, repeating weekly, with an alert 15 minutes before. Do it again after you change a time.</p><div class="actions"><button class="btn" data-act="cal-export">Add my classes to Calendar</button></div>`}
-      ${unset.length ? `<p style="margin-top:6px">No class time yet:</p><div class="chips">${unset.map(s => `<button class="pick" data-act="student-times" data-id="${s.id}">${esc(s.name)}</button>`).join("")}</div>` : ""}</details>`}</div>`;
+      <div class="chips">${unset.map(s => `<button class="pick" data-act="student-times" data-id="${s.id}">${esc(s.name)}</button>`).join("")}</div></div>` : `${unset.length ? `<div class="card"><h2>No class time yet</h2><p class="hint">Give them a time and their classes show here.</p><div class="chips">${unset.map(s => `<button class="pick" data-act="student-times" data-id="${s.id}">${esc(s.name)}</button>`).join("")}</div></div>` : ""}`}</div>`;
 }
 function sendCard(s, ls){
   if (!portal() || s.example || !s.id) return "";
@@ -1218,6 +1212,15 @@ function viewImport(){
       ${R.students.length ? `<div class="actions">${R.students.filter(id => docs[id]).map(id => `<button class="pick" data-act="student" data-id="${id}">${esc(docs[id].name)}, ${esc(levelName(docs[id]))}</button>`).join("")}</div><p class="hint">Levels are a best guess from the material. Open a student to correct one.</p>` : ""}
       ${R.lessons.length ? sheetTable(R.lessons.filter(id => docs[id]).map(id => docs[id]), "") : ""}</div>` : ""}</div>`;
 }
+function calCard(){
+  if (!students().some(s => !s.example && hasSchedule(s))) return "";
+  const feed = S.calKey ? "webcal://" + location.host + "/api/calendar?k=" + S.calKey : "";
+  return `<div class="card"><h2>Calendar</h2>
+      ${feed ? `<p class="hint">Subscribe once and your phone's calendar follows this page on its own: moved classes, cancelled days and one-off classes included.</p>
+        <div class="actions"><a class="btn" href="${esc(feed)}">Subscribe in Apple Calendar</a><button class="btn quiet" data-act="cal-copy">Copy the address</button><button class="btn quiet" data-act="cal-reset">Reset the address</button></div>
+        <p class="hint">When the phone asks, switch off Remove Alerts to keep the reminder 15 minutes before. The phone checks for changes on its own timer, so a change can take up to an hour or so to show. If you added classes from a file before, delete those from your calendar first or they will show twice.</p>`
+      : `<p class="hint">Puts every class into your calendar, repeating weekly, with an alert 15 minutes before. Do it again after you change a time.</p><div class="actions"><button class="btn" data-act="cal-export">Add my classes to Calendar</button></div>`}</div>`;
+}
 function viewStyle(){
   const st = settings();
   const f = (k, label, ph) => `<label class="f">${label}<input id="st-${k}" data-set="${k}" value="${esc(st[k])}" placeholder="${esc(ph)}"></label>`;
@@ -1233,6 +1236,7 @@ function viewStyle(){
     <div class="card"><div class="row">${f("tutorName", "Your name", "Joyce")}${f("brand", "Line above the title on sheets", "Mandarin with Joyce")}${f("lang", "Usually explain in", "English")}</div>
       <label class="f">Sign-off at the bottom of sheets<textarea id="st-signoff" data-set="signoff" rows="2" placeholder="下次见！&#10;Joyce">${esc(st.signoff)}</textarea></label>
       <div class="f">Colour on sheets<div class="swatches">${Object.keys(ACCENTS).map(k => `<button class="sw" data-act="accent" data-id="${k}" aria-pressed="${st.accent === k}" aria-label="${k}" style="background:${ACCENTS[k]}"></button>`).join("")}</div></div></div>
+    ${calCard()}
     <div class="card"><h2>Invoices</h2><p class="hint">kewai lines up each finished class with who to bill and how much; you send the invoice from wherever you already do. Set each student's email and rate on their page.</p>
       <label class="f">Your invoicing page<input id="st-invUrl" data-set="invUrl" type="url" value="${esc(st.invUrl || "")}" placeholder="https://… the page where you write a new invoice" maxlength="500" autocomplete="off"></label>
       <div class="row"><label class="f">What an invoice is for<input id="st-billWhat" data-set="billWhat" value="${esc(st.billWhat || "")}" placeholder="Mandarin class" maxlength="80"></label><label class="f">Currency<input id="st-cur" data-set="cur" value="${esc(st.cur || "")}" placeholder="$" maxlength="4"></label></div>
