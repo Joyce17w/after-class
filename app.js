@@ -351,8 +351,8 @@ const ERR = { not_granted: "Drafting is turned off for this page. Allow it in th
   images_unavailable: "Photos can't be read in this view. Type or paste the notes instead.",
   image_rejected: "That photo couldn't be read. Try a clearer one, or type the notes.",
   refused: "Couldn't draft from these notes. Try rewording them.",
-  no_key: "Drafting needs your API key first. Add it under My style, in This device.",
-  bad_key: "Anthropic doesn't recognise the saved API key. It may have been deleted or copied incompletely. Paste a new one under My style, in This device.",
+  no_key: "Drafting needs your API key first. Add it in Settings, under This device.",
+  bad_key: "Anthropic doesn't recognise the saved API key. It may have been deleted or copied incompletely. Paste a new one in Settings, under This device.",
   key_denied: "The saved API key isn't allowed to do this. Check the key at console.anthropic.com.",
   no_credit: "The API account is out of credit. Top it up at console.anthropic.com.",
   offline: "No connection. Drafting needs the internet." };
@@ -842,9 +842,9 @@ function billForm(c){
   const byMail = S.mail && (how === "paypal" || how === "other"), canMail = byMail && !!email && !!String(settings().replyTo || "").trim();
   return `<div class="addc">${how === "invoice" || ((how === "paypal" || byMail) && email) ? line("Send to", email || "No email yet", !!email) : ""}${line("Amount", money(amt), how !== "cash")}${how === "cash" ? "" : line("For", billLine(c), true)}${pp ? line("Link", "https://paypal.me/" + pp + "/" + amt, true) : ""}
     ${how === "invoice" && !email ? `<p class="hint">Add ${esc(c.s.name)}'s email on their page, under Getting paid.</p>` : ""}
-    ${how === "invoice" && !u ? `<p class="hint">Add the address of your invoicing page under My style, and a button here opens it.</p>` : ""}
-    ${byMail && !canMail ? `<p class="hint">To have kewai email this for you: ${email ? "" : "add " + esc(c.s.name) + "'s email on their page"}${email || String(settings().replyTo || "").trim() ? "" : ", and "}${String(settings().replyTo || "").trim() ? "" : "add your own email under My style, so replies reach you"}.</p>` : ""}
-    ${canMail ? `<p class="hint">Email it sends ${esc(c.s.name)} the amount${pp ? " and the PayPal link" : ""} from kewai, with replies going to you.</p>` : how === "paypal" ? `<p class="hint">${pp ? "Send writes the message with that link for you; you choose where it goes. The link opens PayPal with the amount filled in." : "Add your PayPal.me name under My style and the message carries a ready-made payment link."}</p>` : ""}
+    ${how === "invoice" && !u ? `<p class="hint">Add the address of your invoicing page in Settings, and a button here opens it.</p>` : ""}
+    ${byMail && !canMail ? `<p class="hint">To have kewai email this for you: ${email ? "" : "add " + esc(c.s.name) + "'s email on their page"}${email || String(settings().replyTo || "").trim() ? "" : ", and "}${String(settings().replyTo || "").trim() ? "" : "add your own email in Settings, so replies reach you"}.</p>` : ""}
+    ${canMail ? `<p class="hint">Email it sends ${esc(c.s.name)} the amount${pp ? " and the PayPal link" : ""} from kewai, with replies going to you.</p>` : how === "paypal" ? `<p class="hint">${pp ? "Send writes the message with that link for you; you choose where it goes. The link opens PayPal with the amount filled in." : "Add your PayPal.me name in Settings and the message carries a ready-made payment link."}</p>` : ""}
     <div class="actions">${u ? `<a class="btn sm primary" href="${esc(u)}" target="_blank" rel="noopener noreferrer">Open ${esc(invHost() || "invoicing")}</a>` : ""}${canMail ? `<button class="btn sm primary" data-act="bill-mail" data-id="${c.key}"${S.mailing === c.key ? " disabled" : ""}>${S.mailing === c.key ? "Sending…" : "Email it to " + esc(c.s.name)}</button>` : ""}${how === "paypal" ? `<button class="btn sm${canMail ? "" : " primary"}" data-act="bill-send" data-id="${c.key}">${canMail ? "Send another way" : "Send to " + esc(c.s.name)}</button>` : ""}<button class="btn sm${u || how === "paypal" || canMail ? "" : " primary"}" data-act="bill-done" data-id="${c.key}">${HOW_MARK[how]}</button><button class="btn sm quiet" data-act="bill-skip" data-id="${c.key}">No charge for this class</button><button class="btn sm quiet" data-act="bill-open" data-id="${c.key}">Close</button></div></div>`;
 }
 function billCard(s){
@@ -904,7 +904,7 @@ function shell(main){
   return `<div class="app"><aside class="side"><button class="brand" data-act="nav" data-id="today" aria-label="kewai, go to Today"><img class="logo-img" data-logo src="${window.kewaiAccent ? kewaiAccent.icon(192) : "icons/icon-192.png?v=4"}" alt="" width="28" height="28"><div><b>kewai</b><small>课外 · review sheets</small></div></button>
       <button class="newbtn" data-act="nav" data-id="new">${ico("plus")}<span>New sheet</span><kbd>N</kbd></button>
       <nav class="nav" aria-label="Main">${nav("today", "Today", "today", due, unreadAll())}${nav("sheets", "Sheets", "sheets", allLessons().filter(l => !l.example).length)}${nav("students", "Students", "students", students().filter(s => !s.example).length, unreadAll())}${nav("import", "Import", "import")}</nav>
-      <div class="foot">${nav("style", "My style", "style")}<span id="inst" class="inst"></span><span class="saved" id="saved">${esc(savedText)}</span></div></aside>
+      <div class="foot">${nav("style", "Settings", "style")}<span id="inst" class="inst"></span><span class="saved" id="saved">${esc(savedText)}</span></div></aside>
     <main class="main">${main}</main></div>`;
 }
 function paintInstall(){ const el = $("#inst"); if (el) el.innerHTML = canInstall ? `<button class="navi" data-act="install" style="width:100%">${ico("app")}<span>Install as app</span></button>` : ""; }
@@ -1261,40 +1261,49 @@ function viewImport(){
       ${R.students.length ? `<div class="actions">${R.students.filter(id => docs[id]).map(id => `<button class="pick" data-act="student" data-id="${id}">${esc(docs[id].name)}, ${esc(levelName(docs[id]))}</button>`).join("")}</div><p class="hint">Levels are a best guess from the material. Open a student to correct one.</p>` : ""}
       ${R.lessons.length ? sheetTable(R.lessons.filter(id => docs[id]).map(id => docs[id]), "") : ""}</div>` : ""}</div>`;
 }
-function calCard(){
+function calBody(){
   if (!students().some(s => !s.example && hasSchedule(s))) return "";
   const feed = S.calKey ? "webcal://" + location.host + "/api/calendar?k=" + S.calKey : "";
-  return `<div class="card"><h2>Calendar</h2>
-      ${feed ? `<p class="hint">Subscribe once and your phone's calendar follows this page on its own: moved classes, cancelled days and one-off classes included.</p>
+  return `<h3>Calendar</h3>${feed ? `<p class="hint">Subscribe once and your phone's calendar follows this page on its own: moved classes, cancelled days and one-off classes included.</p>
         <div class="actions"><a class="btn" href="${esc(feed)}">Subscribe in Apple Calendar</a><button class="btn quiet" data-act="cal-copy">Copy the address</button><button class="btn quiet" data-act="cal-reset">Reset the address</button></div>
         <p class="hint">When the phone asks, switch off Remove Alerts to keep the reminder 15 minutes before. The phone checks for changes on its own timer, so a change can take up to an hour or so to show. If you added classes from a file before, delete those from your calendar first or they will show twice.</p>`
-      : `<p class="hint">Puts every class into your calendar, repeating weekly, with an alert 15 minutes before. Do it again after you change a time.</p><div class="actions"><button class="btn" data-act="cal-export">Add my classes to Calendar</button></div>`}</div>`;
+      : `<p class="hint">Puts every class into your calendar, repeating weekly, with an alert 15 minutes before. Do it again after you change a time.</p><div class="actions"><button class="btn" data-act="cal-export">Add my classes to Calendar</button></div>`}`;
 }
 function viewStyle(){
-  const st = settings();
+  const st = settings(), N = window.kewaiNative && kewaiNative.reminders ? kewaiNative : null;
   const f = (k, label, ph) => `<label class="f">${label}<input id="st-${k}" data-set="${k}" value="${esc(st[k])}" placeholder="${esc(ph)}"></label>`;
-  return `<div class="page narrow"><div class="ph"><div><h1>My style</h1><p>What goes on every sheet, and how drafts should sound. All optional: without it, drafts copy the tone of sheets you've already edited.</p></div></div>
-    ${window.kewaiNative && kewaiNative.reminders ? `<div class="card"><h2>Reminders</h2><p class="hint">A notification on this phone before each class. Set on each device separately.</p>
-      <div class="actions">${[[0, "Off"], [15, "15 minutes before"], [30, "30 minutes before"], [60, "An hour before"]].map(t => `<button class="pick" data-act="remind" data-id="${t[0]}" aria-pressed="${kewaiNative.prefs().lead === t[0]}">${t[1]}</button>`).join("")}</div>
-      ${kewaiNative.canNews ? `<p class="hint" style="margin-top:14px">A notification when a student sends you a question or an answer.</p>
-      <div class="actions">${[["0", "Off"], ["1", "On"]].map(t => `<button class="pick" data-act="remind-news" data-id="${t[0]}" aria-pressed="${kewaiNative.prefs().news === (t[0] === "1")}">${t[1]}</button>`).join("")}</div>` : ""}</div>` : ""}
-    ${window.kewaiAccent ? `<div class="card"><h2>How the app looks</h2><p class="hint">Your colour for the app. The logo and the home-screen icon follow it; add the app to your home screen again to change the icon there. Students pick their own on their side.</p>
-      <div class="actions">${kewaiAccent.list.map(a => `<button class="asw" data-act="app-accent" data-id="${a[0]}" aria-pressed="${kewaiAccent.get() === a[0]}" aria-label="${a[1]}" title="${a[1]}" style="--c:${a[2]}"></button>`).join("")}</div>
-      <div class="actions">${[["auto", "Match my device"], ["light", "Light"], ["dark", "Dark"]].map(t => `<button class="pick" data-act="app-theme" data-id="${t[0]}" aria-pressed="${kewaiAccent.theme() === t[0]}">${t[1]}</button>`).join("")}</div></div>` : ""}
-      ${window.kewaiMaps ? `<p class="hint" style="margin-top:14px">Where a class's address opens when you tap Map.</p><div class="actions">${kewaiMaps.list.map(m => `<button class="pick" data-act="app-maps" data-id="${m[0]}" aria-pressed="${kewaiMaps.get() === m[0]}">${m[1]}</button>`).join("")}</div>` : ""}
-    <div class="card"><div class="row">${f("tutorName", "Your name", "Joyce")}${f("brand", "Line above the title on sheets", "Mandarin with Joyce")}${f("lang", "Usually explain in", "English")}</div>
+  const picks = (act, list, on) => `<div class="actions">${list.map(t => `<button class="pick" data-act="${act}" data-id="${t[0]}" aria-pressed="${on(t[0])}">${t[1]}</button>`).join("")}</div>`;
+  const cal = calBody();
+  // Each part of Settings is one line that opens; only one is open at a time, so the page stays a short list.
+  const parts = [
+    ["sheets", "Sheets and drafts", "Your name, sign-off and colour on sheets, and how drafts sound", `
+      <div class="row">${f("tutorName", "Your name", "Joyce")}${f("brand", "Line above the title on sheets", "Mandarin with Joyce")}${f("lang", "Usually explain in", "English")}</div>
       <label class="f">Sign-off at the bottom of sheets<textarea id="st-signoff" data-set="signoff" rows="2" placeholder="下次见！&#10;Joyce">${esc(st.signoff)}</textarea></label>
-      <div class="f">Colour on sheets<div class="swatches">${Object.keys(ACCENTS).map(k => `<button class="sw" data-act="accent" data-id="${k}" aria-pressed="${st.accent === k}" aria-label="${k}" style="background:${ACCENTS[k]}"></button>`).join("")}</div></div></div>
-    ${calCard()}
-    <div class="card"><h2>Getting paid</h2><p class="hint">After each class kewai hands you who owes what, ready to send the way that student pays. Set how each student pays, and their rate, on their page. Everything here is optional.</p>
+      <div class="f">Colour on sheets<div class="swatches">${Object.keys(ACCENTS).map(k => `<button class="sw" data-act="accent" data-id="${k}" aria-pressed="${st.accent === k}" aria-label="${k}" style="background:${ACCENTS[k]}"></button>`).join("")}</div></div>
+      <label class="f">How you write to students<textarea id="st-voice" data-set="voice" rows="7" placeholder="Paste two or three real messages you've written to students. Drafts copy your sentence length, your punctuation, how warm or brisk you are, and whether you mix Chinese into your English.">${esc(st.voice)}</textarea></label>
+      <p class="hint">All optional. Without it, drafts copy the tone of sheets you've already edited.</p>`],
+    ["classes", "Classes", [N ? "Reminders" : "", cal ? "calendar" : "", window.kewaiMaps ? "maps" : ""].filter(Boolean).join(", ").replace(/^./, c => c.toUpperCase()), `
+      ${N ? `<h3>Remind me before a class</h3>${picks("remind", [[0, "Off"], [15, "15 minutes"], [30, "30 minutes"], [60, "An hour"]], v => N.prefs().lead === v)}
+        ${N.canNews ? `<h3>Tell me when a student sends something</h3>${picks("remind-news", [["0", "Off"], ["1", "On"]], v => N.prefs().news === (v === "1"))}` : ""}
+        <p class="hint">Notifications are set on each device separately.</p>` : ""}
+      ${cal}
+      ${window.kewaiMaps ? `<h3>Open addresses in</h3>${picks("app-maps", kewaiMaps.list, v => kewaiMaps.get() === v)}` : ""}`],
+    ["pay", "Getting paid", "Your invoicing page, PayPal and currency", `
       <label class="f">Your invoicing page, for students you invoice<input id="st-invUrl" data-set="invUrl" type="url" value="${esc(st.invUrl || "")}" placeholder="https://… the page where you write a new invoice" maxlength="500" autocomplete="off"></label>
       ${st.invUrl && !invUrl() ? `<p class="err">That address needs to start with https://</p>` : ""}
       <label class="f">Your PayPal.me name, for students who pay by PayPal<input id="st-paypal" data-set="paypal" value="${esc(st.paypal || "")}" placeholder="paypal.me/yourname" maxlength="60" autocomplete="off"></label>
       ${st.paypal && !paypalName() ? `<p class="err">That should look like paypal.me/yourname</p>` : ""}
       ${S.mail ? `<label class="f">Your email, so a student's reply to a payment request reaches you<input id="st-replyTo" data-set="replyTo" type="email" value="${esc(st.replyTo || "")}" placeholder="you@example.com" maxlength="200" autocomplete="off"></label>` : ""}
       <div class="row"><label class="f">What the charge is for<input id="st-billWhat" data-set="billWhat" value="${esc(st.billWhat || "")}" placeholder="Mandarin class" maxlength="80"></label><label class="f">Currency symbol, if not $<input id="st-cur" data-set="cur" value="${esc(st.cur || "")}" placeholder="$" maxlength="4"></label></div>
-      <p class="hint">Rates aren't set here: each student has their own, on their page.</p></div>
-    <div class="card"><label class="f">How you write to students<textarea id="st-voice" data-set="voice" rows="8" placeholder="Paste two or three real messages you've written to students. Drafts copy your sentence length, your punctuation, how warm or brisk you are, and whether you mix Chinese into your English.">${esc(st.voice)}</textarea></label></div>${window.kehouLocal ? window.kehouLocal.card() : ""}</div>`;
+      <p class="hint">All optional. How each student pays, and their rate, are set on that student's page.</p>`],
+    ["look", "Appearance", "Your colour, and light or dark", window.kewaiAccent ? `
+      <h3>Colour</h3><div class="actions">${kewaiAccent.list.map(a => `<button class="asw" data-act="app-accent" data-id="${a[0]}" aria-pressed="${kewaiAccent.get() === a[0]}" aria-label="${a[1]}" title="${a[1]}" style="--c:${a[2]}"></button>`).join("")}</div>
+      <h3>Light or dark</h3>${picks("app-theme", [["auto", "Match my device"], ["light", "Light"], ["dark", "Dark"]], v => kewaiAccent.theme() === v)}
+      <p class="hint">The logo, the home-screen icon and your widgets follow the colour. Add the app to your home screen again to change the icon there. Students pick their own.</p>` : ""],
+    ["device", "This device and backup", "Sign-in, your saved copy, and this device's settings", window.kehouLocal ? window.kehouLocal.card() : ""]
+  ].filter(p => p[3] && p[3].trim());
+  return `<div class="page narrow"><div class="ph"><div><h1>Settings</h1></div></div>
+    <div class="card set">${parts.map(p => { const open = S.setOpen === p[0]; return `<div class="ss${open ? " open" : ""}"><button class="arh" data-act="set-open" data-id="${p[0]}" aria-expanded="${open}"><span class="m"><b>${p[1]}</b><span>${p[2]}</span></span>${ico("chev")}</button>${open ? `<div class="setb">${p[3]}</div>` : ""}</div>`; }).join("")}</div></div>`;
 }
 const VIEWS = { today: viewToday, new: viewNew, sheets: viewSheets, students: viewStudents, student: viewStudent, lesson: viewLesson, import: viewImport, style: viewStyle };
 // Drawing is guarded: if one view ever fails, the tutor is taken back to Today, never left on a blank page.
@@ -1403,6 +1412,7 @@ const ACT = {
     (s[list] = s[list] || []).push(list === "slots" ? { id: newId("k"), day: n.getDay(), time: last.time || "16:00", mins: +last.mins || 50, since: today() } : { id: newId("k"), date: today(), time: last.time || "16:00", mins: +last.mins || 50 }); save(s.id); },
   "slot-del"(id){ const s = docs[S.studentId], [list, i] = id.split("."); if (!s || !s[list]) return; s[list].splice(+i, 1); S.slotOpen = ""; save(s.id); },
   "need-all"(){ S.needAll = !S.needAll; },
+  "set-open"(id){ S.setOpen = S.setOpen === id ? "" : id; },
   "need-more"(key){ S.needMore = S.needMore === key ? "" : key; },
   "class-place"(key, at){ if (!key || (S.placeFor === key && (S.placeAt || "") === (at || ""))) { S.placeFor = ""; S.placeAt = ""; return; }
     const c = classes(0, 90).find(x => x.key === key), usual = c ? String(c.s.usual || "").replace(/\s+/g, " ").trim() : "";
@@ -1466,7 +1476,7 @@ const ACT = {
     (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(() => toast("Message copied. Paste it wherever you text them."), () => toast("Couldn't copy the message.")); return "norender"; },
   // kewai's server sends the email. It decides the recipient and the amount from what is saved, and refuses a class already sent.
   "bill-mail"(key){ const c = billable().find(c => c.key === key); if (!c || S.mailing) return "norender"; S.mailing = key; render();
-    const WHY = { no_email: "Add their email first.", no_reply: "Add your own email under My style first.", too_many: "That's the daily limit for emails. Try again tomorrow.", not_sent: "The email didn't go. Nothing was marked; try again.", no_class: "Save the class first, then try again.", no_rate: "Set their rate first.", signed_out: "You've been signed out. Sign in and try again." };
+    const WHY = { no_email: "Add their email first.", no_reply: "Add your own email in Settings first.", too_many: "That's the daily limit for emails. Try again tomorrow.", not_sent: "The email didn't go. Nothing was marked; try again.", no_class: "Save the class first, then try again.", no_rate: "Set their rate first.", signed_out: "You've been signed out. Sign in and try again." };
     const fin = (msg, mark) => { S.mailing = ""; if (mark) { const m = Object.assign({}, billedOf(c.s)); m[bkey(c)] = mark; c.s.billed = m; save(c.s.id); S.bill = ""; } toast(msg); render(); };
     fetch("api/bill", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ student: c.s.id, date: c.date, time: pad2(c.start.getHours()) + ":" + pad2(c.start.getMinutes()), xid: c.xid || "" }) })
       .then(r => r.json().then(j => ({ r, j }), () => ({ r, j: {} })))
