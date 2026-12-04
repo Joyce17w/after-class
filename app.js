@@ -980,6 +980,22 @@ function loadInbox(){
 document.addEventListener("visibilitychange", () => { if (!document.hidden && S.ready) loadInbox(); });
 setInterval(() => { if (!document.hidden && S.ready) loadInbox(); }, 5 * 60000);
 const placeChips = (s, act, cur) => { const ps = knownPlaces(s); return ps.length ? `<div class="chips"><span class="hint">Places you've used</span>${ps.map((v, i) => `<button class="pick" data-act="${act}" data-id="${i}" aria-pressed="${cur === v}" title="${esc(v)}">${esc(cut(v, 34))}${v === String(s.usual || "").replace(/\s+/g, " ").trim() ? " (usual)" : ""}</button>`).join("")}</div>` : ""; };
+// A student's schedule is about what's ahead: the next class, the repeating times, and one-off classes still to come.
+// Classes that have happened are counted in one quiet line, not listed as things to edit.
+function scheduleCard(s){
+  const now = new Date(), endOf = x => { const [y, m, d] = String(x.date).split("-").map(Number), [h, mi] = validTime(x.time) ? x.time.split(":").map(Number) : [23, 59]; return new Date(y, m - 1, d, h, mi + (+x.mins || 60)); };
+  const next = classes(0, 90).find(c => c.s.id === s.id && !c.off && c.end > now), past = classes(-45, 0).filter(c => c.s.id === s.id && !c.off && c.end <= now), last = past[past.length - 1];
+  const weekly = (s.slots || []).map((x, i) => (okDay(x.until) && x.until < today() ? "" : S.slotOpen !== "slots." + i ? slotLine(x, "slots", i) : slotEdit(s, x, "slots", i))).join("");
+  const ones = (s.extras || []).map((x, i) => (!okDay(x.date) || endOf(x) <= now ? "" : S.slotOpen !== "extras." + i ? slotLine(x, "extras", i) : slotEdit(s, x, "extras", i))).join("");
+  const person = !!s.usual || (s.slots || []).concat(s.extras || []).some(x => x.where === "person");
+  const day = c => (c.n === 0 ? "Today" : c.n === 1 ? "Tomorrow" : c.n === -1 ? "Yesterday" : DAYS[c.d.getDay()] + " " + c.d.getDate() + " " + MONTHS[c.d.getMonth()]);
+  return `<div class="card" id="times"><h2>Schedule</h2>
+      <p>${next ? `<b>Next class:</b> ${day(next)} at ${fmtTime(next.start)}, ${next.where === "person" ? "in person" + (next.place ? " at " + esc(cut(next.place.split(",")[0], 28)) : "") : ftOf(next.place) ? "on FaceTime" : "online"}` : "No class booked."}</p>
+      ${weekly || ones ? `<div class="needs">${weekly}${ones}</div>` : ""}
+      ${S.addClass ? classForm([s], s.id) : `<div class="actions"><button class="btn sm" data-act="class-add-for" data-id="${s.id}">${ico("plus")}Add a class</button></div>`}
+      ${person ? `<label class="f" style="margin-top:4px">Usual place for in-person classes<input id="s-usual" data-sbind="usual" data-sid="${s.id}" data-addr value="${esc(s.usual || "")}" placeholder="Start typing an address or a place" maxlength="300" autocomplete="off"></label>` : ""}
+      ${last ? `<p class="hint">${past.length} ${past.length === 1 ? "class" : "classes"} in the last six weeks, the latest ${day(last).toLowerCase()}. ${esc(s.name)} sees the next class on their side.</p>` : `<p class="hint">${esc(s.name)} sees the next class on their side, with the link or the place.</p>`}</div>`;
+}
 // A class on a student's page, said in one line; Change opens its controls.
 function slotLine(x, list, i){
   const t = validTime(x.time) ? fmtTime(new Date(2000, 0, 1, +x.time.slice(0, 2), +x.time.slice(3))) : "no time yet", e = everyOf(x);
@@ -1229,12 +1245,7 @@ function viewStudent(){
       <label class="f">Notes about them<textarea ${b("about")} rows="2" placeholder="Why they're learning, what they like to talk about.">${esc(s.about)}</textarea></label>
       ${s.memory.length ? `<div class="f">Picked up from your class notes<ul class="mem">${s.memory.map((m, i) => `<li><span>${esc(m)}</span><button class="x" data-act="forget" data-id="${i}" aria-label="Forget this">×</button></li>`).join("")}</ul></div>` : ""}
       <p class="hint">Changes save as you type.</p></div>`}
-    ${s.example ? "" : `<div class="card" id="times"><h2>Class times</h2>
-      ${(s.slots || []).map((x, i) => S.slotOpen !== "slots." + i ? slotLine(x, "slots", i) : slotEdit(s, x, "slots", i)).join("")}
-      ${(s.extras || []).map((x, i) => x.date < today() ? "" : S.slotOpen !== "extras." + i ? slotLine(x, "extras", i) : slotEdit(s, x, "extras", i)).join("")}
-      <label class="f" style="margin-top:12px">Usual place for in-person classes<input ${b("usual")} data-addr value="${esc(s.usual || "")}" placeholder="Start typing an address or a place" maxlength="300" autocomplete="off"></label>
-      ${S.addClass ? classForm([s], s.id) : `<div class="actions"><button class="btn sm" data-act="class-add-for" data-id="${s.id}">${ico("plus")}Add a class</button></div>`}
-      <p class="hint">These fill your Today page. A class you cancel there only skips that one day. ${esc(s.name)} sees the next class on their side, with the link or the place. An in-person class with no address of its own uses the usual place.</p></div>`}
+    ${s.example ? "" : scheduleCard(s)}
     ${s.example ? "" : billCard(s)}
     ${portalCard(s, ls)}
     ${sendCard(s, ls)}
