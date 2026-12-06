@@ -16,7 +16,7 @@ Nothing here is submitted anywhere yet.
 | Secondary category | Reference | |
 | Price | Free, no in-app purchases | |
 | Content rights | Does not use third-party content | |
-| Age rating | 4+ (answer "None" to every content question; no web browsing, no chat between users, no ads) | |
+| Age rating | 4+. Saved 4 Dec 2026. Every answer is None or No except **Messaging and Chat: Yes**, because a student and their tutor write to each other; it still comes out 4+. | |
 | Kids category | No. Do not tick "Made for Kids"; it brings rules the app has no reason to take on. | |
 
 Other subtitles that fit, if the first doesn't sit right:
@@ -39,7 +39,7 @@ Your tutor's review sheet after every class, and a short daily practice made fro
 ## Description (4,000)
 
 ```
-kewai is where a Mandarin tutor and her students keep what happens between classes.
+kewai is where Mandarin tutors and their students keep what happens between classes.
 
 After each class your tutor writes a review sheet: the words, the sentences, the grammar point, and what to practise before next time. It shows up on your page. From there, kewai builds a short practice session out of the words you have actually met, so you are never drilling a textbook list that has nothing to do with your lessons.
 
@@ -59,7 +59,7 @@ FOR STUDENTS
 
 Everything is optional. Use the parts that help and hide the rest; the Home page is yours to rearrange.
 
-FOR THE TUTOR
+FOR TUTORS
 
 • Type or photograph your class notes and get a draft review sheet to edit in your own voice
 • A plan for the next class that remembers what each student keeps getting wrong
@@ -110,12 +110,16 @@ Data collected, all for **App Functionality** only, all **linked to the user** (
 | Apple's data type | What it is in kewai |
 |---|---|
 | Contact Info > Name | The first name or nickname the tutor types for a student |
+| Contact Info > Email Address | Only under Getting paid: an email for a student's invoices, typed by the tutor, and the tutor's own reply-to address |
+| Financial Info > Other Financial Info | Only under Getting paid: how a student pays, the rate, and which classes have been charged. kewai takes no payments itself |
 | User Content > Other User Content | Word lists, notes and homework answers sent to the tutor, review sheets |
 | User Content > Photos or Videos | Only if someone adds one: a photo of class notes (tutor) or a Duolingo screenshot (student) |
 | Usage Data > Product Interaction | Which words were practised and how well they are known |
 | Identifiers > Device ID | The notification address Apple gives the phone, kept only if notifications are switched on |
 | Sensitive Info | None |
-| Location, Contacts, Health, Financial, Browsing, Search, Purchases, Diagnostics | Not collected |
+| Location, Contacts, Health, Browsing, Search, Purchases, Diagnostics, Audio | Not collected |
+
+Entered in App Store Connect on 4 Dec 2026 (all seven types: App Functionality, linked, not tracking), with the privacy policy URL. Published the same day.
 
 The address typed for an in-person class is content the tutor writes, not the phone's location, so Location stays "not collected".
 
@@ -136,7 +140,7 @@ Sign-in required: **Yes.**
 Notes for the reviewer (paste, then fill the two blanks):
 
 ```
-kewai is used by a Mandarin tutor and her private students. There is no public sign-up: a student gets a code from the tutor, and the tutor has a password. We have set up a demo space with made-up people so you can see both sides. It resets itself to the same starting state every twelve hours.
+kewai is used by Mandarin tutors and their students. There is no public sign-up: a student gets a code from their tutor, and the tutor has a password. We have set up a demo space with made-up people so you can see both sides. It resets itself to the same starting state every twelve hours.
 
 TUTOR SIDE
 On the first screen, type the password in the Password field above: ________
@@ -162,16 +166,16 @@ The student code is fixed (it survives resets). To read it: sign in to the demo 
 
 ## Screenshots
 
-Apple needs one set for the 6.9-inch iPhone (1320 x 2868, portrait); it scales that set for smaller phones. One to ten images. The iPhone 16 Pro Max simulator on this Mac produces exactly that size.
+Uploaded 4 Dec 2026: six images, 1206 x 2622 (the 6.3-inch iPhone size App Store Connect asks for now; it reuses them for every iPhone size). They are in `store/screenshots/`, taken in the demo space so no real student appears.
 
-Suggested six, all taken in the demo space so no real student appears:
+1. Student Home: "Your tutor, your sheets, your practice"
+2. Asking the tutor: "Stuck between classes? Just ask your tutor"
+3. A class sheet: "Every class, written up for you"
+4. Practice: "Practise straight from your class sheets"
+5. Homework: "Homework from class, waiting on your page"
+6. Student's page beside the tutor's desk: "The same class, seen from both sides"
 
-1. Student Home: Today's session, Next class, My week
-2. A review sheet ("Ordering drinks") with pinyin and the audio buttons
-3. Practice in progress: pick the answer
-4. Practice: build the sentence
-5. Student's own words, with the import card
-6. Tutor's Today page: next-class card and agenda
+To remake them: run the app locally (`PORT=4188 node tools/dev.js`), then `node store/screenshots/capture.js` and `node store/screenshots/compose.js store/screenshots` (they render at 1320 x 2868; resize to 1206 x 2622 with `sips -z 2622 1206`).
 
 Decided 2 Dec 2026: iPhone only for now, so no iPad screenshots are needed. iPads can still install it; a proper iPad layout can come later.
 
@@ -184,12 +188,18 @@ Decided 2 Dec 2026: iPhone only for now, so no iPad screenshots are needed. iPad
 
 ## Before upload
 
-- [ ] macOS 15.6 or later on this Mac (it is on 15.5), then Xcode 26. Since 28 April 2026 Apple only accepts uploads built with Xcode 26; Xcode 16.4 can run the app on a phone but cannot submit it.
-- [ ] `aps-environment` in `ios/App/App/App.entitlements` becomes `production` for the store build (Xcode does this on archive when signing is automatic; check it).
-- [ ] Create the app record in App Store Connect under Fusial LLC with bundle ID `app.kewai.ios`
+- [x] Current macOS and Xcode on this Mac (macOS 27.2.1, Xcode 27.2, done 3 Dec 2026). Apple only accepts uploads built with a current Xcode.
+- [x] `aps-environment` is `production` in the store build (checked on the signed upload, 4 Dec 2026; Xcode sets it when it re-signs for the store, the file in the repo stays `development`).
+- [x] Create the app record in App Store Connect under Fusial LLC with bundle ID `app.kewai.ios` (done 3 Dec 2026)
+- [x] First build uploaded: version 1.0, build 1 (4 Dec 2026). The next upload needs a higher build number.
 - [x] Home-screen and lock-screen widgets (done 3 Dec 2026)
 - [x] Privacy declaration file (`PrivacyInfo.xcprivacy`) in the app and the widget (done 3 Dec 2026)
-- [x] Store build compiles and signs: iPhone only, 1024 icon with no transparency, camera and photo wording present, encryption answer set (checked 3 Dec 2026 with Xcode 16.4; repeat with Xcode 26)
-- [ ] Screenshots
-- [ ] Paste the listing, privacy answers and review notes from this file
+- [x] Store build compiles and signs: iPhone only, 1024 icon with no transparency, camera and photo wording present, encryption answer set (checked 3 Dec 2026 with Xcode 16.4; built and signed again with Xcode 27.2 on 4 Dec 2026)
+- [x] Screenshots (uploaded 4 Dec 2026)
+- [x] Listing text, App Information, age rating and privacy answers entered (4 Dec 2026)
+- [x] Privacy answers published (4 Dec 2026)
+- [x] App Review notes, contact details and demo sign-in saved (4 Dec 2026)
+- [x] Build 1 attached to version 1.0 (4 Dec 2026)
+- [x] Release set to manual; price Free in all 175 countries; Mac and Vision Pro off (4 Dec 2026)
+- [ ] Add for Review (submits to Apple)
 - [ ] TestFlight first (decided 3 Dec 2026): Joyce's phone, then students by invitation. Public or unlisted listing later, from the same app record.
