@@ -55,6 +55,8 @@ http.createServer((req, res) => {
     res.setHeader("Cache-Control", "no-cache");
     // the same security headers the host sends, so they are tested here too
     try { JSON.parse(fs.readFileSync(path.join(root, "vercel.json"), "utf8")).headers.filter((h) => h.source === "/(.*)").forEach((h) => h.headers.forEach((x) => { if (x.key === "Strict-Transport-Security" || (process.env.FRAMES === "1" && x.key === "X-Frame-Options")) return; res.setHeader(x.key, process.env.FRAMES === "1" ? x.value.replace("; frame-ancestors 'none'", "") : x.value); })); } catch (e) {}
+    // Local testing only (SIM=1): tools/.sim-inject.js, when present, runs at the end of app.js, inside the real page.
+    if (process.env.SIM === "1" && /\/app\.js$/.test(p)) { try { const add = fs.readFileSync(path.join(root, "tools", ".sim-inject.js"), "utf8"), t = buf.toString("utf8"), at = t.lastIndexOf("})();"); buf = Buffer.from(t.slice(0, at) + "\n;" + add + "\n" + t.slice(at)); } catch (e) {} }
     res.end(buf);
   });
 }).listen(process.env.PORT || 4174, () => console.log("http://localhost:" + (process.env.PORT || 4174)));

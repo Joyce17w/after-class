@@ -61,6 +61,13 @@
     if (json === lastW) return; lastW = json;
     try { const W = C.Plugins && C.Plugins.KewaiWidget; Promise.resolve(W && W.set ? W.set({ json }) : C.nativePromise("KewaiWidget", "set", { json })).catch(() => { lastW = null; }); } catch (e) { lastW = null; }
   }
-  window.kewaiNative = { on, reminders: !!L, prefs: read, set, sync, news, forget, widget, canNews: !!(L && P) };
+  // Signing out: this person's reminders stop, and the next person on this phone starts with none switched on.
+  async function clear() {
+    try { localStorage.removeItem(KEY); } catch (e) {}
+    last = ""; lastClasses = [];
+    if (!L) return;
+    try { const ids = [{ id: PRACTICE }]; for (let i = 0; i < CLASSN; i++) ids.push({ id: CLASS0 + i }); await L.cancel({ notifications: ids }); } catch (e) {}
+  }
+  window.kewaiNative = { on, reminders: !!L, prefs: read, set, sync, news, forget, clear, widget, canNews: !!(L && P) };
   if (on) document.documentElement.setAttribute("data-native", "ios");
 })();

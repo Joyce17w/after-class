@@ -60,10 +60,17 @@
     var p = document.createElement("div"); p.id = "demo-pill"; p.textContent = "Demo space";
     p.style.cssText = "position:fixed;left:50%;transform:translateX(-50%);top:calc(6px + env(safe-area-inset-top));z-index:50;background:#1f2a24;color:#fff;font:600 12px/1 system-ui,sans-serif;padding:6px 10px;border-radius:999px;pointer-events:none;opacity:.85";
     document.body.appendChild(p); }
+  var keptBytes = 0;          // browsers allow about 64 KB of keepalive requests in flight at once, counted in bytes
   function send(method, path, body, signal) {
-    var text = JSON.stringify(body || {});
+    var text = JSON.stringify(body || {}), size = 0;
+    try { size = new Blob([text]).size; } catch (e) { size = text.length * 3; }
     // keepalive lets a small save finish even if the page is left straight afterwards
-    return api(path, { method: method, headers: { "Content-Type": "application/json" }, body: text, signal: signal, keepalive: !signal && text.length < 60000 });
+    var keep = !signal && keptBytes + size < 56000;
+    if (keep) keptBytes += size;
+    var done = function () { if (keep) { keptBytes -= size; keep = false; } };
+    var p = api(path, { method: method, headers: { "Content-Type": "application/json" }, body: text, signal: signal, keepalive: keep });
+    p.then(done, done);
+    return p;
   }
   function flag(on) { try { on ? localStorage.setItem(SIGNED, "1") : localStorage.removeItem(SIGNED); } catch (e) {} }
   function expired() { flag(false); try { localStorage.removeItem(MIRROR); } catch (e) {} location.reload(); return new Promise(function () {}); }
@@ -102,20 +109,50 @@
     });
   }
 
+  // Once this browser has reached the hosted app, a start-up that can't reach the server means "try again",
+  // never "work on this device only": that mode would show a sample student and hide the real ones.
+  var HOSTED = "kehou-hosted";
+  function hosted() {
+    try { if (localStorage.getItem(HOSTED) === "1") return true; } catch (e) {}
+    try { return !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()); } catch (e) { return false; }
+  }
+  function cantReach() {
+    return new Promise(function () {
+      function show() {
+        var box = document.createElement("div");
+        box.id = "signin";
+        box.innerHTML = '<div style="position:fixed;inset:0;z-index:1000;background:#FBF7EE;display:grid;place-items:start center;padding:24px;padding-top:calc(max(40px, 10vh) + env(safe-area-inset-top,0px));font:16px/1.5 -apple-system,BlinkMacSystemFont,\'Segoe UI\',sans-serif;color:#1A1915">' +
+          '<div style="width:100%;max-width:340px;display:grid;gap:14px"><h1 style="font-size:26px;margin:0;font-weight:650">kewai 课外</h1>' +
+          '<p style="margin:0;color:#5E5A50">kewai can\'t be reached right now. Check the internet, then try again. Nothing you saved is lost.</p>' +
+          '<button type="button" style="font:inherit;font-weight:600;padding:12px 14px;border:0;border-radius:10px;background:#DC4733;color:#fff;cursor:pointer">Try again</button></div></div>';
+        document.body.appendChild(box);
+        box.querySelector("button").addEventListener("click", function () { location.reload(); });
+      }
+      document.body ? show() : document.addEventListener("DOMContentLoaded", show);
+    });
+  }
+  function checkSession(tries) {
+    return api("api/session").then(function (r) {
+      if (r.status >= 500 || r.status === 429) throw 0;          // the server is there but stumbling: not the same as "no server"
+      return r.ok && /json/.test(r.headers.get("content-type") || "") ? r.json() : null;
+    }).then(function (s) {
+      if (!s || s.app !== "after-class" || !s.ready) return false;
+      try { localStorage.setItem(HOSTED, "1"); } catch (e) {}
+      if (s.signedIn) { inSpace(!!s.demo); flag(true); try { localStorage.setItem("kehou-tutor-device", "1"); } catch (e) {} return true; }
+      // A student who lands on the front door goes straight to their own side.
+      var mine = false; try { mine = localStorage.getItem("kehou-tutor-device") === "1"; } catch (e) {}
+      if (s.student && !mine && !/[?&]tutor\b/.test(location.search)) { location.replace("s"); return new Promise(function () {}); }
+      return askSignIn();
+    }, function () {
+      var kept = false; try { kept = localStorage.getItem(SIGNED) === "1" && !!mirror(); } catch (e) {}
+      if (kept) return true;                                      // offline: open the last copy this device saw
+      if (!hosted()) return false;
+      if (tries > 0) return new Promise(function (go) { setTimeout(go, 1200); }).then(function () { return checkSession(tries - 1); });
+      return cantReach();
+    });
+  }
   // Resolves true when this page has a server and the tutor is signed in.
-  var ready = (/^https?:$/.test(location.protocol)
-    ? api("api/session").then(function (r) {
-        return r.ok && /json/.test(r.headers.get("content-type") || "") ? r.json() : null;
-      }).then(function (s) {
-        if (!s || s.app !== "after-class" || !s.ready) return false;
-        if (s.signedIn) { inSpace(!!s.demo); flag(true); try { localStorage.setItem("kehou-tutor-device", "1"); } catch (e) {} return true; }
-        // A student who lands on the front door goes straight to their own side.
-        var mine = false; try { mine = localStorage.getItem("kehou-tutor-device") === "1"; } catch (e) {}
-        if (s.student && !mine && !/[?&]tutor\b/.test(location.search)) { location.replace("s"); return new Promise(function () {}); }
-        return askSignIn();
-      }, function () { try { return localStorage.getItem(SIGNED) === "1" && !!mirror(); } catch (e) { return false; } })
-    : Promise.resolve(false)
-  ).then(function (v) { cloud = !!v; return cloud; });
+  var ready = (/^https?:$/.test(location.protocol) ? checkSession(2) : Promise.resolve(false)).then(function (v) { cloud = !!v; return cloud; });
 
   // The same shape the app already uses for account storage inside Claude.
   var collection = {
@@ -174,9 +211,35 @@
     return messages;
   }
 
+  // Leaving the app on a phone cuts the connection, but the server finishes the draft and keeps it. So when the
+  // connection drops part-way, wait for the finished draft and collect it instead of giving up.
   async function runCloud(input, opts) {
+    var job = ""; for (var k = 0; k < 24; k++) job += "abcdefghijklmnopqrstuvwxyz0123456789"[Math.floor(Math.random() * 36)];
+    var drop = function () { send("DELETE", "api/draft?job=" + job).catch(function () {}); };
+    try { return await stream(input, opts, job); }
+    catch (e) {
+      if (e && e.code === "cancelled") drop();
+      if (!e || e.code !== "offline") throw e;
+    }
+    for (var missing = 0, down = 0;;) {
+      await new Promise(function (r) { setTimeout(r, 2000); });
+      if (opts.signal && opts.signal.aborted) { drop(); throw { code: "cancelled" }; }
+      var r, j = null;
+      try { r = await api("api/draft?job=" + job, { signal: opts.signal }); j = await r.json(); }
+      catch (e) { if (opts.signal && opts.signal.aborted) { drop(); throw { code: "cancelled" }; } if (++down > 45) throw { code: "offline" }; continue; }
+      down = 0;
+      if (r.status === 401) return expired();
+      if (r.status === 404) { if (++missing > 3) throw { code: "offline" }; continue; }      // the request may never have arrived
+      if (!r.ok) { if (++missing > 8) throw { code: (j && j.error) || "failed" }; continue; }
+      if (j.pending) continue;
+      if (j.error) throw { code: j.error };
+      if (opts.onText) { try { opts.onText({ text: j.text, delta: "" }); } catch (e) {} }
+      return { text: j.text, truncated: !!j.truncated };
+    }
+  }
+  async function stream(input, opts, job) {
     var messages = await buildMessages(input, opts);
-    var body = { messages: messages, effort: EFFORT[opts.modelTier] || EFFORT.default };
+    var body = { messages: messages, effort: EFFORT[opts.modelTier] || EFFORT.default, job: job };
     if (JSON.stringify(body).length > 4200000) throw { code: "prompt_too_large" };
     var r;
     try { r = await send("POST", "api/draft", body, opts.signal); }
@@ -249,7 +312,7 @@
   sample.json = async function (input, opts) { return parseJson((await run(input, opts)).text); };
   sample.limits = function () { return Promise.resolve({ images: true }); };
 
-  var TYPES = { ics: "text/calendar", html: "text/html", pdf: "application/pdf", json: "application/json", txt: "text/plain",
+  var TYPES = { xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", ics: "text/calendar", html: "text/html", pdf: "application/pdf", json: "application/json", txt: "text/plain",
     docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" };
   function link(blob, filename) {
     var a = document.createElement("a"), url = URL.createObjectURL(blob);
@@ -267,9 +330,17 @@
         var file = new File([blob], o.filename, { type: blob.type });
         if (navigator.canShare({ files: [file] })) {
           try { await navigator.share({ files: [file] }); return; }
-          catch (e) { if (e && e.name === "AbortError") throw { code: "declined" }; }
+          catch (e) {
+            if (e && e.name === "AbortError") throw { code: "declined" };
+            // A phone only opens its share sheet straight from a tap. Making the file took longer than the tap lasts,
+            // so the page is handed the finished file to offer on a button: the tap on that button opens the sheet.
+            throw { code: "needs_tap", filename: o.filename, share: function () { return navigator.share({ files: [file] }); } };
+          }
         }
       }
+      // Inside the phone app a plain download goes nowhere, so it is never passed off as saved.
+      var native = false; try { native = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()); } catch (e) {}
+      if (native) throw { code: "unavailable" };
       link(blob, o.filename);
     }
   };
@@ -290,6 +361,7 @@
       .then(function (r) { if (r.status === 401) return expired(); if (!r.ok) throw { code: "failed" }; return r.json(); });
   }
   window.kehouLocal = {
+    api: api,
     portal: {
       on: function () { return cloud; },
       get: function (sid) { return invite("GET", sid); },
@@ -378,7 +450,7 @@
     if (act === "forget") { setKey(""); repaint("Key removed from this device."); }
     if (act === "signout-all") {
       if (window.kewaiNative && kewaiNative.widget) kewaiNative.widget(null);
-      (window.kewaiNative && kewaiNative.forget ? kewaiNative.forget() : Promise.resolve()).then(function () { return send("POST", "api/session", { everywhere: true }); }).then(function (r) {
+      (window.kewaiNative && kewaiNative.clear && kewaiNative.clear(), window.kewaiNative && kewaiNative.forget ? kewaiNative.forget() : Promise.resolve()).then(function () { return send("POST", "api/session", { everywhere: true }); }).then(function (r) {
         if (!r.ok) { repaint("Couldn't do that. Check the connection."); return; }
         flag(false); try { localStorage.removeItem(MIRROR); } catch (e) {}
         location.reload();
@@ -386,7 +458,7 @@
     }
     if (act === "signout") {
       if (window.kewaiNative && kewaiNative.widget) kewaiNative.widget(null);
-      (window.kewaiNative && kewaiNative.forget ? kewaiNative.forget() : Promise.resolve()).then(function () { return send("DELETE", "api/session"); }).then(function () {
+      (window.kewaiNative && kewaiNative.clear && kewaiNative.clear(), window.kewaiNative && kewaiNative.forget ? kewaiNative.forget() : Promise.resolve()).then(function () { return send("DELETE", "api/session"); }).then(function () {
         flag(false); try { localStorage.removeItem(MIRROR); } catch (e) {}
         location.reload();
       }, function () { repaint("Couldn't sign out. Check the connection."); });

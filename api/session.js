@@ -9,14 +9,16 @@ module.exports = async (req, res) => {
     if (signedIn && isSetUp()) { try { signedIn = await live(await db(req), req); } catch (e) {} }       // signed out everywhere since this cookie was made?
     return send(res, 200, { app: "after-class", ready: isSetUp(), signedIn, student: !!whichStudent(req), demo: isDemo(req) || undefined });
   }
-  if (req.method === "DELETE") { setCookie(req, res, null); setSpace(req, res, ""); return send(res, 200, { signedIn: false }); }
+  // (the space marker stays while a student is signed in to the same space on this browser, so their side is not signed out too)
+  if (req.method === "DELETE") { setCookie(req, res, null); if (!whichStudent(req)) setSpace(req, res, ""); return send(res, 200, { signedIn: false }); }
   if (req.method !== "POST") return send(res, 405, { error: "method" });
   if (!isSetUp()) return send(res, 503, { error: "not_set_up" });
   try {
     let pool = await db(req);
     if (req.body && req.body.everywhere === true) {        // "Sign out on every device": needs a live session, and ends them all
       if (!(await live(pool, req))) return send(res, 401, { error: "signed_out" });
-      await nextRound(pool); setCookie(req, res, null); setSpace(req, res, "");
+      if (!isDemo(req)) await nextRound(pool);            // the demo is shared by strangers: there it signs out this browser only
+      setCookie(req, res, null); if (!whichStudent(req)) setSpace(req, res, "");
       return send(res, 200, { signedIn: false });
     }
     const given = String((req.body && req.body.password) || "");

@@ -4,13 +4,13 @@
 // GET ?u=<student id>&sk=<key>  (a student's calendar app)  that one student's classes, in the tutor's time zone
 // In the tutor's own feed, times carry no time zone, so the calendar shows them at the same clock time the tutor typed.
 const crypto = require("crypto");
-const { db, send, live, same, ownRequest, isDemo, demoOn, feedKey } = require("./_lib");
+const { db, send, live, same, ownRequest, spaceOk, isDemo, demoOn, feedKey } = require("./_lib");
 
 // The key is made from the server's secret and a counter the tutor can bump ("Reset the address"), which retires the old address.
 const key = (n, demo) => crypto.createHmac("sha256", process.env.SESSION_SECRET || "").update((demo ? "demo-" : "") + "calendar-feed" + (n ? ":" + n : "")).digest("base64url").slice(0, 32);
 const turn = async (pool) => { const { rows } = await pool.query("select data->>'n' as n from docs where owner = 'sys' and id = 'calendar'"); return rows[0] ? Number(rows[0].n) || 0 : 0; };
 const p2 = (n) => String(n).padStart(2, "0");
-const E = (t) => String(t).replace(/([\;,])/g, "\\$1").replace(/\n/g, "\\n");
+const E = (t) => String(t).replace(/\\/g, "\\\\").replace(/([;,])/g, "\\$1").replace(/\n/g, "\\n");
 const okTime = (t) => /^\d{2}:\d{2}$/.test(t || ""), okDate = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d || "");
 const stampOf = (date, time, addMins) => {
   const [y, mo, da] = date.split("-").map(Number), [h, mi] = time.split(":").map(Number), d = new Date(Date.UTC(y, mo - 1, da, h, mi + (addMins || 0)));
@@ -25,7 +25,7 @@ module.exports = async (req, res) => {
     let pool = await db(req);
     if (req.method === "POST") {      // the tutor asks for a new address
       if (!ownRequest(req)) return send(res, 403, { error: "forbidden" });
-      if (!(await live(pool, req))) return send(res, 401, { error: "signed_out" });
+      if (!spaceOk(req) || !(await live(pool, req))) return send(res, 401, { error: "signed_out" });
       const n = (await turn(pool)) + 1;
       await pool.query("insert into docs (owner, id, data) values ('sys', 'calendar', $1) on conflict (owner, id) do update set data = excluded.data, updated_at = now()", [JSON.stringify({ n })]);
       return send(res, 200, { k: key(n, isDemo(req)) });
@@ -58,7 +58,7 @@ module.exports = async (req, res) => {
     rows.forEach(({ data: s }) => {
       if (!s || s.example) return;
       const name = s.name || "a student", skips = (Array.isArray(s.skips) ? s.skips : []).filter(okDate);
-      (Array.isArray(s.slots) ? s.slots : []).filter((x) => x && okTime(x.time)).forEach((x) => {
+      (Array.isArray(s.slots) ? s.slots : []).filter((x) => x && okTime(x.time) && [0, 1, 2, 3, 4, 5, 6].indexOf(+x.day) >= 0).forEach((x) => {
         let d = okDate(x.since) && x.since > from ? x.since : from;
         for (let i = 0; i < 7 && dayOf(d) !== +x.day; i++) d = plus(d, 1);
         // Every second or fourth week counts from the class's first day; an end date closes it.
@@ -66,7 +66,7 @@ module.exports = async (req, res) => {
         if (every > 1 && okDate(x.since)) { let first = x.since; for (let i = 0; i < 7 && dayOf(first) !== +x.day; i++) first = plus(first, 1); const off = (no(d) - no(first)) % (7 * every); if (off) d = plus(d, 7 * every - off); }
         if (okDate(x.until) && x.until < d) return;
         const ex = skips.filter((k) => k >= from && dayOf(k) === +x.day).map((k) => "EXDATE" + zone + ":" + stampOf(k, x.time));
-        ev(x.id, d, x.time, +x.mins || 60, name, ["RRULE:FREQ=WEEKLY" + (every > 1 ? ";INTERVAL=" + every : "") + ";BYDAY=" + BY[+x.day] + (okDate(x.until) ? ";UNTIL=" + x.until.replace(/-/g, "") + "T235959" + (zone ? "Z" : "") : "")].concat(ex, loc(x, s)));
+        ev(x.id, d, x.time, +x.mins || 60, name, ["RRULE:FREQ=WEEKLY" + (every > 1 ? ";INTERVAL=" + every : "") + ";BYDAY=" + BY[+x.day] + (okDate(x.until) ? ";UNTIL=" + (zone ? plus(x.until, 1) : x.until).replace(/-/g, "") + "T235959" + (zone ? "Z" : "") : "")].concat(ex, loc(x, s)));
         // A weekly class that meets somewhere else on one day: the same event, with that day's own place.
         Object.keys(s.spots && typeof s.spots === "object" ? s.spots : {}).filter((k) => okDate(k) && k >= d && dayOf(k) === +x.day && skips.indexOf(k) < 0 && typeof s.spots[k] === "string" && s.spots[k].trim()).sort().slice(-60)
           .forEach((k) => ev(x.id, k, x.time, +x.mins || 60, name, ["RECURRENCE-ID" + zone + ":" + stampOf(k, x.time)].concat(loc({ where: x.where, place: s.spots[k] }, s))));

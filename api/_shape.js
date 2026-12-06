@@ -3,13 +3,13 @@
 const str = (v, max) => (typeof v === "string" ? v : typeof v === "number" ? String(v) : "").slice(0, max);
 const int = (v, max) => { const n = Math.round(Number(v)); return Number.isFinite(n) && n >= 0 ? Math.min(n, max) : 0; };
 const list = (v, max) => (Array.isArray(v) ? v : []).filter((x) => x && typeof x === "object" && !Array.isArray(x)).slice(0, max);
-const day = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(v) ? v : "");
+const day = (v) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : "");
 const IMG = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
 const HOME = ["due", "class", "week", "latest", "word", "duo"];
 
 const SHAPE = {
   cards: (d) => ({ items: list(d.items, 800).map((c) => ({ id: str(c.id, 40), h: str(c.h, 40), p: str(c.p, 80), m: str(c.m, 160) })).filter((c) => c.h) }),
-  notes: (d) => ({ items: list(d.items, 60).map((n) => ({ id: /^[A-Za-z0-9-]{1,40}$/.test(n.id) ? n.id : "", date: day(n.date), kind: n.kind === "hw" ? "hw" : "q", sheet: str(n.sheet, 200), title: str(n.title, 200), text: str(n.text, 2000) })).filter((n) => n.id && n.text) }),
+  notes: (d) => ({ items: list(d.items, 60).map((n) => ({ id: typeof n.id === "string" && /^[A-Za-z0-9-]{1,40}$/.test(n.id) ? n.id : "", date: day(n.date), kind: n.kind === "hw" ? "hw" : "q", sheet: str(n.sheet, 200), title: str(n.title, 200), text: str(n.text, 2000) })).filter((n) => n.id && n.text) }),
   duo: (d) => ({ entries: list(d.entries, 40).map((e, i) => ({ id: str(e.id, 40), date: day(e.date), streak: int(e.streak, 100000), xp: int(e.xp, 100000000),
     img: i < 3 && typeof e.img === "string" && e.img.length <= 600000 && IMG.test(e.img) ? e.img : "" })).filter((e) => e.id) }),
   progress: (d) => {

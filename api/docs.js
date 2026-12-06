@@ -20,9 +20,23 @@ module.exports = async (req, res) => {
       // What the student should hear about: a sheet newly put on their side, or a new reply to something they wrote.
       const tells = (data.kind === "lesson" && data.shared === true && data.prep !== true && data.example !== true && data.studentId) || (data.kind === "student" && data.replies && typeof data.replies === "object");
       const was = tells ? ((await pool.query("select data from docs where owner = $1 and id = $2", [me, id])).rows[0] || {}).data || {} : null;
-      await pool.query(
+      const put = (q) => q.query(
         "insert into docs (owner, id, data) values ($1, $2, $3) on conflict (owner, id) do update set data = excluded.data, updated_at = now()",
         [me, id, JSON.stringify(data)]);
+      if (!pool.demo) await put(pool);
+      else {
+        // The demo space is open to anyone with the demo password, and shares the database: it holds small things, and not
+        // many. The count and the save happen one request at a time, so a burst sent together cannot slip past the limit.
+        if (Buffer.byteLength(JSON.stringify(data)) > 300e3) return send(res, 413, { error: "too_big" });
+        const c = await pool.connect();
+        try {
+          await c.query("begin");
+          await c.query("select pg_advisory_xact_lock(hashtext('kewai-demo-docs'))");
+          const n = (await c.query("select count(*)::int as n, coalesce(bool_or(id = $2), false) as has from docs where owner = $1", [me, id])).rows[0];
+          if (n.n >= 300 && !n.has) { await c.query("rollback"); return send(res, 413, { error: "too_many" }); }
+          await put(c); await c.query("commit");
+        } catch (e) { try { await c.query("rollback"); } catch (e2) {} throw e; } finally { c.release(); }
+      }
       if (was && data.kind === "lesson" && was.shared !== true) await notify(pool, "s:" + data.studentId, "New from your tutor", data.extra === true ? "Something new is waiting for you." : "Your review sheet is ready.");
       if (was && data.kind === "student") { const old = (was.replies && typeof was.replies === "object" && was.replies) || {};
         if (Object.keys(data.replies).some((k) => data.replies[k] && data.replies[k].text && data.replies[k].text !== (old[k] && old[k].text))) await notify(pool, "s:" + id, "Your tutor replied", "Open kewai to read it."); }
@@ -34,6 +48,7 @@ module.exports = async (req, res) => {
       if (gone.rows[0] && gone.rows[0].kind === "student") {
         await pool.query("delete from student_links where student_id = $1", [id]);
         await pool.query("delete from docs where owner = $1", ["s:" + id]);
+        await pool.query("delete from push_tokens where who = $1", ["s:" + id]);
       }
       return send(res, 200, { ok: true });
     }

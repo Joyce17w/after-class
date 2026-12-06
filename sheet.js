@@ -3,6 +3,68 @@
 // Reading Chinese aloud. Phones ship several Chinese voices and the default is not always the clearest one,
 // so this picks the best that is installed (premium and enhanced voices first, novelty voices never),
 // waits for the voice list to load, and reads single words a touch slower than sentences.
+// Pinyin for a student who does not read characters. kewaiTones turns tone marks into tone numbers, one after each
+// syllable, with 0 for the neutral tone: "sījī" -> "si1ji1", "sìjì" -> "si4ji4", "péngyou" -> "peng2you0".
+// Anything that is not pinyin (an English word, a number already written) is left exactly as it was.
+var kewaiTones = (function () {
+  var SYL = /^(zh|ch|sh|[bpmfdtnlgkhjqxrzcsyw])?(iang|iong|uang|ueng|iao|ian|uai|uan|üan|ang|eng|ong|ing|ai|ei|ao|ou|an|en|er|ia|ie|iu|in|ua|uo|ui|un|ue|üe|ün|a|o|e|i|u|ü)(r)?$/;
+  var ALONE = /^(ng|n|m|r|hm|hng)$/;
+  var MARK = { "̄": 1, "́": 2, "̌": 3, "̀": 4 };
+  function word(w) {
+    // letters without their marks, and which tone (if any) sits on each letter
+    var base = "", tone = [], d = w.normalize("NFD");
+    for (var i = 0; i < d.length; i++) {
+      var ch = d[i];
+      if (MARK[ch]) { if (!base) return w; if (tone[base.length - 1]) return w; tone[base.length - 1] = MARK[ch]; }
+      else if (ch === "̈") { if (!/u$/i.test(base)) return w; base = base.slice(0, -1) + (base.slice(-1) === "U" ? "Ü" : "ü"); }
+      else if (/[̀-ͯ]/.test(ch)) return w;
+      else base += ch;
+    }
+    var low = base.toLowerCase().replace(/v/g, "ü"), n = low.length;
+    if (!n || n > 60 || /[^a-zü]/.test(low)) return w;
+    // the cheapest way to cut the word into syllables, each carrying at most one tone mark
+    var best = new Array(n + 1), from = new Array(n + 1); best[0] = 0;
+    for (var a = 0; a < n; a++) {
+      if (best[a] == null) continue;
+      for (var len = 1; len <= 7 && a + len <= n; len++) {
+        var syl = low.slice(a, a + len), m = SYL.exec(syl), alone = !m && ALONE.test(syl);
+        if (!m && !alone) continue;
+        var marks = 0; for (var k = a; k < a + len; k++) if (tone[k]) marks++;
+        if (marks > 1) continue;
+        var cost = 1 + (m && m[3] ? 0.5 : 0) + (alone ? 1.5 : 0) + (m && !m[1] && a > 0 ? 2 : 0);
+        if (best[a + len] == null || best[a] + cost < best[a + len]) { best[a + len] = best[a] + cost; from[a + len] = a; }
+      }
+    }
+    if (best[n] == null) return w;
+    var cuts = [], at = n; while (at > 0) { cuts.unshift([from[at], at]); at = from[at]; }
+    return cuts.map(function (c) { var t = 0; for (var k = c[0]; k < c[1]; k++) if (tone[k]) t = tone[k]; return base.slice(c[0], c[1]) + t; }).join("");
+  }
+  return function (text) {
+    return String(text == null ? "" : text).replace(/[A-Za-zÀ-ɏ̀-ͯ]+(?![0-9A-Za-zÀ-ɏ̀-ͯ])/g, function (w, i, all) {
+      return /[0-9]/.test(all.charAt(i + w.length)) ? w : word(w.normalize("NFC"));
+    });
+  };
+})();
+// How one line of a sheet is shown to a student, by their pinyin setting ("only" and "numbers" mean no characters):
+// the pinyin stands where the characters would be, and the characters are kept aside only for the voice.
+var kewaiNoZh = function (mode) { return mode === "only" || mode === "numbers"; };
+var kewaiLine = function (e, mode) {
+  if (!e || typeof e !== "object") return e;
+  var o = {}, k; for (k in e) o[k] = e[k];
+  if (kewaiNoZh(mode) && e.pinyin) { o.say = e.hanzi || ""; o.hanzi = mode === "numbers" ? kewaiTones(e.pinyin) : e.pinyin; o.pinyin = ""; }
+  else if (!e.hanzi && e.pinyin) { o.hanzi = mode === "numbers" ? kewaiTones(e.pinyin) : e.pinyin; o.pinyin = ""; o.say = ""; }
+  else o.say = e.hanzi || "";
+  return o;
+};
+// A sentence cut into labelled parts (who, when, where, action...), to show word order. Returns what to show:
+// each part as it reads for this student, the order line, and the whole sentence put back together.
+var kewaiBuild = function (b, mode) {
+  var parts = (b && Array.isArray(b.parts) ? b.parts : []).filter(function (p) { return p && (p.hanzi || p.pinyin); }).map(function (p) { return kewaiLine(p, mode); });
+  var zh = parts.every(function (p) { return /[\u3400-\u9fff\uf900-\ufaff]/.test(p.hanzi); });
+  return { parts: parts, order: parts.map(function (p) { return String(p.label || "").trim(); }).filter(Boolean).join(" + "),
+    hanzi: parts.map(function (p) { return p.hanzi; }).join(zh ? "" : " "), pinyin: parts.map(function (p) { return p.pinyin; }).filter(Boolean).join(" "),
+    say: parts.map(function (p) { return p.say || ""; }).join(""), meaning: String((b && b.meaning) || "") };
+};
 var kewaiSayMaker = function () {
   var synth = window.speechSynthesis, voices = [], best = {};
   function load() { try { voices = synth.getVoices() || []; best = {}; } catch (e) { voices = []; } }
@@ -116,6 +178,16 @@ var SHEET_CSS = `
 .sheet .ln .py{color:var(--ac);font-size:15px}
 .sheet .ln .en{color:var(--mut);font-size:15px}
 .sheet .g{border-left:3px solid var(--ac);padding-left:14px;margin-top:14px;position:relative}
+.sheet .bd{margin-top:14px;position:relative}
+.sheet .bd+.bd{margin-top:22px}
+.sheet .bdrow{display:flex;flex-wrap:wrap;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.sheet .bp{flex:1 1 auto;min-width:64px;display:flex;flex-direction:column;text-align:center;padding:10px 8px 0;border-right:1px solid var(--line);position:relative}
+.sheet .bp:last-of-type{border-right:0}
+.sheet .bp .zh{font-size:24px;line-height:1.3}
+.sheet .bp .py{font-size:14px}
+.sheet .bp .lb{margin:auto -8px 0;padding:5px 6px;border-top:8px solid #fff;background:#f1f1ec;font-size:11.5px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--mut)}
+.sheet .bd .whole{margin-top:10px}
+.sheet .bdorder{font-size:12.5px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--mut);margin-bottom:8px}
 .sheet .g .pat{font-weight:600;font-size:18px}
 .sheet .g .ex{white-space:pre-line}
 .sheet .g .lines{margin-top:10px;gap:8px}

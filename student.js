@@ -53,17 +53,24 @@ function keep(doc, now) {
 function push(doc, leaving) {
   const e = saves[doc]; if (!e || !e.dirty || !D) return;
   if (e.busy && !leaving) return;                  // the save in flight sends the newest state when it lands
+  const second = !!e.busy;                         // leaving while this page's own save is still on its way: not "another device"
   clearTimeout(e.t); e.t = 0; e.dirty = false; e.busy = true;
-  const body = { data: D.own[doc], base: D.ver[doc] }; let failed = false, small = false;
+  const body = { data: D.own[doc], base: second ? undefined : D.ver[doc] || 0 }; let failed = false, small = false, clash = false;
   try { small = new Blob([JSON.stringify(body)]).size < 50000; } catch (x) {}
   call("PUT", "api/student?doc=" + doc, body, leaving && small).then(async (r) => {
     if (r.status === 413) toast("That's more than can be saved. Remove something and try again.");
     else if (r.status === 401) { D = null; gate(); }
-    else if (r.status === 409) { toast("This was changed on another device, so the newest version is showing. Make your change again."); loadedAt = 0; lastSave = 0; refresh(true); }
+    else if (r.status === 409) clash = true;
     else if (!r.ok) failed = true;
     else { e.fails = 0; const j = await r.json().catch(() => ({})); if (j.ver && D) D.ver[doc] = j.ver; }
   }, () => { failed = true; }).then(() => {
     e.busy = false; if (!D) return;
+    // Saved on another device since this copy was loaded: fetch that record as it is now, and say so.
+    if (clash) { e.dirty = false; clearTimeout(e.t); e.t = 0;
+      call("GET", ME).then((r) => (r.ok ? r.json() : null)).then((j) => { if (!j || !D || !j.own) return;
+        D.own[doc] = j.own[doc]; D.ver[doc] = (j.ver || {})[doc]; take(D); render(true);
+        toast("This was changed on another device, so the newest version is showing. Make your change again."); }, () => {});
+      return; }
     if (!failed) { if (e.dirty && !e.t) e.t = setTimeout(() => { e.t = 0; push(doc); }, 150); return; }   // something changed while it was on its way
     e.dirty = true; e.fails++;
     if (e.fails === 3) toast("Couldn't save. It will keep trying while this page is open.");
@@ -93,7 +100,7 @@ async function start() {
     return;
   }
   const tab = new URLSearchParams(location.search).get("tab");
-  if (VIEWS[tab]) S.view = tab;
+  if (Object.prototype.hasOwnProperty.call(VIEWS, tab)) S.view = tab;
   document.documentElement.lang = "en";
   document.title = D.tutor.brand || "kewai 课外";
   render();
@@ -102,6 +109,9 @@ async function start() {
 }
 function take(j) {
   D = j; loadedAt = Date.now(); EX = null; if (D.demo) demoPill();
+  D.sheets = (Array.isArray(D.sheets) ? D.sheets : []).filter((sh) => sh && typeof sh === "object");
+  D.sheets.forEach((sh) => { const r = sh.review = sh.review && typeof sh.review === "object" && !Array.isArray(sh.review) ? sh.review : {};
+    ["vocab", "sentences", "builds", "grammar", "practice"].forEach((k) => { if (r[k] != null) r[k] = (Array.isArray(r[k]) ? r[k] : []).filter((x) => x && typeof x === "object"); }); });
   D.ver = j.ver && typeof j.ver === "object" ? j.ver : {};
   D.hidden = D.hidden || [];
   D.own = D.own || {};
@@ -134,6 +144,7 @@ async function refresh(force) {
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
 function gate(msg) {
   if (window.kewaiNative && kewaiNative.widget) kewaiNative.widget(null);
+  if (window.kewaiNative && kewaiNative.sync && !AS) { try { kewaiNative.sync([]); } catch (e) {} }      // no class reminders for someone who is no longer signed in here
   S.P = null; S.imp = null; S.custom = false;
   $("#tabs").hidden = true; $("#admin").hidden = true;
   if (AS) { location.replace("./"); return; }
@@ -155,10 +166,10 @@ async function useCode() {
 function deck() {
   const seen = {}, out = [];
   D.sheets.forEach((sh) => ((sh.review && sh.review.vocab) || []).forEach((v) => {
-    const h = String(v.hanzi || "").trim(); if (!h || seen[h]) return;
-    seen[h] = 1; out.push({ key: "w:" + h, h, p: v.pinyin || "", m: v.meaning || "", from: (sh.review.title || "") });
+    const h = String(v.hanzi || "").trim() || String(v.pinyin || "").trim(); if (!h || seen[h]) return;
+    seen[h] = 1; out.push(Object.assign({ key: "w:" + h, m: v.meaning || "", from: (sh.review.title || "") }, face(String(v.hanzi || "").trim(), v.pinyin || "")));
   }));
-  D.own.cards.items.forEach((c) => { if (!c.h || seen[c.h]) return; seen[c.h] = 1; out.push({ key: "w:" + c.h, h: c.h, p: c.p || "", m: c.m || "", mine: true }); });
+  D.own.cards.items.forEach((c) => { if (!c.h || seen[c.h]) return; seen[c.h] = 1; out.push(Object.assign({ key: "w:" + c.h, m: c.m || "", mine: true }, face(c.h, c.p || ""))); });
   return out;
 }
 const startOfDay = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); };
@@ -178,26 +189,37 @@ function nextBack(cs) {
   return n <= 1 ? "tomorrow" : "in " + n + " days";
 }
 const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
-function say(t) { kewaiSay(t, trad ? "zh-TW" : "zh-CN"); }
+function say(t) { if (CJKRE.test(String(t || ""))) kewaiSay(t, trad ? "zh-TW" : "zh-CN"); }      // the Chinese voice reads characters, never pinyin
+// For a student who does not read characters, a word is shown as its pinyin (with tone numbers if they chose that);
+// the characters stay with it only so it can be read aloud and so its practice record keeps one name.
+const noZh = () => kewaiNoZh(D && D.student && D.student.pinyin);
+const face = (h, p) => (noZh() && p ? { h: D.student.pinyin === "numbers" ? kewaiTones(p) : p, p: "", say: h } : h ? { h, p: p || "", say: h } : { h: D.student.pinyin === "numbers" ? kewaiTones(p) : p, p: "", say: "" });
 const canSay = "speechSynthesis" in window && "SpeechSynthesisUtterance" in window;
 
 /* ---------- the sheet, as the tutor sent it ---------- */
 function sheetHtml(sh) {
   const r = Object.assign({ title: "", note: "", vocab: [], sentences: [], grammar: [], practice: [], homework: "" }, sh.review), s = D.student, st = D.tutor;
   const L = trad ? { w: "生詞", s: "句子", g: "語法", p: "練習", h: "作業" } : { w: "生词", s: "句子", g: "语法", p: "练习", h: "作业" };
-  const wordPy = s.pinyin !== "none", linePy = s.pinyin === "all";
-  const ln = (e) => `<div class="ln"><p class="zh" data-say="${esc(e.hanzi)}">${esc(e.hanzi)}</p>${linePy && e.pinyin ? `<p class="py">${esc(e.pinyin)}</p>` : ""}${e.meaning ? `<p class="en">${esc(e.meaning)}</p>` : ""}</div>`;
-  const h2 = (zh, en) => `<h2><span class="zh">${zh}</span><span>${en}</span></h2>`;
+  const wordPy = s.pinyin !== "none" && !kewaiNoZh(s.pinyin), linePy = s.pinyin === "all";
+  // A line written without characters still shows: its pinyin stands where the characters would be (and is not read aloud by the Chinese voice).
+  const head = (e) => kewaiLine(e, s.pinyin);
+  const sayAt = (t) => (CJKRE.test(String(t || "")) ? ` data-say="${esc(t)}"` : "");
+  const ln = (e) => `<div class="ln"><p class="zh"${sayAt(e.say)}>${esc(e.hanzi)}</p>${linePy && e.pinyin ? `<p class="py">${esc(e.pinyin)}</p>` : ""}${e.meaning ? `<p class="en">${esc(e.meaning)}</p>` : ""}</div>`;
+  const h2 = (zh, en) => `<h2>${kewaiNoZh(s.pinyin) ? "" : `<span class="zh">${zh}</span>`}<span>${en}</span></h2>`;
   const arr = (x) => (Array.isArray(x) ? x : []);
-  const vocab = arr(r.vocab).filter((v) => v.hanzi), sents = arr(r.sentences).filter((x) => x.hanzi), gram = arr(r.grammar).filter((g) => g.pattern || g.explanation), prac = arr(r.practice).filter((p) => p.prompt);
+  const vocab = arr(r.vocab).map(head).filter((v) => v.hanzi || v.meaning), sents = arr(r.sentences).map(head).filter((x) => x.hanzi || x.meaning), gram = arr(r.grammar).filter((g) => g.pattern || g.explanation), prac = arr(r.practice).filter((p) => p.prompt);
   let b = `<div class="sheet" style="--ac:${accentOf(st.accent)}" data-voice="${trad ? "zh-TW" : "zh-CN"}"><header class="top">`;
   if (st.brand) b += `<p class="brand">${esc(st.brand)}</p>`;
   b += `<h1>${esc(r.title || "Class review")}</h1><p class="meta">${s.name ? `<span>${esc(s.name)}</span>` : ""}<span>${esc(zhDate(sh.date))}</span></p></header>`;
   b += `<div class="tools">${wordPy ? `<button type="button" data-t="py" data-label="pinyin">Hide pinyin</button>` : ""}<button type="button" data-t="en" data-label="meanings">Hide meanings</button>${vocab.length ? `<button type="button" data-t="cards">Flashcards</button>` : ""}</div>`;
-  if (r.note) b += `<p class="note">${esc(r.note).replace(/https?:\/\/[^\s<]+[^\s<.,;:!?)"']/g, (u) => `<a href="${u}" target="_blank" rel="noopener noreferrer">${u}</a>`)}</p>`;
-  if (vocab.length) b += `<section>${h2(L.w, "New words")}<table>${vocab.map((v) => `<tr data-w="${esc(v.hanzi)}" data-p="${wordPy ? esc(v.pinyin) : ""}" data-m="${esc(v.meaning)}"><td class="w zh" data-say="${esc(v.hanzi)}">${esc(v.hanzi)}</td>${wordPy ? `<td class="p">${esc(v.pinyin)}</td>` : ""}<td class="m"><span>${esc(v.meaning)}</span>${v.note ? `<span class="wn">${esc(v.note)}</span>` : ""}</td></tr>`).join("")}</table></section>`;
+  if (r.note) b += `<p class="note">${esc(r.note).replace(/https?:\/\/[^\s<]+/g, (u) => { let tail = "";      // punctuation and quote marks after an address are not part of it
+      for (;;) { const m = /(&quot;|&#0?39;|&#x27;|&gt;|&lt;|[.,;:!?)'"\]])$/.exec(u); if (!m) break; tail = m[1] + tail; u = u.slice(0, -m[1].length); }
+      return /^https?:\/\/[^&]/.test(u) ? `<a href="${u}" target="_blank" rel="noopener noreferrer">${u}</a>${tail}` : u + tail; })}</p>`;
+  if (vocab.length) b += `<section>${h2(L.w, "New words")}<table>${vocab.map((v) => `<tr data-w="${esc(v.hanzi)}" data-p="${wordPy ? esc(v.pinyin) : ""}" data-m="${esc(v.meaning)}"><td class="w zh"${sayAt(v.say)}>${esc(v.hanzi)}</td>${wordPy ? `<td class="p">${esc(v.pinyin)}</td>` : ""}<td class="m"><span>${esc(v.meaning)}</span>${v.note ? `<span class="wn">${esc(v.note)}</span>` : ""}</td></tr>`).join("")}</table></section>`;
   if (sents.length) b += `<section>${h2(L.s, "Sentences")}<div class="lines">${sents.map(ln).join("")}</div></section>`;
-  if (gram.length) b += `<section>${h2(L.g, "Grammar")}${gram.map((g) => `<div class="g"><p class="pat">${esc(g.pattern)}</p><p class="ex">${esc(g.explanation)}</p><div class="lines">${arr(g.examples).filter((e) => e && e.hanzi).map(ln).join("")}</div></div>`).join("")}</section>`;
+  const builds = arr(r.builds).map((x) => kewaiBuild(x, s.pinyin)).filter((B) => B.parts.length);
+  if (builds.length) b += `<section>${h2("句型", "Build a sentence")}${builds.map((B) => `<div class="bd">${B.order ? `<p class="bdorder">${esc(B.order)}</p>` : ""}<div class="bdrow">${B.parts.map((p) => `<div class="bp"><p class="zh"${sayAt(p.say)}>${esc(p.hanzi)}</p>${wordPy && p.pinyin ? `<p class="py">${esc(p.pinyin)}</p>` : ""}${p.label ? `<p class="lb">${esc(p.label)}</p>` : ""}</div>`).join("")}</div><div class="ln whole"><p class="zh"${sayAt(B.say)}>${esc(B.hanzi)}</p>${wordPy && B.pinyin ? `<p class="py">${esc(B.pinyin)}</p>` : ""}${B.meaning ? `<p class="en">${esc(B.meaning)}</p>` : ""}</div></div>`).join("")}</section>`;
+  if (gram.length) b += `<section>${h2(L.g, "Grammar")}${gram.map((g) => `<div class="g"><p class="pat">${esc(g.pattern)}</p><p class="ex">${esc(g.explanation)}</p><div class="lines">${arr(g.examples).map(head).filter((e) => e && (e.hanzi || e.meaning)).map(ln).join("")}</div></div>`).join("")}</section>`;
   if (prac.length) b += `<section>${h2(L.p, "Practice")}<ol>${prac.map((p) => `<li><p>${esc(p.prompt)}</p>${p.answer ? `<details><summary>Answer</summary><p>${esc(p.answer)}</p></details>` : ""}</li>`).join("")}</ol></section>`;
   if (r.homework) b += `<section>${h2(L.h, "Before next class")}<p class="hw">${esc(r.homework)}</p></section>`;
   if (st.signoff) b += `<p class="sign">${esc(st.signoff)}</p>`;
@@ -213,25 +235,47 @@ const MODES = [
   { id: "match", t: "Match pairs", d: "Pair each word with its meaning." },
   { id: "build", t: "Build the sentence", d: "Put sentences from class back in order." }
 ];
-function tilesOf(h) {
-  let parts = [];
-  try { const sg = new Intl.Segmenter(trad ? "zh-Hant" : "zh-Hans", { granularity: "word" }); for (const x of sg.segment(h)) if (x.isWordLike) parts.push(x.segment); } catch (e) { parts = []; }
-  if (parts.length < 3) parts = [...h].filter((ch) => /[\p{L}\p{N}]/u.test(ch));
-  return parts;
+function tilesOf(h, words, py) {
+  /* The tutor's pinyin already shows where the words are ("Wǒ yào yì bēi"), so follow its spacing; then join pieces back into
+     any word the tutor taught whole (地铁 + 站, 在 + 哪儿). Only when the pinyin doesn't line up, ask the phone's own word-splitter. */
+  const chars = [...h].filter((ch) => /[\p{L}\p{N}]/u.test(ch)), known = new Set((words || []).filter((w) => [...w].length > 1));
+  const join = (t) => { const out = []; for (let i = 0; i < t.length;) { let j = t.length; for (; j > i + 1; j--) if (known.has(t.slice(i, j).join(""))) break; out.push(t.slice(i, j > i + 1 ? j : i + 1).join("")); i = j > i + 1 ? j : i + 1; } return out; };
+  let parts = [], at = 0;
+  for (const w of String(py || "").split(/[^\p{L}\p{M}'’]+/u).filter(Boolean)) {
+    const flat = w.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+    let n = flat.split(/['’]/).reduce((a, x) => a + (x.match(/[aeiouv]+/g) || []).length, 0);
+    if (/r$/.test(flat) && /[儿兒]/.test(chars[at + n] || "")) n++;
+    if (!n) { at = -1; break; }
+    parts.push(chars.slice(at, at + n).join("")); at += n;
+  }
+  if (at === chars.length && parts.length) return join(parts);
+  let sg = null; try { sg = new Intl.Segmenter(trad ? "zh-Hant" : "zh-Hans", { granularity: "word" }); } catch (e) { sg = null; }
+  const loose = (t) => (!t ? [] : sg ? [...sg.segment(t)].filter((x) => x.isWordLike).map((x) => x.segment) : [...t].filter((ch) => /[\p{L}\p{N}]/u.test(ch)));
+  const list = [...known].sort((a, b) => b.length - a.length); let gap = ""; parts = [];
+  for (let i = 0; i < h.length;) { const w = list.find((k) => k.length < h.length && h.startsWith(k, i)); if (w) { parts.push(...loose(gap), w); gap = ""; i += w.length; } else { gap += h[i]; i++; } }
+  parts.push(...loose(gap));
+  return parts.length < 3 ? join(chars) : parts;
 }
 function sentences() {
   const seen = {}, out = [], arr = (x) => (Array.isArray(x) ? x : []);
+  const words = []; D.sheets.forEach((sh) => arr(sh.review && sh.review.vocab).forEach((v) => { const w = String((v && v.hanzi) || "").trim(); if (w && !/[^\p{L}\p{N}]/u.test(w)) words.push(w); }));
   const add = (e) => {
-    const h = String((e && e.hanzi) || "").trim(); if (!h || seen[h] || !e.meaning) return;
-    const tiles = tilesOf(h); if (tiles.length < 3 || tiles.length > 12) return;
-    seen[h] = 1; out.push({ key: "s:" + h, h, p: e.pinyin || "", m: e.meaning, tiles });
+    const zh = String((e && e.hanzi) || "").trim(), py = String((e && e.pinyin) || "").trim(), byEar = (noZh() || !zh) && !!py;
+    const h = zh || py; if (!h || seen[h] || !e.meaning) return;
+    // By ear, the pieces are the pinyin words as the tutor spaced them.
+    const shown = byEar ? face(zh, py).h : h;
+    const tiles = byEar ? shown.split(/\s+/).map((w) => w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "")).filter(Boolean) : tilesOf(h, words, e.pinyin);
+    if (tiles.length < 3 || tiles.length > 12) return;
+    seen[h] = 1; out.push({ key: "s:" + h, h: shown, p: byEar ? "" : e.pinyin || "", m: e.meaning, tiles, say: zh });
   };
-  D.sheets.forEach((sh) => { const r = sh.review || {}; arr(r.sentences).forEach(add); arr(r.grammar).forEach((g) => arr(g && g.examples).forEach(add)); });
+  D.sheets.forEach((sh) => { const r = sh.review || {}; arr(r.sentences).forEach(add); arr(r.grammar).forEach((g) => arr(g && g.examples).forEach(add));
+    arr(r.builds).forEach((x) => { const B = kewaiBuild(x, D.student.pinyin), tiles = B.parts.map((p) => p.hanzi);      // the tutor's own cut is the best one
+      if (!B.meaning || tiles.length < 3 || tiles.length > 12 || seen[B.hanzi]) return; seen[B.hanzi] = 1; out.push({ key: "s:" + (B.say || B.hanzi), h: B.hanzi, p: B.pinyin, m: B.meaning, tiles, say: B.say }); }); });
   return out;
 }
 function sheetWords(id) {
   const sh = D.sheets.find((x) => x.id === id), seen = {}, out = [];
-  ((sh && sh.review && sh.review.vocab) || []).forEach((v) => { const h = String(v.hanzi || "").trim(); if (!h || seen[h]) return; seen[h] = 1; out.push({ key: "w:" + h, h, p: v.pinyin || "", m: v.meaning || "" }); });
+  ((sh && sh.review && sh.review.vocab) || []).forEach((v) => { const h = String(v.hanzi || "").trim() || String(v.pinyin || "").trim(); if (!h || seen[h]) return; seen[h] = 1; out.push(Object.assign({ key: "w:" + h, m: v.meaning || "" }, face(String(v.hanzi || "").trim(), v.pinyin || ""))); });
   return out;
 }
 function fixSrc() {
@@ -246,7 +290,7 @@ function pool() {
   return cs;
 }
 const hasVoice = () => canSay && kewaiSay.zh() !== false;          // there is a Mandarin voice to listen to (unknown counts as yes)
-const fit = (mode, cs) => (mode === "type" ? cs.filter((c) => plain(c.p)) : mode === "choose" || mode === "match" ? cs.filter((c) => c.m) : cs);
+const fit = (mode, cs) => (mode === "listen" ? cs.filter((c) => CJKRE.test(c.say == null ? c.h : c.say)) : mode === "type" ? cs.filter((c) => plain(c.p)) : mode === "choose" || mode === "match" ? cs.filter((c) => c.m) : cs);
 function canDo(mode, cs) {
   if (mode === "build") return sentences().length > 0;
   const n = fit(mode, cs).length, all = deck();
@@ -264,8 +308,8 @@ function options(c, f) {
   shuffle(deck().filter((x) => x.key !== c.key && x[f] && !clash(x))).some((x) => { if (seen[x[f]]) return false; seen[x[f]] = 1; o.push(x); return o.length === 4; });
   P.opts = shuffle(o); P.optsI = P.i; return P.opts;
 }
-const plain = (t) => String(t || "").toLowerCase().normalize("NFD").replace(/ü/g, "v").replace(/[̀-ͯ]/g, "").replace(/v/g, "u").replace(/[^a-z]/g, "");
-const pinyinOk = (typed, p) => { const t = plain(typed); return !!t && (t === plain(p) || String(p).split(/[\/,;，；(（]/).some((x) => plain(x) === t)); };
+const plain = (t) => String(t || "").toLowerCase().replace(/ɑ/g, "a").replace(/ɡ/g, "g").normalize("NFD").replace(/ü/g, "v").replace(/[̀-ͯ]/g, "").replace(/v/g, "u").replace(/[^a-z]/g, "");
+const pinyinOk = (typed, p) => { const t = plain(typed); return !!t && (t === plain(p) || String(p).split(/[\/,;，；(（]|\s+or\s+/i).some((x) => plain(x) === t)); };
 const ago = (t) => { const n = Math.round((startOfDay() - new Date(t).setHours(0, 0, 0, 0)) / 864e5); return n <= 0 ? "today" : n === 1 ? "yesterday" : n + " days ago"; };
 function duoGain(d) {
   const ks = Object.keys(d.days || {}).sort(), cut = new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10), k = ks.find((x) => x >= cut);
@@ -311,7 +355,7 @@ function vToday() {
   else h += `<div class="box"><h2>Use Duolingo too?</h2><p class="mut">Connect it and your streak shows up here.</p><div><button class="btn plain" data-act="tab" data-id="mine">Connect Duolingo</button></div></div>`;
   C.duo = h;
   if (cs.length) { const full = cs.filter((c) => c.m), from = full.length ? full : cs, w = from[Math.floor(startOfDay() / 864e5) % from.length];
-    C.word = `<div class="box"><p class="small mut">Word of the day</p><p class="zh" lang="zh" style="font-size:54px;line-height:1.15">${esc(w.h)}</p><p><span style="color:var(--red)">${esc(w.p)}</span> ${esc(w.m)}</p>${canSay ? `<div><button class="say" data-act="say-word" data-id="${esc(w.h)}">Listen</button></div>` : ""}</div>`; }
+    C.word = `<div class="box"><p class="small mut">Word of the day</p><p class="zh" lang="zh" style="font-size:54px;line-height:1.15">${esc(w.h)}</p><p><span style="color:var(--red)">${esc(w.p)}</span> ${esc(w.m)}</p>${canSay ? `<div><button class="say" data-act="say-word" data-id="${esc(w.say || w.h)}">Listen</button></div>` : ""}</div>`; }
   const P = homePrefs(), nr = D.admin ? [] : newReplies();
   const said = nr.length ? `<div class="box said"><h2>Your tutor replied</h2>${nr.slice(0, 3).map((n) => `<div><p class="small mut">You wrote: ${esc(String(n.text).slice(0, 80))}${String(n.text).length > 80 ? "…" : ""}</p>${replyHtml(n)}</div>`).join("")}<div><button class="btn plain" data-act="replies-seen">OK</button></div></div>` : "";
   if (S.custom) return head + `<p class="sub">Drag to put your Home in the order you like, and hide what you don't use. It's the same on your phone and your laptop.</p><div class="stack" id="hlist">${P.order.map((k) => { const off = P.hidden.indexOf(k) >= 0;
@@ -384,7 +428,7 @@ function vSheets() {
     if (sh) return `<div class="row"><button class="back" data-act="sheets">‹ All sheets</button><span class="grow"></span>${sheetWords(sh.id).length ? `<button class="btn plain" data-act="sheet-practice" data-id="${esc(sh.id)}">Practise these words</button>` : ""}</div><div class="paper" id="pv">${sheetHtml(sh)}</div>`;
   }
   let h = `<h1>Class sheets</h1>`;
-  const row = (sh, on) => { const n = ((sh.review.vocab) || []).filter((v) => v.hanzi).length;
+  const row = (sh, on) => { const n = ((sh.review.vocab) || []).filter((v) => v.hanzi || v.pinyin).length;
     const b = `<button class="item" data-act="sheet" data-id="${esc(sh.id)}"><span class="d">${esc(nice(sh.date))}</span><span><b>${esc(bare(sh.review.title) || "Class review")}</b><span>${n ? n + (n === 1 ? " word" : " words") : ""}</span></span></button>`;
     return D.admin ? `<div class="shr">${b}<button class="btn plain" data-act="share" data-id="${esc(sh.id)}">${on ? "Remove" : "Put on their side"}</button></div>` : b; };
   if (!D.sheets.length) h += `<p class="sub">${D.admin ? "Nothing is on their side yet." : "Your review sheets will appear here after class."}</p>`;
@@ -455,7 +499,7 @@ function vPractice() {
     const w = P.mode === "build" ? "sentence" : "word", st = streak(), miss = P.mode === "match" || P.mode === "build" ? [] : Object.keys(P.missed).map((k) => deck().find((c) => c.key === k)).filter(Boolean).slice(0, 8), left = todaysWords().length;
     return `<h1>${P.mode === "mix" ? "That's today's session" : "Done"}</h1><div class="stack">
       <div class="box"><div class="fig"><div><b>${P.seen}</b><span>${P.seen === 1 ? w : w + "s"} practised</span></div><div><b>${P.ok}</b><span>right first time</span></div>${st && !D.admin ? `<div><b>${st}</b><span>${st === 1 ? "day" : "days"} in a row</span></div>` : ""}</div></div>
-      ${miss.length ? `<div class="box"><h2>Worth another look</h2><p class="mut small">These will come round again soon.</p><div class="words">${miss.map((c) => `<div class="word"><span class="h">${esc(c.h)}</span><span class="grow"><span class="p">${esc(c.p)}</span> ${esc(c.m)}</span>${canSay ? `<button class="say" data-act="say-word" data-id="${esc(c.h)}" aria-label="Listen to ${esc(c.h)}">${ICON.speaker}</button>` : ""}</div>`).join("")}</div></div>` : ""}
+      ${miss.length ? `<div class="box"><h2>Worth another look</h2><p class="mut small">These will come round again soon.</p><div class="words">${miss.map((c) => `<div class="word"><span class="h">${esc(c.h)}</span><span class="grow"><span class="p">${esc(c.p)}</span> ${esc(c.m)}</span>${canSay ? `<button class="say" data-act="say-word" data-id="${esc(c.say || c.h)}" aria-label="Listen to ${esc(c.h)}">${ICON.speaker}</button>` : ""}</div>`).join("")}</div></div>` : ""}
       <div class="row"><button class="btn go" data-act="tab" data-id="today">Finish</button>${P.mode === "mix" ? (left ? `<button class="btn plain" data-act="round">${Math.min(TODAY, left)} more</button>` : "") : `<button class="btn plain" data-act="round">Another round</button>`}<button class="btn plain" data-act="tab" data-id="practice">Something else</button></div></div>`;
   }
   const M = P.m, it = P.mode === "match" ? null : P.queue[P.i], kind = it ? it.kind : "match", c = it ? it.c : null, a = P.a, at = P.mode === "match" ? P.i + Object.keys(M.doneL).length : P.i, total = P.queue.length;
@@ -559,6 +603,7 @@ const VIEWS = { today: vToday, sheets: vSheets, practice: vPractice, mine: vMine
 // `passive` is for updates the student did not ask for (a save landing, fresh data arriving): whatever they are
 // typing, and any section they opened, stays as it was. After every draw the keyboard focus goes back to the same control.
 function render(passive) {
+  if (!D) return;                                  // signed out while something was on its way: the sign-in screen stays
   try { syncReminders(); } catch (e) {}
   try { syncWidget(); } catch (e) {}
   const ae = document.activeElement, kept = {}, opened = [];
@@ -599,7 +644,7 @@ function draw() {
   const pv = $("#pv");
   if (pv) { if (!$("#sheet-css")) { const st = document.createElement("style"); st.id = "sheet-css"; st.textContent = SHEET_CSS; document.head.appendChild(st); } handoutRuntime(pv); }
   if (inSession) {
-    if (P.mode !== "match" && P.queue[P.i].kind === "listen" && !P.a && P.said !== P.i) { P.said = P.i; say(P.queue[P.i].c.h); }
+    if (P.mode !== "match" && P.queue[P.i].kind === "listen" && !P.a && P.said !== P.i) { P.said = P.i; say(P.queue[P.i].c.say || P.queue[P.i].c.h); }
     const f = $("#next") || $("#ty"); if (f) f.focus({ preventScroll: true });
   }
 }
@@ -686,7 +731,8 @@ function parseCards(text) {
   // Long lines and huge files are cut down first, so no pasted or uploaded text can make the page hang.
   // Left out before reading: comment lines (# and //) and lesson headings such as 第三课.
   const lines = String(text || "").slice(0, 2e6).replace(/^﻿/, "").split(/\r?\n/).filter((l) => l.trim() && !/^\s*(#|\/\/)/.test(l) && !/^\s*第[一二三四五六七八九十百\d]+[课課章单單元节節篇]/.test(l)).slice(0, 5000).map((l) => l.slice(0, 1000));
-  const cells = (l) => { let c = l.indexOf("\t") >= 0 ? l.split("\t") : split(l);                 // each line is read by its own separator
+  const unq = (x) => { const t = x.trim(); return /^".*"$/.test(t) && t.length > 1 ? t.slice(1, -1).replace(/""/g, '"') : x; };      // "quoted" cells in tab-separated exports
+  const cells = (l) => { let c = l.indexOf("\t") >= 0 ? l.split("\t").map(unq) : split(l);                 // each line is read by its own separator
     if (c.length === 2 && l.indexOf("\t") >= 0 && !CJK.test(c[1])) { const z = c[1].split(/\s[-–—=:]\s/); if (z.length === 2) c = [c[0], z[0], z[1]]; }   // "你好 ⇥ nǐ hǎo - hello"
     return c.map(strip); };
   // Clutter around the characters: list numbering, bullets, and the other script in brackets (你好[你好]).
@@ -718,14 +764,15 @@ function parseCards(text) {
     const cols = all.filter(Boolean), hi = cols.findIndex((c) => CJK.test(c));
     if (hi < 0) { skipped++; return; }
     if (cols.every((c) => /^(汉字|漢字|中文|生词|生詞|词语|詞語|单词|單詞|拼音|意思|英文|解释|解釋|翻译|翻譯|pinyin|english|meaning)$/i.test(c))) { skipped++; return; }   // a heading row written in Chinese
-    let h = cols[hi], p = ""; const rest = cols.filter((c, i) => i !== hi);
+    let h = cols[hi].replace(/^\s*(?:\d{1,4}\s*[.)、．]|[•·*])\s*(?=[㐀-鿿豈-﫿])/, ""), p = ""; const rest = cols.filter((c, i) => i !== hi);      // "1. 苹果 …": the numbering is not part of the word
     const br = /^([㐀-鿿豈-﫿·\s]+?)\s*[(（\[]\s*([^)）\]]{1,60})\s*[)）\]]\s*(.*)$/.exec(h);      // "苹果 (píngguǒ) apple" in one cell
     if (br && (TONE.test(br[2]) || isPy(br[2]))) { h = br[1].trim(); p = br[2].trim(); if (br[3]) rest.unshift(br[3].replace(/^[-–—:=]\s*/, "")); }
-    else { const sp = /^([㐀-鿿豈-﫿·]+)\s+(\S.*)$/.exec(h);                                          // "生活 shēnghuó life" in one cell
-      if (sp && !CJK.test(sp[2])) { const w = sp[2].split(/\s+/), bare1 = (x) => x.replace(/[()（）\[\],;.]/g, ""); let n = 0;
+    else { const sp = /^([㐀-鿿豈-﫿·]+)(?:\s*[:=]\s*|\s+)(\S.*)$/.exec(h);                                          // "生活 shēnghuó life" in one cell
+      if (sp && !CJK.test(sp[2])) { const w = sp[2].split(/\s+/), bare1 = (x) => x.replace(/[()（）\[\],;.:]/g, ""); let n = 0;
         while (n < w.length && isPy(bare1(w[n])) && TONE.test(w[n])) n++;
         if (!n && isPy(sp[2])) n = w.length;                                                                         // pinyin typed without tones, and nothing else
-        if (n) { h = sp[1]; p = w.slice(0, n).map(bare1).join(" "); if (w.length > n) rest.unshift(w.slice(n).join(" ").replace(/^[-–—:=]\s*/, "").replace(/^[(（\[](.*)[)）\]]$/, "$1")); } } }
+        if (n) { h = sp[1]; p = w.slice(0, n).map(bare1).join(" "); if (w.length > n) rest.unshift(w.slice(n).join(" ").replace(/^[-–—:=]\s*/, "").replace(/^[(（\[](.*)[)）\]]$/, "$1")); }
+        else if (!rest.length && /[A-Za-z]/.test(sp[2])) { h = sp[1]; rest.unshift(sp[2]); } } }      // "苹果 apple": characters, then a meaning
     let unsure = false;
     if (!p) {
       let pi = rest.findIndex((c) => isPy(c) && TONE.test(c));
@@ -812,20 +859,20 @@ function duoSend(method, body, done) {
 const ACT = {
   reload() { location.reload(); },
   code() { useCode(); return false; },
-  accent(id) { kewaiAccent.set(id); },
+  accent(id) { kewaiAccent.set(id); return "keep"; },
   map(place) { if (window.kewaiMaps) kewaiMaps.open(place); return false; },
-  maps(id) { if (window.kewaiMaps) kewaiMaps.set(id); },
+  maps(id) { if (window.kewaiMaps) kewaiMaps.set(id); return "keep"; },
   custom() { S.custom = !S.custom; window.scrollTo(0, 0); },
-  "words-toggle"() { S.wordsOpen = !S.wordsOpen; },
+  "words-toggle"() { S.wordsOpen = !S.wordsOpen; return "keep"; },
   "words-wipe-ask"() { S.wipeAsk = !S.wipeAsk; },
   "words-wipe"() { const n = D.own.cards.items.length; D.own.cards.items = []; S.wipeAsk = false; S.wordsOpen = false; keep("cards", true); toast("Removed " + WORDS(n) + "."); },
-  "replies-seen"() { D.own.prefs.replySeen = Math.max(Date.now(), ...Object.keys(D.replies).map((k) => Number(D.replies[k].at) || 0)); const P = homePrefs(); D.own.prefs.order = P.order; D.own.prefs.hidden = P.hidden; keep("prefs", true); },
+  "replies-seen"() { D.own.prefs.replySeen = Math.max(Date.now(), ...Object.keys(D.replies).map((k) => Number(D.replies[k].at) || 0)); const P = homePrefs(); D.own.prefs.order = P.order; D.own.prefs.hidden = P.hidden; keep("prefs", true); return "keep"; },
   "home-hide"(id) { const P = homePrefs(), n = P.hidden.indexOf(id); if (n < 0) P.hidden.push(id); else P.hidden.splice(n, 1);
     D.own.prefs.order = P.order; D.own.prefs.hidden = P.hidden; keep("prefs", true); },
   "say-word"(id) { say(id); return false; },
   remind(id) { const k = id.split(":")[0], v = id.slice(k.length + 1), val = k === "lead" ? +v : k === "news" ? v === "on" : v;
     kewaiNative.set(k, val).then((ok) => { if (!ok && val) toast("Notifications are off for kewai. Turn them on in the Settings app, then try again."); syncReminders(); render(true); }); return false; },
-  signout() { if (window.kewaiNative && kewaiNative.widget) kewaiNative.widget(null); (window.kewaiNative && kewaiNative.forget ? kewaiNative.forget() : Promise.resolve()).then(() => call("DELETE", "api/student", {})).then(() => location.replace("./"), () => toast("Couldn't sign out. Check your connection.")); return false; },
+  signout() { if (window.kewaiNative && kewaiNative.widget) kewaiNative.widget(null); if (window.kewaiNative && kewaiNative.clear) kewaiNative.clear(); (window.kewaiNative && kewaiNative.forget ? kewaiNative.forget() : Promise.resolve()).then(() => call("DELETE", "api/student", {})).then(() => location.replace("./"), () => toast("Couldn't sign out. Check your connection.")); return false; },
   share(id) {
     const on = D.sheets.some((x) => x.id === id), from = on ? D.sheets : D.hidden, to = on ? D.hidden : D.sheets, sh = from.find((x) => x.id === id);
     if (!sh) return false;
@@ -850,9 +897,9 @@ const ACT = {
   learned() { const P = S.P, it = P.queue[P.i]; P.log[P.i] = true; P.queue.splice(Math.min(P.i + 4, P.queue.length), 0, { c: it.c, kind: kindFor(it.c, true) }); P.turn++; P.i++; P.open = false; P.a = null; if (P.queue[P.i].kind === "build") buildSetup(); },
   begin(id) { return begin(id); },
   round() { return begin(S.P.mode); },
-  front(id) { S.front = id; try { localStorage.setItem("kehou-front", id); } catch (e) {} },
+  front(id) { S.front = id; try { localStorage.setItem("kehou-front", id); } catch (e) {} return "keep"; },
   flip() { S.P.open = !S.P.open; },
-  say() { say(S.P.queue[S.P.i].c.h); return false; },
+  say() { const c = S.P.queue[S.P.i].c; say(c.say || c.h); return false; },
   again() { S.P.log[S.P.i] = false; grade(S.P.queue[S.P.i].c, false); next(false); },
   got() { S.P.log[S.P.i] = true; grade(S.P.queue[S.P.i].c, true); next(true); },
   pick(id) {
@@ -909,7 +956,7 @@ const ACT = {
   "imp-add"() { const n = addCards(S.imp.rows); S.imp = null; S.impOpen = false; toast(n ? "Added " + n + (n === 1 ? " word." : " words.") + " They're in your practice now." : "You already had all of those."); },
   "imp-cancel"() { S.imp = null; S.impOpen = true; },
   "imp-keep"() { const I = S.imp; if (!I) return false; I.left.forEach((c) => { c.out = false; I.rows.push(c); }); I.left = []; },
-  "card-del"(id) { D.own.cards.items = D.own.cards.items.filter((c) => c.id !== id); keep("cards", true); },
+  "card-del"(id) { D.own.cards.items = D.own.cards.items.filter((c) => c.id !== id); keep("cards", true); return "keep"; },
   "duo-connect"() {
     const name = $("#du").value.trim(); S.duoName = name;
     if (!name) { toast("Type your Duolingo username first."); return false; }
@@ -987,7 +1034,7 @@ document.addEventListener("click", (ev) => {
   const el = ev.target.closest && ev.target.closest("[data-act]"); if (!el || !ACT[el.dataset.act]) return;
   if (!D && el.dataset.act !== "reload" && el.dataset.act !== "code") return;
   let res; try { res = ACT[el.dataset.act](el.dataset.id); } catch (e) { try { console.error(e); } catch (x) {} return crash(); }
-  if (res !== false) render();
+  if (res !== false) render(res === "keep");      // "keep": a small switch was tapped; what is typed and opened on the page stays
 });
 /* ---------- reading files people already have: PDF, Word, Excel, plain text ---------- */
 // Word and Excel files are zip folders of XML. This opens one and returns the named parts.
@@ -1074,6 +1121,7 @@ document.addEventListener("input", (ev) => {
 });
 document.addEventListener("change", (ev) => { if (ev.target.id === "src") { S.src = ev.target.value; render(); const el = $("#src"); if (el) el.focus(); } });
 document.addEventListener("keydown", (ev) => {
+  if (ev.isComposing || ev.keyCode === 229) return;
   const id = ev.target.id || "", run = (a, v) => { ev.preventDefault(); if (ACT[a](v) !== false) render(); };
   if (ev.key === "Enter" && /^c-[hpm]$/.test(id)) { ev.preventDefault(); if (ACT["card-add"]() !== false) { render(); $("#c-h").focus(); } return; }
   if (ev.key === "Enter" && id === "du") return run("duo-connect");

@@ -76,19 +76,48 @@ function rows() {
   ];
 }
 
-async function seedDemo(pool) {
+// `force` resets it now whatever its age: used when the demo student's code has stopped working because a visitor
+// replaced or switched off that student's link, so the code written in the review notes always opens the student side.
+async function seedDemo(pool, force) {
   if (!pool || pool.demo !== true) throw new Error("seedDemo: demo space only");      // never the real tables
-  const seen = await pool.query("select 1 from docs where owner = 'sys' and id = 'demo-seed' and updated_at > now() - interval '12 hours'");
-  if (seen.rows[0]) return;
-  await pool.query("insert into docs (owner, id, data) values ('sys', 'demo-seed', '{}') on conflict (owner, id) do update set updated_at = now()");
-  await pool.query("delete from docs where owner <> 'sys'");
-  await pool.query("delete from student_links");
-  for (const [owner, id, data] of rows())
-    await pool.query("insert into docs (owner, id, data) values ($1, $2, $3) on conflict (owner, id) do update set data = excluded.data, updated_at = now()", [owner, id, JSON.stringify(data)]);
-  const link = (id, code, slug) => pool.query("insert into student_links (student_id, token, code, slug) values ($1, $2, $3, $4) on conflict (student_id) do nothing",
-    [id, mac("demo-token:" + id).toString("base64url").slice(0, 40), code, slug]);
-  await link("demo-ana", demoCode(), "ana-demo");
-  await link("demo-ben", codeFrom("demo-code-2"), "ben-demo");
+  // Fresh enough to leave alone: seeded in the last twelve hours, and either untouched since, or someone is in the middle
+  // of using it (a sign-in or a save in the last half hour). So a visitor who arrives after a quiet spell always finds the
+  // demo as it was made, whatever the last visitor did to it; and nobody has it reset under them while they look around.
+  const N = rows().length;
+  const fresh = async (q) => {
+    const r = (await q.query(`select
+      (select updated_at > now() - interval '12 hours' from docs where owner = 'sys' and id = 'demo-seed') as young,
+      (select count(*) from docs where owner <> 'sys')::int as n,
+      (select count(*) from docs d, docs m where m.owner = 'sys' and m.id = 'demo-seed' and d.owner <> 'sys' and d.updated_at > m.updated_at)::int as changed,
+      (select count(*) from student_links where code = $1)::int as code,
+      (select count(*) from student_links)::int as links,
+      coalesce((select max(updated_at) > now() - interval '30 minutes' from docs), false) as busy`, [demoCode()])).rows[0];
+    if (!r.young) return false;
+    return (r.n === N && !r.changed && r.code === 1 && r.links === 2) || r.busy;
+  };
+  const visit = (q) => q.query("insert into docs (owner, id, data) values ('sys', 'demo-visit', '{}') on conflict (owner, id) do update set updated_at = now()");
+  if (!force && await fresh(pool)) { await visit(pool); return; }
+  // One reset at a time, and all of it or none: a reset that stops half-way leaves the demo as it was, to be tried again.
+  // (A caller that is already inside a transaction, like the code sign-in, hands over a view with no connect().)
+  const own = typeof pool.connect === "function" ? await pool.connect() : null, q = own || pool;
+  try {
+    if (own) await q.query("begin");
+    await q.query("select pg_advisory_xact_lock(hashtext('kewai-demo-seed'))");
+    if (force || !(await fresh(q))) {
+      await q.query("delete from docs where owner <> 'sys'");
+      await q.query("delete from student_links");
+      await q.query("delete from push_tokens");
+      for (const [owner, id, data] of rows())
+        await q.query("insert into docs (owner, id, data) values ($1, $2, $3) on conflict (owner, id) do update set data = excluded.data, updated_at = now()", [owner, id, JSON.stringify(data)]);
+      const link = (id, code, slug) => q.query("insert into student_links (student_id, token, code, slug) values ($1, $2, $3, $4)",
+        [id, mac("demo-token:" + id).toString("base64url").slice(0, 40), code, slug]);
+      await link("demo-ana", demoCode(), "ana-demo");
+      await link("demo-ben", codeFrom("demo-code-2"), "ben-demo");
+      await q.query("insert into docs (owner, id, data) values ('sys', 'demo-seed', '{}') on conflict (owner, id) do update set updated_at = now()");
+    }
+    await visit(q);
+    if (own) await q.query("commit");
+  } catch (e) { if (own) { try { await q.query("rollback"); } catch (e2) {} } throw e; } finally { if (own) own.release(); }
 }
 
 module.exports = { seedDemo, demoCode };

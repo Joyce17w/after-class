@@ -21,7 +21,8 @@ const LEVELS = {
   hsk5: ["Advanced (HSK 5–6)", "Advanced, HSK 5 to 6. Idiomatic, adult sentences. Notes may be partly in Chinese. Point out register, collocation and nuance."],
   heritage: ["Heritage speaker", "Heritage speaker: understands and speaks at home but reads and writes little. Don't over-explain everyday spoken meaning. Focus on the characters, reading, and where home speech differs from standard Mandarin."]
 };
-const PINYIN = { all: "Pinyin on everything", words: "Pinyin on new words only", none: "No pinyin" };
+const PINYIN = { all: "Pinyin on everything", words: "Pinyin on new words only", none: "No pinyin", only: "Pinyin only, no characters (sījī)", numbers: "Tone numbers, no characters (si1ji1)" };
+const noZh = s => kewaiNoZh(s && s.pinyin);      // this student learns by sound: sheets show pinyin where the characters would be
 const PY_DEFAULT = { new: "all", hsk1: "all", hsk2: "all", hsk3: "words", hsk4: "words", hsk5: "none", heritage: "all" };
 // A title that starts with its own date ("Tue, Nov 10: 比, 更") is shown without it wherever the date already sits beside it.
 const bare = (t) => { const s = String(t || ""), r = s.replace(/^\s*(?:(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*\.?,?\s+)?(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{1,2}(?:st|nd|rd|th)?|\d{1,2}(?:st|nd|rd|th)?\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?|\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[/.]\d{1,2}(?:[/.]\d{2,4})?|\d{1,2}月\d{1,2}[日号])(?:,?\s*\d{4})?\s*[:：\-–—|·,]\s*/i, "").trim(); return r || s.trim(); };
@@ -33,7 +34,7 @@ const QUICK = { "Shorter": "Make the whole sheet shorter. Keep every word she ta
   "More practice": "Add four more practice questions of different kinds on today's material.",
   "Warmer note": "Rewrite the opening note so it is warmer and more personal. Keep it short." };
 const levelName = s => (s.levelUnset || !Object.prototype.hasOwnProperty.call(LEVELS, s.level) ? "Level not set yet" : LEVELS[s.level][0]);
-const emptyReview = () => ({ title: "", note: "", vocab: [], sentences: [], grammar: [], practice: [], homework: "" });
+const emptyReview = () => ({ title: "", note: "", vocab: [], sentences: [], builds: [], grammar: [], practice: [], homework: "" });
 
 /* ---------- example shown until the first real sheet exists (never saved) ---------- */
 const EX_STUDENT = { id: "ex-student", kind: "student", example: true, name: "Maya", level: "hsk1", script: "simplified", pinyin: "all", lang: "English",
@@ -87,6 +88,8 @@ function setSaved(t){ savedText = t; const el = $("#saved"); if (el) el.textCont
 function persistLocal(){ try { const out = {}; for (const k in docs) if (!docs[k].example) out[k] = docs[k]; localStorage.setItem("kehou", JSON.stringify(out)); } catch (e) {} }
 function save(id){
   const d = docs[id]; if (!d || d.example) return;
+  // After a failed load this page holds blanks, not the saved copy: writing them would wipe what is saved.
+  if (S.loadErr) { setSaved("Not saved: your sheets haven't loaded. Use Try again first."); return; }
   if (!col) { persistLocal(); setSaved("Saved on this device only"); return; }
   const e = q[id] || (q[id] = {});
   setSaved("Saving…"); clearTimeout(e.t); e.t = setTimeout(() => flush(id), 700);
@@ -98,18 +101,50 @@ async function flush(id){
   const e = q[id]; if (!docs[id]) return;
   if (e.writing) { e.again = true; return; }
   e.writing = true;
-  try { await col.doc(id).set(JSON.parse(JSON.stringify(docs[id]))); setSaved("Saved"); }
-  catch (err) { setSaved(err && err.code === "quota_exceeded" ? "Storage is full. Delete old sheets to keep saving." : "Couldn't save. Check your connection."); }
+  let failed = false;
+  try { await col.doc(id).set(JSON.parse(JSON.stringify(docs[id]))); e.failed = 0; }
+  catch (err) { failed = true; e.failed = (e.failed || 0) + 1; e.full = !!(err && err.code === "quota_exceeded"); }
   e.writing = false;
-  if (e.again) { e.again = false; flush(id); }
+  if (e.again) { e.again = false; flush(id); return; }
+  // A save that failed is tried again by itself: soon, then less often, and at once when the connection returns.
+  if (failed && !e.full) { clearTimeout(e.rt); e.rt = setTimeout(() => { if (q[id] && q[id].failed && !q[id].t) flush(id); }, Math.min(60000, 4000 * e.failed)); }
+  const waiting = Object.keys(q).filter(k => q[k].failed && docs[k]);
+  setSaved(e.full ? "Storage is full. Delete old sheets to keep saving." : waiting.length ? "Not saved yet. Check your connection; it will try again." : "Saved");
 }
+window.addEventListener("online", () => { for (const id in q) if (q[id].failed && !q[id].t && !q[id].writing && docs[id]) flush(id); });
 function remove(id){
   const d = docs[id]; delete docs[id]; if (!d || d.example) return;
+  if (S.loadErr) return;
   if (!col) { persistLocal(); return; }
-  if (q[id]) clearTimeout(q[id].t);
+  if (q[id]) { clearTimeout(q[id].t); clearTimeout(q[id].rt); q[id].t = 0; q[id].failed = 0; }
   col.doc(id).delete().catch(() => setSaved("Couldn't delete. Check your connection."));
 }
 function dropExample(){ Object.keys(docs).forEach(k => { if (docs[k].example) delete docs[k]; }); if (S.forId && !docs[S.forId]) S.forId = null; }
+// This site's own server, with the page's space (real or demo) attached, so a page never acts in the other one.
+const net = (u, o) => (window.kehouLocal && window.kehouLocal.api ? window.kehouLocal.api(u, o) : fetch(u, Object.assign({ credentials: "same-origin", cache: "no-store" }, o)));
+// A redraw that something in the background asked for waits while someone is typing, so it never empties the box under them.
+const typing = () => { const a = document.activeElement; return !!a && (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName || "") || a.isContentEditable || !!(a.shadowRoot && a.shadowRoot.activeElement)); };
+let renderWaiting = false;
+function renderSoon(){ if (typing()) { renderWaiting = true; return; } renderWaiting = false; render(); }
+document.addEventListener("focusout", () => { if (renderWaiting) setTimeout(() => { if (renderWaiting && !typing()) { renderWaiting = false; render(); } }, 150); });
+// Coming back to the app after a while: fetch what is saved now, so an old copy on this device is never saved over newer
+// work done on another one. Skipped while anything here is unsaved, being typed, or being drafted.
+let loadedAt = 0;
+async function refreshDocs(){
+  if (!col || S.mode !== "cloud" || S.loadErr || !S.ready || S.busy || typing() || Date.now() - loadedAt < 60000) return;
+  if (Object.keys(q).some(k => q[k].t || q[k].writing || q[k].failed)) return;
+  loadedAt = Date.now();
+  try {
+    const snap = await col.limit(1000).get(), seen = {};
+    if (S.busy || typing() || Object.keys(q).some(k => q[k].t || q[k].writing || q[k].failed)) return;
+    snap.docs.forEach(d => { seen[d.id] = 1; docs[d.id] = tidy(JSON.parse(JSON.stringify(d.data()))); });
+    Object.keys(docs).forEach(k => { if (!seen[k] && !docs[k].example && k !== "settings") delete docs[k]; });
+    if (S.studentId && !docs[S.studentId]) { S.studentId = null; if (S.view === "student") S.view = "students"; }
+    if (S.lessonId && !docs[S.lessonId]) { S.lessonId = null; if (S.view === "lesson") S.view = "today"; }
+    renderSoon();
+  } catch (e) {}
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshDocs(); });
 async function load(){
   S.loadErr = false;
   try {
@@ -119,7 +154,7 @@ async function load(){
       col = db.collection("data/users/" + me);
       const snap = await Promise.race([col.limit(1000).get(), new Promise((_, rej) => setTimeout(() => rej({ code: "timeout" }), 10000))]);
       snap.docs.forEach(d => { docs[d.id] = tidy(JSON.parse(JSON.stringify(d.data()))); });
-      S.mode = "cloud";
+      S.mode = "cloud"; loadedAt = Date.now();
     }
   } catch (e) { if (col) S.loadErr = true; }
   if (!col) {
@@ -132,9 +167,9 @@ async function load(){
   if (back) history.replaceState(null, "", location.pathname);
   S.ready = true; render();
   if (portal()) {
-    const get = u => fetch(u, { credentials: "same-origin", cache: "no-store" }).then(r => (r.ok ? r.json() : null)).catch(() => null);
-    get("api/bill").then(b => { if (b && b.on) { S.mail = true; render(); } });
-    Promise.all([get("api/invite?student=_all"), get("api/calendar?link=1")]).then(([a, c]) => { if (a && a.notes) S.inbox = a.notes; if (c && c.k) S.calKey = c.k; render(); });
+    const get = u => net(u).then(r => (r.ok ? r.json() : null)).catch(() => null);
+    get("api/bill").then(b => { if (b && b.on) { S.mail = true; renderSoon(); } });
+    Promise.all([get("api/invite?student=_all"), get("api/calendar?link=1")]).then(([a, c]) => { if (a && a.notes) S.inbox = a.notes; if (c && c.k) S.calKey = c.k; renderSoon(); });
   }
 }
 
@@ -157,6 +192,7 @@ function normReview(r){
   return { title: scrub(r.title), note: scrub(r.note),
     vocab: A(r.vocab).map(v => Object.assign(line(v), { note: scrub(v.note) })),
     sentences: A(r.sentences).map(line),
+    builds: A(r.builds).map(b => ({ parts: A(b.parts).map(p => Object.assign(line(p), { label: scrub(p.label) })), meaning: scrub(b.meaning) })).filter(b => b.parts.length),
     grammar: A(r.grammar).map(g => ({ pattern: scrub(g.pattern), explanation: scrub(g.explanation), examples: A(g.examples).map(line) })),
     practice: A(r.practice).map(p => ({ prompt: scrub(p.prompt), answer: scrub(p.answer) })),
     homework: scrub(r.homework) };
@@ -176,7 +212,8 @@ function tutorBlock(){
 }
 function studentLine(s, words){
   const k = knownWords(s.id, null).slice(-words);
-  return ["- " + s.name + " | level " + (s.levelUnset ? "not set yet" : s.level) + " | " + (s.script === "traditional" ? "traditional" : "simplified") + " characters | explain in " + (s.lang || settings().lang || "English"),
+  return ["- " + s.name + " | level " + (s.levelUnset ? "not set yet" : s.level) + " | " + (s.script === "traditional" ? "traditional" : "simplified") + " characters | explain in " + (s.lang || settings().lang || "English")
+    + (noZh(s) ? " | DOES NOT READ CHARACTERS: learns by sound from pinyin" + (s.pinyin === "numbers" ? " written with tone numbers (si1ji1, neutral tone 0)" : "") + ". Still fill in every hanzi field (they are kept for the audio and never shown), but anywhere else you write Chinese for this student to read (note, explanations, practice questions and answers, homework) write it in pinyin" + (s.pinyin === "numbers" ? " with a tone number after each syllable, 0 for neutral" : " with tone marks") + ", never in characters. No exercises about reading or writing characters." : ""),
     s.about ? "  About: " + s.about : "", (s.memory && s.memory.length) ? "  Remembered from earlier classes: " + s.memory.join("; ") : "",
     "  Words already taught: " + (k.length ? k.join(" ") : "(none recorded)")].filter(Boolean).join("\n");
 }
@@ -188,6 +225,7 @@ const SHAPE = `{"student":{"name":"","isNew":false,"level":"one of: new, hsk1, h
  "note":"1 to 3 sentences from the tutor to the student that open the sheet, mentioning something concrete from this class",
  "vocab":[{"hanzi":"","pinyin":"","meaning":"","note":"optional few words on usage, or empty"}],
  "sentences":[{"hanzi":"","pinyin":"","meaning":""}],
+ "builds":[{"parts":[{"hanzi":"","pinyin":"","label":"what this part does in the sentence, one or two words in capitals in the explanation language: WHO, WHEN, WHERE, ACTION, WHAT, HOW MUCH and the like"}],"meaning":"the whole sentence in the explanation language"}],
  "grammar":[{"pattern":"","explanation":"","examples":[{"hanzi":"","pinyin":"","meaning":""}]}],
  "practice":[{"prompt":"","answer":""}],
  "homework":"one or two sentences, or empty",
@@ -223,6 +261,7 @@ function capturePrompt(text, chosen, hasPhotos){
     "- Write for this student's level and in their characters. Meanings and explanations go in the language listed for the student, or in " + (st.lang || "English") + " for a new one.",
     "- vocab: every word or phrase she taught, in the order taught, up to 24. Do not add words she did not teach.",
     "- sentences: 3 to 6. Use sentences from the notes first, corrected. Then add sentences that combine today's words with words this student has already been taught. Avoid other new words.",
+    "- builds: a sentence cut into its parts in order, each part labelled, to show word order (我 WHO, 昨天 WHEN, 在咖啡店 WHERE, 见到了 ACTION, 她 WHO). Leave this empty unless the notes ask for it, the class was about word order, or what is written about this student says they want sentences broken down like this. Then 1 to 3, made from today's words, 3 to 6 parts each.",
     "- grammar: only patterns that are actually in the notes. 0 to 2, each with 2 examples. Explain the way a tutor would say it out loud.",
     "- practice: 4 to 8 questions on today's material only, mixed: say it in Chinese, say what it means, fill the gap (mark it ＿＿), answer a question about yourself, put words in order. Where it fits, build questions around what is known about this student. Every question has an answer.",
     "- Whatever the student struggled with, in these notes or remembered from earlier classes, gets more practice.",
@@ -357,7 +396,9 @@ const ERR = { not_granted: "Drafting is turned off for this page. Allow it in th
   no_credit: "The API account is out of credit. Top it up at console.anthropic.com.",
   offline: "No connection. Drafting needs the internet." };
 const prog = u => { const el = $("#prog"); if (el) el.textContent = Math.round(u.text.length / 6) + " words so far"; };
-const fail = e => { if (!e || e.code !== "cancelled") S.err = (e && ERR[e.code]) || "Couldn't finish the draft. Try again."; };
+// Signed in, the drafting key lives on the server, so there is nothing for the person to paste or top up.
+const ERR_CLOUD = { no_key: 1, bad_key: 1, key_denied: 1, no_credit: 1 };
+const fail = e => { if (!e || e.code !== "cancelled") S.err = e && e.code === "daily_limit" ? "That's all the drafting for today. It opens again tomorrow." : e && S.mode === "cloud" && ERR_CLOUD[e.code] ? "Drafting isn't available right now. Your notes are still here; try again later." : (e && ERR[e.code]) || "Couldn't finish the draft. Try again."; };
 const NOAI = "Drafting isn't available in this view. Reload the page and try again.";
 
 function nameIn(text, name){
@@ -523,7 +564,7 @@ function convertPrompt(text, s){
     "- Keep the characters as she wrote them, simplified or traditional.",
     "- learned: 0 to 3 short facts about this student that the material shows and that are worth remembering, such as: mixes up 在 and 再.",
     "", "Reply with only one JSON object in this shape:",
-    '{"title":"","note":"","vocab":[{"hanzi":"","pinyin":"","meaning":"","note":""}],"sentences":[{"hanzi":"","pinyin":"","meaning":""}],"grammar":[{"pattern":"","explanation":"","examples":[{"hanzi":"","pinyin":"","meaning":""}]}],"practice":[{"prompt":"","answer":""}],"homework":"","learned":[]}',
+    '{"title":"","note":"","vocab":[{"hanzi":"","pinyin":"","meaning":"","note":""}],"sentences":[{"hanzi":"","pinyin":"","meaning":""}],"builds":[{"parts":[{"hanzi":"","pinyin":"","label":"WHO, WHEN, WHERE, ACTION and the like"}],"meaning":""}],"grammar":[{"pattern":"","explanation":"","examples":[{"hanzi":"","pinyin":"","meaning":""}]}],"practice":[{"prompt":"","answer":""}],"homework":"","learned":[]}',
     "", "THE MATERIAL", '"""', text, '"""'
   ].join("\n");
 }
@@ -630,28 +671,36 @@ const EDIT_CSS = `
 .sheet .add{border:1px dashed var(--line);background:none;color:var(--mut);border-radius:99px;padding:3px 12px;font-size:13.5px;margin-top:10px}
 .sheet .add:hover{border-color:var(--ac);color:var(--ac)}
 `;
+// A word or sentence written without characters (a student who is learning to speak first) still belongs on the sheet:
+// its pinyin stands where the characters would be.
+const hasZh = t => /[\u3400-\u9fff\uf900-\ufaff]/.test(String(t || ""));
 function handout(lesson, student, edit){
   const st = settings(), r = lesson.review, trad = student.script === "traditional";
   const L = trad ? { w: "生詞", s: "句子", g: "語法", p: "練習", h: "作業" } : { w: "生词", s: "句子", g: "语法", p: "练习", h: "作业" };
-  const wordPy = student.pinyin !== "none", linePy = student.pinyin === "all";
+  const lineHead = e => kewaiLine(e, student.pinyin);
+  const wordPy = (student.pinyin !== "none" && (edit || !noZh(student))) || (edit && r.vocab.some(v => v.pinyin)), linePy = student.pinyin === "all" || (edit && noZh(student));
   const E = (path, ph) => edit ? ` data-e="review.${path}" data-ph="${ph}" contenteditable="${CE}"` : "";
   const M = (path, ph) => edit ? E(path, ph) + " data-multi" : "";
   const X = id => edit ? `<button type="button" class="rm" data-act="del-row" data-id="${id}" aria-label="Remove">×</button>` : "";
   const ADD = (id, label) => edit ? `<button type="button" class="add" data-act="add" data-id="${id}">+ ${label}</button>` : "";
-  const say = t => edit ? "" : ` data-say="${esc(t)}"`;
-  const keep = (arr, test) => arr.map((v, i) => [v, i]).filter(x => edit || test(x[0]));
-  const ln = (e, base) => `<div class="ln"><p class="zh"${say(e.hanzi)}${E(base + ".hanzi", "汉字")}>${esc(e.hanzi)}</p>${linePy && (edit || e.pinyin) ? `<p class="py"${E(base + ".pinyin", "pinyin")}>${esc(e.pinyin)}</p>` : ""}${edit || e.meaning ? `<p class="en"${E(base + ".meaning", "meaning")}>${esc(e.meaning)}</p>` : ""}${X(base)}</div>`;
-  const h2 = (zh, en) => `<h2><span class="zh">${zh}</span><span>${en}</span></h2>`;
-  const vocab = keep(r.vocab, v => v.hanzi), sents = keep(r.sentences, s => s.hanzi), gram = keep(r.grammar, g => g.pattern || g.explanation), prac = keep(r.practice, p => p.prompt);
+  const say = t => edit || !hasZh(t) ? "" : ` data-say="${esc(t)}"`;
+  const keep = (arr, test) => arr.map((v, i) => [edit ? v : lineHead(v), i]).filter(x => edit || test(x[0]));
+  const ln = (e, base) => `<div class="ln"><p class="zh"${say(e.say == null ? e.hanzi : e.say)}${E(base + ".hanzi", "汉字")}>${esc(e.hanzi)}</p>${(linePy || (edit && e.pinyin)) && (edit || e.pinyin) ? `<p class="py"${E(base + ".pinyin", "pinyin")}>${esc(e.pinyin)}</p>` : ""}${edit || e.meaning ? `<p class="en"${E(base + ".meaning", "meaning")}>${esc(e.meaning)}</p>` : ""}${X(base)}</div>`;
+  const h2 = (zh, en) => `<h2>${noZh(student) ? "" : `<span class="zh">${zh}</span>`}<span>${en}</span></h2>`;      // no Chinese headings for a student who does not read characters
+  const vocab = keep(r.vocab, v => v.hanzi || v.meaning), sents = keep(r.sentences, s => s.hanzi || s.meaning), gram = keep(r.grammar, g => g.pattern || g.explanation), prac = keep(r.practice, p => p.prompt);
   let b = `<div class="sheet" style="--ac:${accentOf(st.accent)}" data-voice="${trad ? "zh-TW" : "zh-CN"}"><header class="top">`;
   if (st.brand) b += `<p class="brand">${esc(st.brand)}</p>`;
   b += `<h1${E("title", "Title")}>${esc(r.title)}</h1><p class="meta">${student.name ? `<span>${esc(student.name)}</span>` : ""}<span>${esc(zhDate(lesson.date))}</span></p></header>`;
   b += `<div class="tools">${wordPy ? `<button type="button" data-t="py" data-label="pinyin">Hide pinyin</button>` : ""}<button type="button" data-t="en" data-label="meanings">Hide meanings</button>${vocab.length ? `<button type="button" data-t="cards">Flashcards</button>` : ""}</div>`;
   if (edit || r.note) b += `<p class="note"${M("note", "A line or two about how class went")}>${esc(r.note)}</p>`;
   if (edit || vocab.length) b += `<section>${h2(L.w, "New words")}<table>${vocab.map(([v, i]) =>
-    `<tr data-w="${esc(v.hanzi)}" data-p="${wordPy ? esc(v.pinyin) : ""}" data-m="${esc(v.meaning)}"><td class="w zh"${say(v.hanzi)}${E(`vocab.${i}.hanzi`, "汉字")}>${esc(v.hanzi)}</td>${wordPy ? `<td class="p"${E(`vocab.${i}.pinyin`, "pinyin")}>${esc(v.pinyin)}</td>` : ""}<td class="m"><span${E(`vocab.${i}.meaning`, "meaning")}>${esc(v.meaning)}</span>${edit || v.note ? `<span class="wn"${E(`vocab.${i}.note`, "note")}>${esc(v.note)}</span>` : ""}</td>${edit ? `<td class="r">${X("vocab." + i)}</td>` : ""}</tr>`).join("")}</table>${ADD("vocab", "word")}</section>`;
+    `<tr data-w="${esc(v.hanzi)}" data-p="${wordPy ? esc(v.pinyin) : ""}" data-m="${esc(v.meaning)}"><td class="w zh"${say(v.say == null ? v.hanzi : v.say)}${E(`vocab.${i}.hanzi`, "汉字")}>${esc(v.hanzi)}</td>${wordPy ? `<td class="p"${E(`vocab.${i}.pinyin`, "pinyin")}>${esc(v.pinyin)}</td>` : ""}<td class="m"><span${E(`vocab.${i}.meaning`, "meaning")}>${esc(v.meaning)}</span>${edit || v.note ? `<span class="wn"${E(`vocab.${i}.note`, "note")}>${esc(v.note)}</span>` : ""}</td>${edit ? `<td class="r">${X("vocab." + i)}</td>` : ""}</tr>`).join("")}</table>${ADD("vocab", "word")}</section>`;
   if (edit || sents.length) b += `<section>${h2(L.s, "Sentences")}<div class="lines">${sents.map(([s, i]) => ln(s, "sentences." + i)).join("")}</div>${ADD("sentences", "sentence")}</section>`;
-  if (edit || gram.length) b += `<section>${h2(L.g, "Grammar")}${gram.map(([g, i]) => `<div class="g"><p class="pat"${E(`grammar.${i}.pattern`, "Pattern")}>${esc(g.pattern)}</p><p class="ex"${M(`grammar.${i}.explanation`, "How you'd explain it")}>${esc(g.explanation)}</p><div class="lines">${keep(g.examples, e => e.hanzi).map(([e, j]) => ln(e, `grammar.${i}.examples.${j}`)).join("")}</div>${ADD(`grammar.${i}.examples`, "example")}${X("grammar." + i)}</div>`).join("")}${ADD("grammar", "grammar point")}</section>`;
+  const builds = (r.builds || []).map((x, i) => [x, i]).filter(x => edit || kewaiBuild(x[0], student.pinyin).parts.length);
+  if (edit || builds.length) b += `<section>${h2("句型", "Build a sentence")}${builds.map(([x, i]) => { const B = kewaiBuild(x, student.pinyin);
+    return edit ? `<div class="bd"><div class="bdrow">${(x.parts || []).map((p, j) => `<div class="bp"><p class="zh"${E(`builds.${i}.parts.${j}.hanzi`, "汉字")}>${esc(p.hanzi)}</p><p class="py"${E(`builds.${i}.parts.${j}.pinyin`, "pinyin")}>${esc(p.pinyin)}</p>${X(`builds.${i}.parts.${j}`)}<p class="lb"${E(`builds.${i}.parts.${j}.label`, "WHO, WHEN…")}>${esc(p.label)}</p></div>`).join("")}</div><div class="ln whole"><p class="en"${E(`builds.${i}.meaning`, "What the whole sentence means")}>${esc(x.meaning)}</p>${X("builds." + i)}</div>${ADD(`builds.${i}.parts`, "part")}</div>`
+      : `<div class="bd">${B.order ? `<p class="bdorder">${esc(B.order)}</p>` : ""}<div class="bdrow">${B.parts.map(p => `<div class="bp"><p class="zh"${say(p.say)}>${esc(p.hanzi)}</p>${wordPy && p.pinyin ? `<p class="py">${esc(p.pinyin)}</p>` : ""}${p.label ? `<p class="lb">${esc(p.label)}</p>` : ""}</div>`).join("")}</div><div class="ln whole"><p class="zh"${say(B.say)}>${esc(B.hanzi)}</p>${wordPy && B.pinyin ? `<p class="py">${esc(B.pinyin)}</p>` : ""}${B.meaning ? `<p class="en">${esc(B.meaning)}</p>` : ""}</div></div>`; }).join("")}${ADD("builds", "sentence in parts")}</section>`;
+  if (edit || gram.length) b += `<section>${h2(L.g, "Grammar")}${gram.map(([g, i]) => `<div class="g"><p class="pat"${E(`grammar.${i}.pattern`, "Pattern")}>${esc(g.pattern)}</p><p class="ex"${M(`grammar.${i}.explanation`, "How you'd explain it")}>${esc(g.explanation)}</p><div class="lines">${keep(g.examples, e => e.hanzi || e.meaning).map(([e, j]) => ln(e, `grammar.${i}.examples.${j}`)).join("")}</div>${ADD(`grammar.${i}.examples`, "example")}${X("grammar." + i)}</div>`).join("")}${ADD("grammar", "grammar point")}</section>`;
   if (edit || prac.length) b += `<section>${h2(L.p, "Practice")}<ol>${prac.map(([p, i]) => `<li><p${E(`practice.${i}.prompt`, "Question")}>${esc(p.prompt)}</p>${edit ? `<p class="ans"${E(`practice.${i}.answer`, "Answer")}>${esc(p.answer)}</p>${X("practice." + i)}` : p.answer ? `<details><summary>Answer</summary><p>${esc(p.answer)}</p></details>` : ""}</li>`).join("")}</ol>${ADD("practice", "question")}</section>`;
   if (edit || r.homework) b += `<section>${h2(L.h, "Before next class")}<p class="hw"${M("homework", "Homework, if any")}>${esc(r.homework)}</p></section>`;
   if (st.signoff) b += `<p class="sign">${esc(st.signoff)}</p>`;
@@ -665,18 +714,22 @@ function handoutFile(lesson, student){
     '<script>var kewaiSay = ' + kewaiSay.src + ';(' + handoutRuntime.toString() + ')(document)</' + 'script></body></html>';
 }
 function handoutText(lesson, student){
-  const st = settings(), r = lesson.review, trad = student.script === "traditional", wordPy = student.pinyin !== "none", linePy = student.pinyin === "all";
+  const st = settings(), r = lesson.review, trad = student.script === "traditional", wordPy = student.pinyin !== "none" && !noZh(student), linePy = student.pinyin === "all";
+  const lineHead = e => kewaiLine(e, student.pinyin);
   const out = [r.title || "Class review", zhDate(lesson.date), ""];
   const ln = e => [e.hanzi, linePy ? e.pinyin : "", e.meaning].filter(Boolean).join("\n");
   if (r.note) out.push(r.note, "");
-  const vocab = r.vocab.filter(v => v.hanzi), sents = r.sentences.filter(s => s.hanzi), gram = r.grammar.filter(g => g.pattern || g.explanation), prac = r.practice.filter(p => p.prompt);
+  const vocab = r.vocab.map(lineHead).filter(v => v.hanzi || v.meaning), sents = r.sentences.map(lineHead).filter(s => s.hanzi || s.meaning), gram = r.grammar.filter(g => g.pattern || g.explanation), prac = r.practice.filter(p => p.prompt);
   if (vocab.length) out.push((trad ? "生詞" : "生词") + " New words", ...vocab.map(v => [v.hanzi, wordPy ? v.pinyin : "", v.meaning + (v.note ? " (" + v.note + ")" : "")].filter(Boolean).join("  ")), "");
   if (sents.length) out.push("句子 Sentences", sents.map(ln).join("\n\n"), "");
-  if (gram.length) out.push((trad ? "語法" : "语法") + " Grammar", gram.map(g => [g.pattern, g.explanation, ...g.examples.filter(e => e.hanzi).map(ln)].filter(Boolean).join("\n")).join("\n\n"), "");
+  const builds = (r.builds || []).map(x => kewaiBuild(x, student.pinyin)).filter(B => B.parts.length);
+  if (builds.length) out.push("句型 Build a sentence", builds.map(B => [B.order, B.parts.map(p => p.hanzi + (wordPy && p.pinyin ? " " + p.pinyin : "") + (p.label ? " (" + p.label + ")" : "")).join("  |  "), B.hanzi, wordPy ? B.pinyin : "", B.meaning].filter(Boolean).join("\n")).join("\n\n"), "");
+  if (gram.length) out.push((trad ? "語法" : "语法") + " Grammar", gram.map(g => [g.pattern, g.explanation, ...g.examples.map(lineHead).filter(e => e.hanzi || e.meaning).map(ln)].filter(Boolean).join("\n")).join("\n\n"), "");
   if (prac.length) { out.push((trad ? "練習" : "练习") + " Practice", ...prac.map((p, i) => (i + 1) + ". " + p.prompt), "");
     if (prac.some(p => p.answer)) out.push("Answers", ...prac.map((p, i) => (i + 1) + ". " + (p.answer || "")), ""); }
   if (r.homework) out.push((trad ? "作業" : "作业") + " Before next class", r.homework, "");
   if (st.signoff) out.push(st.signoff);
+  if (noZh(student)) return out.map(t => String(t).replace(/^[\u3400-\u9fff]{2} (?=[A-Z])/, "")).join("\n").trim() + "\n";
   return out.join("\n").trim() + "\n";
 }
 
@@ -699,12 +752,13 @@ async function buildPdf(l, s){
 }
 async function buildDocx(l, s){
   await loadScript(XLIB.docx);
-  const D = window.docx, st = settings(), r = l.review, trad = s.script === "traditional", wordPy = s.pinyin !== "none", linePy = s.pinyin === "all";
+  const D = window.docx, st = settings(), r = l.review, trad = s.script === "traditional", wordPy = s.pinyin !== "none" && !noZh(s), linePy = s.pinyin === "all";
+  const lineHead = e => kewaiLine(e, s.pinyin);
   const ac = (accentOf(st.accent)).slice(1), mut = "66665F", NONE = { style: D.BorderStyle.NONE, size: 0, color: "FFFFFF" };
   const L = trad ? { w: "生詞", s: "句子", g: "語法", p: "練習", h: "作業" } : { w: "生词", s: "句子", g: "语法", p: "练习", h: "作业" };
   const tr = (text, o) => String(text == null ? "" : text).split("\n").map((t, i) => new D.TextRun(Object.assign({ text: t, break: i ? 1 : 0 }, o)));
   const P = (text, run, para) => new D.Paragraph(Object.assign({ children: tr(text, run) }, para));
-  const H = (zh, en) => new D.Paragraph({ keepNext: true, spacing: { before: 360, after: 120 }, children: [new D.TextRun({ text: zh + "  ", bold: true, size: 30, color: ac }), new D.TextRun({ text: en, bold: true, size: 22, color: ac })] });
+  const H = (zh, en) => new D.Paragraph({ keepNext: true, spacing: { before: 360, after: 120 }, children: [...(noZh(s) ? [] : [new D.TextRun({ text: zh + "  ", bold: true, size: 30, color: ac })]), new D.TextRun({ text: en, bold: true, size: noZh(s) ? 26 : 22, color: ac })] });
   const line = (e, big) => [P(e.hanzi, { size: big || 30 }, { keepNext: true, spacing: { before: 140 } }),
     linePy && e.pinyin ? P(e.pinyin, { color: ac, size: 21 }, { keepNext: !!e.meaning }) : null, e.meaning ? P(e.meaning, { color: mut, size: 21 }) : null].filter(Boolean);
   const out = [];
@@ -712,7 +766,7 @@ async function buildDocx(l, s){
   out.push(P(r.title || "Class review", { bold: true, size: 44 }, { spacing: { before: 60, after: 60 } }));
   out.push(P([s.name, zhDate(l.date)].filter(Boolean).join("     "), { color: mut, size: 20 }, { border: { bottom: { style: D.BorderStyle.SINGLE, size: 12, color: ac, space: 8 } }, spacing: { after: 280 } }));
   if (r.note) out.push(P(r.note, { size: 24 }));
-  const vocab = r.vocab.filter(v => v.hanzi), sents = r.sentences.filter(x => x.hanzi), gram = r.grammar.filter(g => g.pattern || g.explanation), prac = r.practice.filter(p => p.prompt);
+  const vocab = r.vocab.map(lineHead).filter(v => v.hanzi || v.meaning), sents = r.sentences.map(lineHead).filter(x => x.hanzi || x.meaning), gram = r.grammar.filter(g => g.pattern || g.explanation), prac = r.practice.filter(p => p.prompt);
   if (vocab.length) {
     out.push(H(L.w, "New words"));
     const W = wordPy ? [2400, 2300, 5140] : [3000, 6840];
@@ -725,10 +779,20 @@ async function buildDocx(l, s){
         cell([P(v.meaning, { size: 22 }), ...(v.note ? [P(v.note, { color: mut, size: 19 })] : [])], W[W.length - 1])] })) }));
   }
   if (sents.length) { out.push(H(L.s, "Sentences")); sents.forEach(x => out.push(...line(x))); }
+  const builds = (r.builds || []).map(x => kewaiBuild(x, s.pinyin)).filter(B => B.parts.length);
+  if (builds.length) { out.push(H("句型", "Build a sentence")); builds.forEach(B => {
+    if (B.order) out.push(P(B.order, { color: mut, size: 18, bold: true }, { keepNext: true, spacing: { before: 200, after: 80 } }));
+    const n = B.parts.length, w = Math.floor(9840 / n), EDGE = { style: D.BorderStyle.SINGLE, size: 4, color: "DCDCD3" };
+    out.push(new D.Table({ width: { size: w * n, type: D.WidthType.DXA }, columnWidths: B.parts.map(() => w), layout: D.TableLayoutType.FIXED,
+      borders: { top: EDGE, bottom: EDGE, left: EDGE, right: EDGE, insideVertical: EDGE, insideHorizontal: NONE },
+      rows: [new D.TableRow({ cantSplit: true, children: B.parts.map(p => new D.TableCell({ width: { size: w, type: D.WidthType.DXA }, margins: { top: 100, bottom: 60, left: 60, right: 60 }, children: [
+        P(p.hanzi, { size: 28 }, { alignment: D.AlignmentType.CENTER }), ...(wordPy && p.pinyin ? [P(p.pinyin, { color: ac, size: 19 }, { alignment: D.AlignmentType.CENTER })] : []),
+        P(p.label || "", { color: mut, size: 16, bold: true }, { alignment: D.AlignmentType.CENTER, spacing: { before: 80 } })] })) })] }));
+    out.push(...line({ hanzi: B.hanzi, pinyin: wordPy ? B.pinyin : "", meaning: B.meaning }, 26)); }); }
   if (gram.length) { out.push(H(L.g, "Grammar")); gram.forEach(g => {
     if (g.pattern) out.push(P(g.pattern, { bold: true, size: 26 }, { keepNext: true, spacing: { before: 200 } }));
     if (g.explanation) out.push(P(g.explanation, { size: 22 }));
-    g.examples.filter(e => e.hanzi).forEach(e => out.push(...line(e, 26))); }); }
+    g.examples.map(lineHead).filter(e => e.hanzi || e.meaning).forEach(e => out.push(...line(e, 26))); }); }
   if (prac.length) { out.push(H(L.p, "Practice")); prac.forEach((p, i) => out.push(P((i + 1) + ".  " + p.prompt, { size: 22 }, { spacing: { before: 140 }, indent: { left: 360, hanging: 360 } }))); }
   if (r.homework) { out.push(H(L.h, "Before next class")); out.push(P(r.homework, { size: 22 })); }
   if (st.signoff) out.push(P(st.signoff, { size: 22 }, { spacing: { before: 480 } }));
@@ -739,17 +803,61 @@ async function buildDocx(l, s){
     sections: [{ properties: { page: { size: { width: 12240, height: 15840 }, margin: { top: 1080, bottom: 1080, left: 1200, right: 1200 } } }, children: out }] });
   return D.Packer.toBlob(doc);
 }
+// An Excel workbook of the sheet: one tab each for the words, the sentences and the practice questions, so a student
+// can sort, hide a column to test themselves, or keep one running list. Written here directly: a workbook is a zip of
+// a few small XML files, stored uncompressed.
+function zipStore(files){
+  const enc = new TextEncoder(), T = []; for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; T[n] = c >>> 0; }
+  const crc = b => { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = T[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+  const out = [], dir = []; let at = 0;
+  const head = (sig, name, data, sum, extra) => { const b = new Uint8Array((sig === 0x04034b50 ? 30 : 46) + name.length), v = new DataView(b.buffer); let o = 0;
+    const u16 = x => { v.setUint16(o, x, true); o += 2; }, u32 = x => { v.setUint32(o, x, true); o += 4; };
+    u32(sig); if (sig !== 0x04034b50) u16(20); u16(20); u16(0x0800); u16(0); u16(0); u16(0x21); u32(sum); u32(data.length); u32(data.length); u16(name.length); u16(0);
+    if (sig !== 0x04034b50) { u16(0); u16(0); u16(0); u32(0); u32(extra); } b.set(name, o); return b; };
+  files.forEach(([path, text]) => { const name = enc.encode(path), data = enc.encode(text), sum = crc(data);
+    const h = head(0x04034b50, name, data, sum); dir.push(head(0x02014b50, name, data, sum, at)); out.push(h, data); at += h.length + data.length; });
+  const size = dir.reduce((n, d) => n + d.length, 0), end = new Uint8Array(22), v = new DataView(end.buffer);
+  v.setUint32(0, 0x06054b50, true); v.setUint16(8, dir.length, true); v.setUint16(10, dir.length, true); v.setUint32(12, size, true); v.setUint32(16, at, true);
+  return new Blob(out.concat(dir, [end]), { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+}
+async function buildXlsx(l, s){
+  const r = l.review, mode = s.pinyin, ear = noZh(s), head = e => kewaiLine(e, mode), py = mode !== "none" && !ear;
+  const x = t => String(t == null ? "" : t).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const first = ear ? "Pinyin" : "Characters", tabs = [];
+  const vocab = r.vocab.map(head).filter(v => v.hanzi || v.meaning), sents = r.sentences.map(head).filter(v => v.hanzi || v.meaning), prac = r.practice.filter(p => p.prompt);
+  const builds = (r.builds || []).map(b => kewaiBuild(b, mode)).filter(B => B.parts.length);
+  tabs.push(["Words", [first].concat(py ? ["Pinyin"] : [], ["Meaning", "Note"]), vocab.map(v => [v.hanzi].concat(py ? [v.pinyin] : [], [v.meaning, v.note || ""])), [18].concat(py ? [20] : [], [36, 36])]);
+  if (sents.length) tabs.push(["Sentences", [first].concat(py ? ["Pinyin"] : [], ["Meaning"]), sents.map(v => [v.hanzi].concat(py ? [v.pinyin] : [], [v.meaning])), [44].concat(py ? [44] : [], [50])]);
+  if (builds.length) tabs.push(["Build a sentence", ["Sentence", "Part", "What it does"].concat(py ? ["Pinyin"] : [], ["Whole sentence means"]), [].concat(...builds.map((B, n) => B.parts.map((p, i) => [n + 1, p.hanzi, p.label || ""].concat(py ? [p.pinyin] : [], [i ? "" : B.meaning])))), [10, 24, 18].concat(py ? [24] : [], [50])]);
+  const rest = [];
+  if (r.note) rest.push(["Note", r.note, ""]);
+  r.grammar.filter(g => g.pattern || g.explanation).forEach(g => { rest.push(["Grammar", g.pattern, g.explanation]); g.examples.map(head).filter(e => e.hanzi || e.meaning).forEach(e => rest.push(["Example", [e.hanzi, py ? e.pinyin : ""].filter(Boolean).join("  "), e.meaning])); });
+  if (r.homework) rest.push(["Before next class", r.homework, ""]);
+  if (rest.length) tabs.push(["Notes and grammar", ["", "", ""], rest, [20, 50, 50]]);
+  if (prac.length) tabs.push(["Practice", ["Question", "Answer"], prac.map(p => [p.prompt, p.answer || ""]), [60, 40]]);
+  const col = n => { let t = ""; for (n++; n > 0; n = Math.floor((n - 1) / 26)) t = String.fromCharCode(65 + (n - 1) % 26) + t; return t; };
+  const cell = (v, c, rr, st) => typeof v === "number" ? `<c r="${col(c)}${rr}"${st}><v>${v}</v></c>` : `<c r="${col(c)}${rr}" t="inlineStr"${st}><is><t xml:space="preserve">${x(v)}</t></is></c>`;
+  const sheet = ([, hd, rows, widths]) => `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join("")}</cols><sheetData><row r="1">${hd.map((h, c) => cell(h, c, 1, ' s="1"')).join("")}</row>${rows.map((row, i) => `<row r="${i + 2}">${row.map((v, c) => cell(v, c, i + 2, ' s="2"')).join("")}</row>`).join("")}</sheetData></worksheet>`;
+  const X = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>', files = [
+    ["[Content_Types].xml", X + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' + tabs.map((t, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join("") + "</Types>"],
+    ["_rels/.rels", X + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>'],
+    ["xl/workbook.xml", X + '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>' + tabs.map((t, i) => `<sheet name="${x(t[0])}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join("") + "</sheets></workbook>"],
+    ["xl/_rels/workbook.xml.rels", X + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' + tabs.map((t, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join("") + `<Relationship Id="rId${tabs.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`],
+    ["xl/styles.xml", X + '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="12"/><name val="Arial"/></font><font><b/><sz val="12"/><name val="Arial"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf></cellXfs></styleSheet>']
+  ].concat(tabs.map((t, i) => ["xl/worksheets/sheet" + (i + 1) + ".xml", sheet(t)]));
+  return zipStore(files);
+}
 async function exportAs(kind){
   const l = docs[S.lessonId], s = l && studentOf(l); if (!l) return;
   if (!downloads) { toast("Saving files isn't available in this view. Use Copy text."); return; }
   if (S.exporting) return;
-  const label = kind === "pdf" ? "PDF" : "Word file"; S.exporting = kind; toast("Making the " + label + "…");
+  const label = kind === "pdf" ? "PDF" : kind === "xlsx" ? "Excel file" : "Word file"; S.exporting = kind; toast("Making the " + label + "…");
   let blob = null;
-  try { blob = kind === "pdf" ? await buildPdf(l, s) : await buildDocx(l, s); }
+  try { blob = kind === "pdf" ? await buildPdf(l, s) : kind === "xlsx" ? await buildXlsx(l, s) : await buildDocx(l, s); }
   catch (e) { S.exporting = null; toast("Couldn't make the " + label + ". Try again, or use Copy text."); return; }
   S.exporting = null;
   try { await downloads.save({ filename: fileBase(l, s) + "." + kind, data: blob }); toast("Saved. Send that file to " + (s.name || "your student") + "."); }
-  catch (e) { if (!e || e.code !== "declined") toast(e && (e.code === "rejected_extension" || e.code === "extension_not_enabled") ? "That file type can't be saved here." : "Couldn't save the file here. Use Copy text."); }
+  catch (e) { if (e && e.code === "needs_tap") { fileReady(e); return; } if (!e || e.code !== "declined") toast(e && (e.code === "rejected_extension" || e.code === "extension_not_enabled") ? "That file type can't be saved here." : "Couldn't save the file here. Use Copy text."); }
 }
 
 /* ---------- rendering ---------- */
@@ -800,10 +908,11 @@ function classes(from, to){
   students().filter(s => !s.example).forEach(s => {
     for (let n = from; n <= to; n++) {
       const d = new Date(n0.getFullYear(), n0.getMonth(), n0.getDate() + n), date = isoDay(d);
-      const add = x => { if (!validTime(x.time)) return; const [h, m] = x.time.split(":").map(Number), mins = +x.mins || 60, start = new Date(d.getFullYear(), d.getMonth(), d.getDate(), h, m);
-        out.push({ s, n, d, date, start, end: new Date(+start + mins * 60000), mins, where: x.where === "person" ? "person" : "online", place: placeOf(s, x, date), off: !x.date && (s.skips || []).includes(date), xid: x.date ? x.id : "", key: s.id + "|" + date + (x.date ? "|" + x.id : "") }); };
-      (s.slots || []).filter(x => slotOn(x, date, d.getDay())).forEach(add);
-      (s.extras || []).filter(x => x.date === date).forEach(add);
+      const add = (x, later) => { if (!validTime(x.time)) return; const [h, m] = x.time.split(":").map(Number), at2 = later === true ? "@" + pad2(h) + ":" + pad2(m) : "", mins = +x.mins || 60, start = new Date(d.getFullYear(), d.getMonth(), d.getDate(), h, m);
+        out.push({ s, n, d, date, start, end: new Date(+start + mins * 60000), mins, where: x.where === "person" ? "person" : "online", place: placeOf(s, x, date), off: !x.date && (s.skips || []).includes(date), xid: x.date ? x.id : "", at2, key: s.id + "|" + date + (x.date ? "|" + x.id : at2 ? "|" + at2 : "") }); };
+      // A second weekly class on the same day gets its time in its key, so the two are told apart (billing above all).
+      (s.slots || []).filter(x => slotOn(x, date, d.getDay()) && validTime(x.time)).sort((a, b) => (a.time.padStart(5, "0") < b.time.padStart(5, "0") ? -1 : 1)).forEach((x, i) => add(x, i > 0));
+      (s.extras || []).filter(x => x.date === date).forEach(x => add(x));
     }
   });
   return out.sort((a, b) => a.start - b.start);
@@ -816,10 +925,15 @@ const toWrite = () => classes(-7, 0).filter(c => !c.off && c.end < new Date() &&
 const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 const billOf = s => (isObj(s.bill) ? s.bill : {});
 const billedOf = s => (isObj(s.billed) ? s.billed : {});
-const rateOf = s => { const n = parseFloat(String(billOf(s).rate || "").replace(/[^0-9.]/g, "")); return Number.isFinite(n) && n > 0 ? Math.min(n, 100000) : 0; };
+// A typed amount: "45", "45.50", "45,50" (a comma keypad) and "1,200" all mean what they look like. The server reads it the same way.
+const amountOf = v => { const t = String(v == null ? "" : v).replace(/[^0-9.,]/g, ""), i = Math.max(t.lastIndexOf("."), t.lastIndexOf(","));
+  if (i < 0) return parseFloat(t);
+  const whole = t.slice(0, i).replace(/[.,]/g, ""), frac = t.slice(i + 1);
+  return parseFloat(t[i] === "," && frac.length === 3 ? whole + frac : whole + "." + frac); };
+const rateOf = s => { const n = amountOf(billOf(s).rate); return Number.isFinite(n) && n > 0 ? Math.min(n, 100000) : 0; };
 const amountFor = c => { const r = rateOf(c.s); return Math.round((billOf(c.s).per === "hour" ? r * c.mins / 60 : r) * 100) / 100; };
 const money = n => { const cur = String(settings().cur || "$").trim().slice(0, 4) || "$"; return /^[A-Za-z]{2,}$/.test(cur) ? n.toFixed(2) + " " + cur.toUpperCase() : cur + n.toFixed(2); };
-const bkey = c => c.date + (c.xid ? "|" + c.xid : "");
+const bkey = c => c.date + (c.xid ? "|" + c.xid : c.at2 || "");
 const invUrl = () => { const u = String(settings().invUrl || "").trim(); return u.length <= 500 && /^https:\/\/[^\s"'<>\\]+$/.test(u) ? u : ""; };
 const invHost = () => { try { return new URL(invUrl()).hostname.replace(/^(www|app)\./, ""); } catch (e) { return ""; } };
 const billLine = c => (String(settings().billWhat || "").trim() || "Mandarin class") + ", " + DAYS[c.d.getDay()] + " " + c.d.getDate() + " " + MONTHS[c.d.getMonth()] + " " + c.d.getFullYear() + ", " + (LENGTHS[c.mins] || c.mins + " min");
@@ -888,6 +1002,10 @@ function icsText(){
 const MONTHS_LONG = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const fmtDate = iso => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || ""); return m ? (+m[3]) + " " + MONTHS[+m[2] - 1] + " " + m[1] : "No date"; };
+// A one-way action asks once more in the same place: the first tap changes the button, the second does it.
+const sureBtn = (key, act, id, label, yes, cls) => S.confirm === key
+  ? `<button class="btn sm danger" data-act="${act}" data-id="${id}">${yes}</button>`
+  : `<button class="btn sm${cls ? " " + cls : ""}" data-act="ask" data-id="${key}">${label}</button>`;
 const delBtn = (key, act, label) => S.confirm === key
   ? `<button class="btn sm danger" data-act="${act}" data-id="${key}">Delete for good</button>`
   : `<button class="btn sm quiet" data-act="ask" data-id="${key}">${label || "Delete"}</button>`;
@@ -973,9 +1091,9 @@ function noteZone(){ try { const z = Intl.DateTimeFormat().resolvedOptions().tim
 const unreadAll = () => students().reduce((n, s) => n + unreadNotes(s.id).length, 0);
 function loadInbox(){
   if (!portal()) return;
-  fetch("api/invite?student=_all", { credentials: "same-origin", cache: "no-store" }).then(r => (r.ok ? r.json() : null)).then(a => {
+  net("api/invite?student=_all").then(r => (r.ok ? r.json() : null)).then(a => {
     if (!a || !a.notes) return; const was = unreadAll(); S.inbox = a.notes;
-    if (unreadAll() !== was && !/INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || "")) render();
+    if (unreadAll() !== was) renderSoon();
   }, () => {});
 }
 document.addEventListener("visibilitychange", () => { if (!document.hidden && S.ready) loadInbox(); });
@@ -1015,7 +1133,7 @@ function slotEdit(s, x, list, i){
       ${weekly ? `<label class="f">Repeats<select ${d("every")}>${opts({ 1: "Every week", 2: "Every 2 weeks", 4: "Every 4 weeks" }, String(everyOf(x)))}</select></label><label class="f">Ends<input type="date" ${d("until")} value="${esc(x.until || "")}"></label>` : ""}</div>
     <label class="f">${P ? "Where" : "Meeting link"}<input ${d("place")}${P ? " data-addr" : ""} value="${esc(x.place || "")}" placeholder="${P ? esc(s.usual || "Street address") : "Paste the link, or type FaceTime"}" maxlength="300" autocomplete="off"></label>
     ${weekly ? `<p class="hint">Leave Ends empty and it keeps repeating. Changes save as you make them.</p>` : `<p class="hint">Changes save as you make them.</p>`}
-    <div class="actions"><button class="btn sm primary" data-act="slot-open" data-id="">Done</button><span class="grow"></span><button class="btn sm warn" data-act="slot-del" data-id="${list}.${i}">Remove this class</button></div></div>`;
+    <div class="actions"><button class="btn sm primary" data-act="slot-open" data-id="">Done</button><span class="grow"></span>${sureBtn("slot:" + list + "." + i, "slot-del", list + "." + i, "Remove this class", list === "slots" ? "Remove every week, for good" : "Remove it for good", "warn")}</div></div>`;
 }
 // One form for any new class, like a calendar event: when, how long, where, whether it repeats and until when.
 function classForm(ss, lock){
@@ -1149,8 +1267,9 @@ function viewLesson(){
         : `<span class="hint">Who was this class with?</span>${ss.map(x => `<button class="pick" data-act="assign" data-id="${x.id}">${esc(x.name)}</button>`).join("")}<input class="mini" id="newname" placeholder="New student's name" aria-label="New student's name"><button class="btn sm" data-act="assign-new">Add</button>`}
       <span class="grow"></span>
       <div class="seg"><button data-act="try" data-id="edit" aria-pressed="${!S.tryIt}">Edit</button><button data-act="try" data-id="view" aria-pressed="${S.tryIt}">Student view</button></div>
-      <details class="menu"><summary class="btn sm primary">Export<svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></summary><div class="pop" role="menu"><button data-act="pdf" role="menuitem">PDF<small>Print-ready</small></button><button data-act="word" role="menuitem">Word document<small>.docx</small></button>${portal() && s.id && !l.example ? `<button data-act="to-side" role="menuitem">${l.shared ? "Copy their link" : "Send to their page"}<small>With audio</small></button>` : `<button data-act="download" role="menuitem">Web page<small>Audio and flashcards</small></button>`}<hr><button data-act="copy" role="menuitem">Copy as text<small>For messages</small></button>${inApp ? `<button data-act="print" role="menuitem">Print…</button>` : ""}</div></details></div>
+      <details class="menu"><summary class="btn sm primary">Export<svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></summary><div class="pop" role="menu"><button data-act="pdf" role="menuitem">PDF<small>Print-ready</small></button><button data-act="word" role="menuitem">Word document<small>.docx</small></button><button data-act="excel" role="menuitem">Excel<small>Words and sentences in columns</small></button>${portal() && s.id && !l.example ? `<button data-act="to-side" role="menuitem">${l.shared ? "Copy their link" : "Send to their page"}<small>With audio</small></button>` : `<button data-act="download" role="menuitem">Web page<small>Audio and flashcards</small></button>`}<hr><button data-act="copy" role="menuitem">Copy as text<small>For messages</small></button>${inApp ? `<button data-act="print" role="menuitem">Print…</button>` : ""}</div></details></div>
     <div class="editor"><div style="min-width:0;display:flex;flex-direction:column;gap:12px">
+        ${S.fileReady ? `<div class="card"><h2>Your file is ready</h2><p class="hint">${esc(S.fileReady.name)}</p><div class="actions"><button class="btn primary" data-act="share-file">Send or save it</button><button class="btn" data-act="close-file">Close</button></div></div>` : ""}
         ${S.textOut ? `<div class="card"><h2>Copy this</h2><textarea id="tout" rows="10" readonly>${esc(S.textOut)}</textarea><div class="actions"><button class="btn" data-act="close-text">Close</button></div></div>` : ""}
         ${l.isNew && s.id ? `<p class="hint">${esc(s.name)} is new, so the level is a guess. Change it in the bar above if it's off.</p>` : ""}
         <div class="paper" id="pv"></div>
@@ -1159,10 +1278,10 @@ function viewLesson(){
         ${(l.check && l.check.length) ? `<div class="card check"><h2>Check before sending</h2><ul>${l.check.map(c => `<li>${esc(c)}</li>`).join("")}</ul><div><button class="btn sm" data-act="clear-check">Done checking</button></div></div>` : ""}
         <div class="card"><h2>Change the sheet</h2>${busy ? working("Rewriting…") : `<div class="chips">${Object.keys(QUICK).map(k => `<button class="pick" data-act="quick" data-id="${k}">${k}</button>`).join("")}</div>
           <textarea id="rv" rows="2" data-revise placeholder="Or say it: drop the grammar part, add three gap-fill questions" aria-label="What to change">${esc(S.revise)}</textarea>
-          <div><button class="btn sm" data-act="revise">Change it</button></div>${S.err ? `<p class="err">${esc(S.err)}</p>` : ""}`}</div>
+          <div class="actions"><button class="btn sm" data-act="revise">Change it</button>${(l.rawNotes || "").trim() ? sureBtn("rebuild", "rebuild", "", "Write again from my notes", "Yes, replace this sheet") : ""}</div>${S.confirm === "rebuild" ? `<p class="hint">This writes a fresh sheet from your class notes. Edits you made by hand are replaced.</p>` : ""}${S.err ? `<p class="err">${esc(S.err)}</p>` : ""}`}</div>
         ${(l.nextIdeas && l.nextIdeas.length) ? `<div class="card"><h2>Ideas for next class</h2><ul>${l.nextIdeas.map(c => `<li>${esc(c)}</li>`).join("")}</ul></div>` : ""}
         <div class="card"><details><summary>Your notes from this class</summary><div style="display:flex;flex-direction:column;gap:8px;margin-top:8px"><textarea id="f-raw" data-lbind="rawNotes" rows="7" aria-label="Class notes">${esc(l.rawNotes)}</textarea>
-          <div><button class="btn sm" data-act="rebuild"${busy ? " disabled" : ""}>Write the sheet again</button></div></div></details></div>
+          <div>${busy ? "" : sureBtn("rebuild2", "rebuild", "", "Write the sheet again", "Yes, replace this sheet")}</div></div></details></div>
         <p class="hint">Nothing in this column goes to your student.</p>
         ${portal() && s.id && !l.example ? `<div class="card"><label style="display:flex;gap:10px;align-items:center;font-weight:600"><input type="checkbox" id="f-share" data-share${l.shared ? " checked" : ""} style="width:18px;height:18px;flex:none">On ${esc(s.name)}'s side</label>
           <p class="hint">When ticked, ${esc(s.name)} sees this sheet on their own page, as it is now and with any later edits. ${S.portal[s.id] && S.portal[s.id].token ? "" : `They need their link first: open ${esc(s.name)} under Students to create it.`}</p></div>` : ""}
@@ -1173,7 +1292,7 @@ const portal = () => (window.kehouLocal && window.kehouLocal.portal && window.ke
 function portalLoad(sid){
   const P = portal(); if (!P) return;
   S.portal[sid] = Object.assign(S.portal[sid] || {}, { loading: true, err: "" });
-  P.get(sid).then(r => { S.portal[sid] = { token: r.token, code: r.code, slug: r.slug, own: tidyOwn(r.own) }; }, () => { S.portal[sid] = { err: "Couldn't load this just now." }; }).then(() => { if (S.view === "student" && S.studentId === sid) render(); });
+  P.get(sid).then(r => { S.portal[sid] = { token: r.token, code: r.code, slug: r.slug, own: tidyOwn(r.own) }; }, () => { S.portal[sid] = { err: "Couldn't load this just now." }; }).then(() => { if (S.view === "student" && S.studentId === sid) renderSoon(); });
 }
 // Whatever a student's records contain, this card must still draw, and the controls for their link must stay reachable.
 const isObj = x => !!x && typeof x === "object" && !Array.isArray(x);
@@ -1186,7 +1305,7 @@ function tidyOwn(own){
 function portalCard(s, ls){
   try { return portalCardInner(s, ls); }
   catch (e) { return `<div class="card" id="portal"><h2>${esc(s.name || "This student")}'s side</h2><p class="err">Their activity can't be shown right now.</p>
-    <div class="actions"><button class="btn sm" data-act="portal-load">Try again</button><button class="btn sm" data-act="portal-make">Replace their link</button><button class="btn sm" data-act="portal-off">Turn off their side</button></div></div>`; }
+    <div class="actions"><button class="btn sm" data-act="portal-load">Try again</button>${sureBtn("portal-make", "portal-make", "", "Replace their link", "Yes, replace it")}${sureBtn("portal-off", "portal-off", "", "Turn off their side", "Yes, turn it off")}</div></div>`; }
 }
 function portalCardInner(s, ls){
   if (!portal() || s.example) return "";
@@ -1195,7 +1314,7 @@ function portalCardInner(s, ls){
   const side = s.id ? `<p class="hint" style="margin-bottom:6px">Open ${name}'s side exactly as they see it. You stay signed in as yourself; no code is needed. Jump straight to:</p><div class="actions">${[["today", "首页 Home"], ["sheets", "讲义 Sheets"], ["practice", "练习 Practice"], ["mine", "自学 On my own"]].map(t => `<a class="btn sm" href="s?as=${encodeURIComponent(s.id)}&tab=${t[0]}">${t[1]}</a>`).join("")}</div>` : "";
   let h = `<div class="card" id="portal"><h2>${name}'s side</h2>${side}`;
   if (st.loading && st.token === undefined) return h + `<p class="hint">Loading…</p></div>`;
-  if (st.err) return h + `<p class="err">${esc(st.err)}</p><div class="actions"><button class="btn sm" data-act="portal-load">Try again</button><button class="btn sm" data-act="portal-make">Replace their link</button><button class="btn sm" data-act="portal-off">Turn off their side</button></div></div>`;
+  if (st.err) return h + `<p class="err">${esc(st.err)}</p><div class="actions"><button class="btn sm" data-act="portal-load">Try again</button>${sureBtn("portal-make", "portal-make", "", "Replace their link", "Yes, replace it")}${sureBtn("portal-off", "portal-off", "", "Turn off their side", "Yes, turn it off")}</div></div>`;
   if (!st.token) return h + `<p class="hint">${name} can't open it yet. Their side is a private page: the sheets you choose to share, six kinds of practice built from them, a list for their own words, and their Duolingo streak if they connect it. They open it with a link, or with a short code at the front door. There is nothing to install.</p>
     <div class="actions"><button class="btn" data-act="portal-make">Create ${name}'s link</button></div></div>`;
   const own = st.own || {}, pr = own.progress || {}, box = pr.box || {}, days = Object.keys(pr.days || {}).sort(), cards = (own.cards || {}).items || [], duo = ((own.duo || {}).entries || [])[0], dl = own.duolink;
@@ -1215,7 +1334,7 @@ function portalCardInner(s, ls){
       : `<p class="kv"><span>Address</span><b>${esc(portal().address(st.slug))}</b></p><p class="kv"><span>Code</span><b style="letter-spacing:.08em">${codeTxt}</b></p>
         <div class="actions"><button class="btn sm" data-act="slug-copy">Copy address</button><button class="btn sm quiet" data-act="slug-edit">Change address</button></div>`}</div>` : ""}
     <p class="hint">Both open the same page. Anyone who has the link, or the address and code, can open ${name}'s side, so send them only to ${name}.</p>
-    <div class="actions"><button class="btn sm" data-act="portal-make">Replace the link and code</button><button class="btn sm" data-act="portal-off">Turn off ${name}'s side</button></div>
+    <div class="actions">${sureBtn("portal-make", "portal-make", "", "Replace the link and code", "Yes, the old link stops working")}${sureBtn("portal-off", "portal-off", "", `Turn off ${name}'s side`, "Yes, turn it off")}</div>
     <p class="hint">Replacing stops the old link and code working, on every device.</p>
     <p>${sheets.length ? `${on} of ${sheets.length} ${on === 1 ? "is" : "are"} on their side.` : "No sheets yet."} ${on < sheets.length ? `<button class="btn sm" data-act="portal-share-all">Share all ${sheets.length}</button>` : ""}</p>
     <p class="hint">Share one sheet at a time with the tick box beside the sheet. Class plans and your notes are never shown.</p>
@@ -1345,6 +1464,7 @@ function render(){
 }
 function draw(){
   const app = $("#app");
+  if (S.view !== "new" && !S.busy) S.forDate = "";
   if (!S.ready) { app.innerHTML = shell(`<div class="page narrow"><div class="skel" style="width:45%;height:28px"></div><div class="skel" style="height:220px"></div><div class="skel" style="width:70%"></div></div>`); return; }
   app.innerHTML = shell((S.loadErr ? `<div class="page narrow" style="padding-bottom:0"><div class="banner"><p>Your saved sheets can't be reached right now, so lists may be incomplete.</p><button class="btn" data-act="retry">Try again</button></div></div>` : "") + (VIEWS[S.view] || viewNew)());
   paintInstall();
@@ -1382,12 +1502,13 @@ use("desktop").then(async d => {
 
 /* ---------- actions ---------- */
 const ACT = {
-  nav(id){ S.undo = null; S.setOpen = ""; S.view = VIEWS[id] ? id : "new"; S.forDate = ""; S.err = ""; S.textOut = ""; S.justAdded = null; try { history.replaceState(null, "", "#" + S.view); } catch (e) {} window.scrollTo(0, 0); },
+  nav(id){ S.fileReady = null; S.undo = null; S.setOpen = ""; S.view = VIEWS[id] ? id : "new"; S.forDate = ""; S.err = ""; S.textOut = ""; S.justAdded = null; try { history.replaceState(null, "", "#" + S.view); } catch (e) {} window.scrollTo(0, 0); },
   install(){ if (desktop) desktop.install.request().then(r => { if (r === "installed") { canInstall = false; paintInstall(); } }, () => {}); return "norender"; },
   print(){ S.tryIt = true; render(); desktop.window.print().catch(() => toast("Couldn't open the print dialog. Click the window and try again.")); return "norender"; },
   "run-import"(){ runImport(); return "norender"; },
   pdf(){ exportAs("pdf"); return "norender"; },
   word(){ exportAs("docx"); return "norender"; },
+  excel(){ exportAs("xlsx"); return "norender"; },
   "del-file"(i){ S.imp.files.splice(+i, 1); },
   ifor(id){ S.imp.forId = id || null; },
   "quick-add"(){ addStudent(); return "norender"; },
@@ -1407,7 +1528,7 @@ const ACT = {
   for(id){ S.forId = id || null; },
   make(){ make(); return "norender"; },
   "del-photo"(i){ const p = S.photos.splice(+i, 1)[0]; if (p) URL.revokeObjectURL(p.url); },
-  ask(id){ S.confirm = id; return "keep"; },
+  ask(id){ S.confirm = id; S.confirmAt = Date.now(); return "keep"; },
   "del-student"(id){ lessonsOf(id).forEach(l => remove(l.id)); remove(id); S.view = "students"; },
   "portal-load"(){ portalLoad(S.studentId); },
   "portal-make"(){ const sid = S.studentId, P = portal(); if (!P) return;
@@ -1434,7 +1555,7 @@ const ACT = {
   "class-place-hero"(key){ ACT["class-place"](key, "hero"); },
   "pl-pick"(i){ const s = docs[String(S.placeFor).split("|")[0]]; if (s) S.placeVal = knownPlaces(s)[+i] || ""; },
   "class-place-save"(key){
-    const [sid, date, xid] = key.split("|"), s = docs[sid]; if (!s) return;
+    const [sid, date, x3] = key.split("|"), xid = x3 && x3[0] !== "@" ? x3 : "", s = docs[sid]; if (!s) return;
     const v = String(($("#pl-in") || {}).value || "").replace(/\s+/g, " ").trim().slice(0, 300);
     if (xid) { const one = (s.extras || []).find(x => x.id === xid); if (one) one.place = v; }
     else { const sp = s.spots = s.spots || {}; if (v) sp[date] = v; else delete sp[date];
@@ -1446,7 +1567,7 @@ const ACT = {
   "class-move"(key){ S.placeFor = ""; S.move = S.move === key && S.moveAt !== "hero" ? "" : key; S.moveAt = ""; S.addClass = false; },
   "class-move-hero"(key){ S.placeFor = ""; const on = S.move === key && S.moveAt === "hero"; S.move = on ? "" : key; S.moveAt = on ? "" : "hero"; S.addClass = false; },
   "class-move-save"(key, row){
-    const [sid, date, xid] = key.split("|"), s = docs[sid], nd = ($(row ? "#mvi-date" : "#mv-date") || {}).value, nt = ($(row ? "#mvi-time" : "#mv-time") || {}).value;
+    const [sid, date, x3] = key.split("|"), xid = x3 && x3[0] !== "@" ? x3 : "", s = docs[sid], nd = ($(row ? "#mvi-date" : "#mv-date") || {}).value, nt = ($(row ? "#mvi-time" : "#mv-time") || {}).value;
     if (!s || !/^\d{4}-\d{2}-\d{2}$/.test(nd || "") || !validTime(nt)) { toast("Pick the new day and time."); return "norender"; }
     if (nd < today()) { toast("That day has already passed."); return "norender"; }
     const one = xid ? (s.extras || []).find(x => x.id === xid) : null;
@@ -1472,7 +1593,7 @@ const ACT = {
     if (wh === "person" && place && ($("#ac-usual") || {}).checked) s.usual = place;
     save(s.id); noteZone(); S.addClass = false; S.ac = null; toast(wh === "person" && !place && !s.usual ? "Class added, with no place yet. Open it below to add one." : "Class added.");
   },
-  "cal-reset"(){ fetch("api/calendar", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: "{}" }).then(r => (r.ok ? r.json() : Promise.reject())).then(j => { S.calKey = j.k; toast("New address made. The old one has stopped working, so subscribe again on your phone."); render(); }, () => toast("Couldn't reset it. Check your connection.")); return "norender"; },
+  "cal-reset"(){ net("api/calendar", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).then(r => (r.ok ? r.json() : Promise.reject())).then(j => { S.calKey = j.k; toast("New address made. The old one has stopped working, so subscribe again on your phone."); render(); }, () => toast("Couldn't reset it. Check your connection.")); return "norender"; },
   "cal-copy"(){ const t = "webcal://" + location.host + "/api/calendar?k=" + S.calKey;
     (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => toast("Address copied."), () => toast("Couldn't copy. Use the Subscribe button instead.")); return "norender"; },
   "bill-open"(key){ S.bill = S.bill === key ? "" : key; },
@@ -1492,7 +1613,7 @@ const ACT = {
   "bill-mail"(key){ const c = billable().find(c => c.key === key); if (!c || S.mailing) return "norender"; S.mailing = key; render();
     const WHY = { no_email: "Add their email first.", no_reply: "Add your own email in Settings first.", too_many: "That's the daily limit for emails. Try again tomorrow.", not_sent: "The email didn't go. Nothing was marked; try again.", no_class: "Save the class first, then try again.", no_rate: "Set their rate first.", signed_out: "You've been signed out. Sign in and try again." };
     const fin = (msg, mark) => { S.mailing = ""; if (mark) { const m = Object.assign({}, billedOf(c.s)); m[bkey(c)] = mark; c.s.billed = m; save(c.s.id); S.bill = ""; } toast(msg); render(); };
-    fetch("api/bill", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ student: c.s.id, date: c.date, time: pad2(c.start.getHours()) + ":" + pad2(c.start.getMinutes()), xid: c.xid || "" }) })
+    net("api/bill", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ student: c.s.id, date: c.date, time: pad2(c.start.getHours()) + ":" + pad2(c.start.getMinutes()), second: !!c.at2, xid: c.xid || "" }) })
       .then(r => r.json().then(j => ({ r, j }), () => ({ r, j: {} })))
       .then(({ r, j }) => r.ok && j.ok ? fin("Emailed to " + j.to + ".", j.mark ? Object.assign({}, j.mark, { on: today() }) : { on: today(), amt: amountFor(c), how: howOf(c.s), mail: true })
         : r.status === 409 ? fin("That one was already sent.", { on: today(), amt: amountFor(c), how: howOf(c.s), mail: true }) : fin(WHY[j.error] || "Couldn't send it. Nothing was marked; try again."),
@@ -1559,10 +1680,10 @@ const ACT = {
     (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => toast("Message copied. Paste it wherever you text them."), () => toast("Couldn't copy the message.")); return "norender"; },
   "class-undo"(){ const u = S.undo, s = u && docs[u.sid]; S.undo = null; if (!s) return; (s.extras = s.extras || []).push(u.x); save(s.id); toast("It's back."); },
   "class-move-row"(key){ return ACT["class-move-save"](key, true); },
-  "class-skip"(key){ const [sid, date, xid] = key.split("|"), s = docs[sid]; if (!s) return; S.placeFor = ""; S.move = "";
+  "class-skip"(key){ const [sid, date, x3] = key.split("|"), xid = x3 && x3[0] !== "@" ? x3 : "", s = docs[sid]; if (!s) return; S.placeFor = ""; S.move = "";
     if (xid) { const x = (s.extras || []).find(x => x.id === xid); s.extras = (s.extras || []).filter(x => x.id !== xid); save(sid); S.openRow = "";
       if (x) { const [y, m, d] = String(x.date).split("-").map(Number); S.undo = { sid, x, label: DAYS[new Date(y, m - 1, d).getDay()] + " " + d + " " + MONTHS[m - 1] }; } toast("Class removed."); return; }
-    toast((s.skips || []).indexOf(date) < 0 ? "Cancelled for that day only. Next week is unchanged." : "It's back on."); const k = s.skips || [], i = k.indexOf(date); if (i < 0) k.push(date); else k.splice(i, 1); const old = isoDay(new Date(Date.now() - 30 * 864e5)); s.skips = k.filter(d => d >= old); save(sid); },
+    toast((s.skips || []).indexOf(date) < 0 ? "Cancelled for that day only. Next week is unchanged." : "It's back on."); const k = s.skips || [], i = k.indexOf(date); if (i < 0) k.push(date); else k.splice(i, 1); const old = isoDay(new Date(Date.now() - 70 * 864e5)); s.skips = k.filter(d => d >= old); save(sid); },      // kept longer than billing looks back (45 days), so a cancelled class never comes back as one to charge
   "class-plan"(sid){ S.studentId = sid; S.view = "student"; S.prepTopic = ""; window.scrollTo(0, 0); prep(sid); return "norender"; },
   "class-sheet"(key){ const [sid, date] = key.split("|"), s = docs[sid]; if (!s) return; const p = openPlan(s);
     S.forId = sid; S.forDate = date; S.box = p ? [s.name + (date === today() ? " today" : ""), p.review.title].concat(p.plan.words.map(w => w.hanzi)).filter(Boolean).join("\n") + "\n" : ""; S.view = "new"; S.focusBox = true; window.scrollTo(0, 0); },
@@ -1570,7 +1691,7 @@ const ACT = {
     if (!downloads) { toast("Saving files isn't available here."); return "norender"; }
     downloads.save({ filename: "My classes.ics", data: t }).then(() => toast("Open the file and choose Add All."), e => { if (!e || e.code !== "declined") toast("Couldn't hand the file to your phone."); }); return "norender"; },
   "del-sample"(){ dropExample(); settings().noSample = true; save("settings"); if (S.view === "student" && !docs[S.studentId]) S.view = "students"; if (S.view === "lesson" && !docs[S.lessonId]) S.view = "sheets"; },
-  lesson(id){ S.lessonId = id; S.view = "lesson"; S.tryIt = false; S.err = ""; S.textOut = ""; S.revise = ""; window.scrollTo(0, 0); },
+  lesson(id){ S.fileReady = null; S.lessonId = id; S.view = "lesson"; S.tryIt = false; S.err = ""; S.textOut = ""; S.revise = ""; window.scrollTo(0, 0); },
   try(id){ S.tryIt = id === "view"; },
   assign(id){ const l = docs[S.lessonId]; l.studentId = id; save(l.id); },
   unassign(){ const l = docs[S.lessonId]; l.studentId = ""; l.isNew = false; save(l.id); },
@@ -1582,10 +1703,13 @@ const ACT = {
   },
   quick(k){ redo(docs[S.lessonId], QUICK[k]); return "norender"; },
   revise(){ const ask = S.revise.trim(); if (!ask) { S.err = "Say what should change first."; return; } redo(docs[S.lessonId], ask); return "norender"; },
-  rebuild(){ redo(docs[S.lessonId], ""); return "norender"; },
+  rebuild(){ S.confirm = null; redo(docs[S.lessonId], ""); return "norender"; },
   stop(){ if (S.busy) S.busy.ctl.abort(); if (S.imp.busy) S.imp.busy.ctl.abort(); return "norender"; },
   add(id){
-    const l = docs[S.lessonId], p = id.split("."), k = p[p.length - 1], arr = p.reduce((t, x) => t[x], l.review);
+    const l = docs[S.lessonId], p = id.split("."), k = p[p.length - 1]; if (k === "builds" && !Array.isArray(l.review.builds)) l.review.builds = [];
+    const arr = p.reduce((t, x) => t[x], l.review), part = () => ({ hanzi: "", pinyin: "", label: "" });
+    if (k === "builds") { arr.push({ parts: [part(), part(), part()], meaning: "" }); S.focusPath = "review.builds." + (arr.length - 1) + ".parts.0.hanzi"; save(l.id); mountSheet(); return "norender"; }
+    if (k === "parts") { arr.push(part()); S.focusPath = "review." + id + "." + (arr.length - 1) + ".hanzi"; save(l.id); mountSheet(); return "norender"; }
     arr.push(k === "vocab" ? { hanzi: "", pinyin: "", meaning: "", note: "" } : k === "grammar" ? { pattern: "", explanation: "", examples: [] } : k === "practice" ? { prompt: "", answer: "" } : { hanzi: "", pinyin: "", meaning: "" });
     S.focusPath = "review." + id + "." + (arr.length - 1) + "." + (k === "grammar" ? "pattern" : k === "practice" ? "prompt" : "hanzi");
     save(l.id); mountSheet(); return "norender";
@@ -1607,14 +1731,22 @@ const ACT = {
     if (!downloads) { toast("Saving files isn't available in this view. Use Copy as text."); return "norender"; }
     const name = [s.name, l.date, l.review.title || "review"].filter(Boolean).join(" ").replace(/[\\/:*?"<>|]+/g, " ").trim() + ".html";
     downloads.save({ filename: name, data: handoutFile(l, s) }).then(() => toast("Saved. Send that file to " + (s.name || "your student") + "."),
-      e => { if (!e || e.code !== "declined") toast("Couldn't save the file here. Use Copy as text."); });
+      e => { if (e && e.code === "needs_tap") { fileReady(e); return; } if (!e || e.code !== "declined") toast("Couldn't save the file here. Use Copy as text."); });
     return "norender";
-  }
+  },
+  // The tap on this button is what lets the phone open its share sheet.
+  "share-file"(){ const f = S.fileReady; if (!f) return;
+    let p; try { p = f.share(); } catch (e) { p = Promise.reject(e); }
+    p.then(() => { S.fileReady = null; render(); }, e => { if (!e || e.name !== "AbortError") toast("Couldn't open sharing for that file. Use Copy as text."); });
+    return "norender"; },
+  "close-file"(){ S.fileReady = null; }
 };
+function fileReady(e){ S.fileReady = { name: e.filename, share: e.share }; render(); window.scrollTo(0, 0); }
 document.addEventListener("click", ev => {
   const t = tgt(ev), el = t && t.closest ? t.closest("[data-act]") : null;
   if (!(t && t.closest && t.closest("details.menu > summary"))) document.querySelectorAll("details.menu[open]").forEach(d => { d.open = false; });
   if (!el) { if (S.confirm) { S.confirm = null; render(); } return; }
+  if (S.confirm && el.classList.contains("danger") && Date.now() - (S.confirmAt || 0) < 600) return;      // a double tap must not run straight through the "are you sure"
   let res; try { res = ACT[el.getAttribute("data-act")] && ACT[el.getAttribute("data-act")](el.getAttribute("data-id")); }
   catch (e) { try { console.error(e); } catch (x) {} toast("That didn't work. Try again; nothing was lost."); res = undefined; }
   if (res !== "keep") S.confirm = null;
@@ -1630,12 +1762,13 @@ document.addEventListener("paste", ev => {
 document.addEventListener("keydown", ev => {
   const t = tgt(ev);
   if (ev.key === "Escape") document.querySelectorAll("details.menu[open]").forEach(d => { d.open = false; });
+  if (ev.isComposing || ev.keyCode === 229) return;      // Return that only confirms characters from a Chinese keyboard is not "send"
   if ((ev.key === "n" || ev.key === "N") && !ev.metaKey && !ev.ctrlKey && !ev.altKey && !/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || "") && !t.isContentEditable) { ev.preventDefault(); ACT.nav("new"); S.focusBox = true; render(); return; }
   if (ev.key === "Enter" && t.hasAttribute && t.hasAttribute("data-e") && !t.hasAttribute("data-multi")) { ev.preventDefault(); t.blur(); }
-  if (ev.key === "Enter" && !ev.shiftKey && t.id === "rv") { ev.preventDefault(); ACT.revise(); }
+  if (ev.key === "Enter" && !ev.shiftKey && t.id === "rv") { ev.preventDefault(); if (S.busy) return; S.revise = t.value; if ((document.querySelector('[data-act="replan"]') ? ACT.replan : ACT.revise)() !== "norender") render(); return; }
   if (ev.key === "Enter" && /^rp-[bl]-\d+$/.test(t.id || "")) { ev.preventDefault(); if (ACT["note-reply"](t.id.slice(3)) !== "norender") render(); }
   if (ev.key === "Enter" && t.id === "qa-name") addStudent();
-  if (ev.key === "Enter" && (ev.metaKey || ev.ctrlKey) && t.id === "box") make();
+  if (ev.key === "Enter" && (ev.metaKey || ev.ctrlKey) && t.id === "box" && !S.busy) make();
 });
 document.addEventListener("focusout", ev => {
   const t = tgt(ev); if (!t.hasAttribute || !t.hasAttribute("data-e")) return;
@@ -1652,7 +1785,7 @@ function addrLook(el){
   if (!portal() || q.length < 3 || /^https?:/i.test(q)) { addrClose(); return; }
   const n = ++ADDR.n;
   ADDR.t = setTimeout(() => { let near = ""; try { near = localStorage.getItem("kewai-near") || ""; } catch (e) {}
-    fetch("api/places?q=" + encodeURIComponent(q.slice(0, 120)) + (near ? "&near=" + encodeURIComponent(near) : ""), { credentials: "same-origin" }).then(r => (r.ok ? r.json() : null)).then(j => {
+    net("api/places?q=" + encodeURIComponent(q.slice(0, 120)) + (near ? "&near=" + encodeURIComponent(near) : "")).then(r => (r.ok ? r.json() : null)).then(j => {
       if (n !== ADDR.n || !el.isConnected || document.activeElement !== el) return;
       const items = j && Array.isArray(j.items) ? j.items.filter(x => x && typeof x.label === "string").slice(0, 5) : [];
       if (ADDR.box) ADDR.box.remove(); ADDR.box = null; ADDR.items = items; ADDR.el = el; if (!items.length) return;
@@ -1683,7 +1816,7 @@ document.addEventListener("input", ev => {
     if (f === "where") render(); return; }
   if (el.hasAttribute("data-bill")) { const s = docs[el.getAttribute("data-sid")]; if (!s || s.example) return;
     const f = el.getAttribute("data-bill"), b = s.bill = Object.assign({}, billOf(s));
-    if (f === "email") b.email = el.value.trim().slice(0, 200); else if (f === "rate") b.rate = el.value.replace(/[^0-9.]/g, "").slice(0, 10); else if (f === "per") b.per = el.value === "hour" ? "hour" : "class"; else if (f === "how") b.how = own(HOWS, el.value) ? el.value : "invoice";
+    if (f === "email") b.email = el.value.trim().slice(0, 200); else if (f === "rate") b.rate = el.value.replace(/[^0-9.,]/g, "").slice(0, 10); else if (f === "per") b.per = el.value === "hour" ? "hour" : "class"; else if (f === "how") b.how = own(HOWS, el.value) ? el.value : "invoice";
     if (!b.since && rateOf(s)) b.since = today();
     save(s.id); if (f === "per" || f === "how") render(); return; }
   if (el.hasAttribute("data-set")) { settings()[el.getAttribute("data-set")] = el.value; save("settings"); return; }

@@ -8,7 +8,7 @@
 // A student never receives the tutor's class notes, plans, or notes about them.
 const { seedDemo, demoCode } = require("./_demo");
 const { notify } = require("./_push");
-const { demoView, spaceOk, isDemo, setSpace, demoOn, feedKey, db, send, acting, live, setStudent, studentOwner, ownRequest, stampOk, ipOf, attempt } = require("./_lib");
+const { demoView, spaceOk, isDemo, setSpace, demoOn, feedKey, db, send, who, acting, live, setStudent, studentOwner, ownRequest, stampOk, ipOf, attempt } = require("./_lib");
 const { SHAPE, LIMIT, KNOWN, mergeProgress } = require("./_shape");
 
 module.exports = async (req, res) => {
@@ -36,14 +36,17 @@ module.exports = async (req, res) => {
         if (!demo) return null;
         const dv = demoView(client);
         if (code === demoCode()) await seedDemo(dv);
-        const d = await dv.query(q, [code]);
+        let d = await dv.query(q, [code]);
+        // The demo student's code is written in the App Store review notes, so it must always work: if a visitor replaced
+        // or switched off that student's link, the demo is put back to its starting state here and now.
+        if (!d.rows[0] && code === demoCode()) { await seedDemo(dv, true); d = await dv.query(q, [code]); }
         return d.rows[0] ? { space: "demo", row: d.rows[0] } : null;
       });
       if (r.blocked) return send(res, 429, { error: "too_many" });
       if (!r.got) return send(res, 401, { error: "bad_code" });
       return enter(r.got.space, r.got.row);
     }
-    if (req.method === "DELETE") { setStudent(req, res, null); setSpace(req, res, ""); return send(res, 200, { ok: true }); }
+    if (req.method === "DELETE") { setStudent(req, res, null); if (!who(req)) setSpace(req, res, ""); return send(res, 200, { ok: true }); }
     const pool = await db(req);
     const me = acting(req);
     if (!spaceOk(req)) return send(res, 401, { error: "signed_out" });

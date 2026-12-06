@@ -13,7 +13,8 @@ const toDemo = (q) => { if (typeof q !== "string") throw new Error("demo: text q
 function db(req, force) {
   if (!url) throw Object.assign(new Error("no database"), { code: "not_set_up" });
   if (!req && !force) throw new Error("db needs the request");
-  if (!pool) pool = new Pool({ connectionString: url, max: 3, ssl: local ? false : { rejectUnauthorized: true } });
+  if (!pool) { pool = new Pool({ connectionString: url, max: 3, ssl: local ? false : { rejectUnauthorized: true } });
+    pool.on("error", () => {}); }      // a connection the database closed while idle is replaced on the next query, not a crash
   if (!demoPool) demoPool = { demo: true, query: (q, p) => pool.query(toDemo(q), p),
     connect: async () => { const c = await pool.connect(); return { query: (q, p) => c.query(toDemo(q), p), release: () => c.release() }; } };
   const demo = force ? force === "demo" : isDemo(req);
@@ -48,7 +49,7 @@ const isSetUp = () => !!(secret() && process.env.TUTOR_PASSWORD && url);
 
 function cookies(req) {
   const out = {};
-  String(req.headers.cookie || "").split(";").forEach((p) => { const i = p.indexOf("="); if (i > 0) out[p.slice(0, i).trim()] = decodeURIComponent(p.slice(i + 1).trim()); });
+  String(req.headers.cookie || "").split(";").forEach((p) => { const i = p.indexOf("="); if (i > 0) { try { out[p.slice(0, i).trim()] = decodeURIComponent(p.slice(i + 1).trim()); } catch (e) {} } });      // a damaged cookie is just not there
   return out;
 }
 // The demo space. A browser is in it while it holds a signed marker cookie, set when someone signs in with the demo
