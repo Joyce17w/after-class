@@ -1,0 +1,31 @@
+#!/bin/sh
+# Runs every test before a deploy:  sh tools/check.sh
+# Starts the app on port 4199 against a scratch database (never the real one) and runs each suite in tools/tests.
+# Needs tools/.env.test (not in the repository) with DATABASE_URL pointing at a local scratch database whose name
+# contains "stress" or "test", plus SESSION_SECRET, TUTOR_PASSWORD and DEMO_PASSWORD made up for testing.
+cd "$(dirname "$0")/.." || exit 2
+[ -f tools/.env.test ] || { echo "tools/.env.test is missing; see the top of tools/check.sh"; exit 2; }
+set -a; . tools/.env.test; set +a
+case "$DATABASE_URL" in *localhost*stress*|*localhost*test*|*127.0.0.1*stress*|*127.0.0.1*test*) ;; *) echo "Refusing: DATABASE_URL is not a local scratch database."; exit 2;; esac
+for f in app.js student.js sheet.js platform.js native.js api/*.js; do node --check "$f" || exit 1; done
+lsof -ti tcp:4199 | xargs kill 2>/dev/null; sleep 1
+LOG=$(mktemp)
+FAKE_SHEET='{"student":{"name":"Rich"},"title":"Away test sheet","note":"","vocab":[{"hanzi":"司机","pinyin":"sījī","meaning":"driver","note":""}],"sentences":[],"grammar":[],"practice":[],"homework":""}'
+export DRAFT_FAKE="6|$FAKE_SHEET"
+TIDY_FAKE=1 PORT=4199 node tools/dev.js > "$LOG" 2>&1 & SERVER=$!
+trap 'kill $SERVER 2>/dev/null' EXIT
+sleep 2; curl -sf -o /dev/null http://localhost:4199/ || { echo "The test server did not start:"; cat "$LOG"; exit 1; }
+clear() { psql "$DATABASE_URL" -qc "delete from login_fails; delete from demo_login_fails" 2>/dev/null; }
+bad=0
+run() { name=$1; shift; clear; out=$("$@" 2>&1); code=$?; last=$(printf '%s\n' "$out" | grep -E "passed|checks over|problems|card gone" | tail -1)
+  if [ $code -ne 0 ] || printf '%s' "$last" | grep -qE "[1-9][0-9]* failed|problems for [a-z]+: [1-9]|card gone: false" || [ -z "$last" ]; then bad=1; echo "FAIL  $name"; printf '%s\n' "$out" | tail -25; else echo "ok    $name: $last"; fi; }
+run "what is written reaches every output" node tools/tests/fidelity.js
+run "accounts, saving, billing"            node tools/tests/battery.js
+run "the demo space"                       node tools/tests/demo-test.js
+run "saving and loading in the browser"    node tools/tests/ui-test.js
+run "confirm steps and class times"        node tools/tests/new-test.js
+run "files on a phone"                     node tools/tests/share-test.js
+run "leaving the app while a sheet is written" node tools/tests/away-test.js
+for who in tutor md mc; do run "random tapping as $who" node tools/tests/monkey-run.js $who 600 71 72; done
+[ $bad -eq 0 ] && echo "All clear." || echo "Something failed: do not deploy."
+exit $bad
