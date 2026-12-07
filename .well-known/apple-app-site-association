@@ -1,0 +1,20 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": ["U6P67B4375.app.kewai.ios"],
+        "components": [
+          { "/": "/api/*", "exclude": true },
+          { "/": "/oauth/*", "exclude": true },
+          { "/": "/.well-known/*", "exclude": true },
+          { "/": "/*.html", "exclude": true },
+          { "/": "/privacy", "exclude": true },
+          { "/": "/support", "exclude": true },
+          { "/": "/paid", "exclude": true },
+          { "/": "/mcp", "exclude": true },
+          { "/": "/*", "#": "?*", "comment": "A student's link: their address followed by # and their key. Addresses without a key stay in the browser." }
+        ]
+      }
+    ]
+  }
+}

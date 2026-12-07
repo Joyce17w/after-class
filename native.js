@@ -8,6 +8,20 @@
     if (v) v.setAttribute("content", "width=device-width,initial-scale=1,minimum-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover");
     ["gesturestart", "gesturechange", "gestureend"].forEach((n) => document.addEventListener(n, (e) => e.preventDefault(), { passive: false }));
   }
+  // A student's link tapped in Messages or Mail opens the app (from the build that carries the kewai.app link entitlement).
+  // The app hands the address over here, and the page goes to it. Only kewai's own addresses are followed.
+  const A = on && C.Plugins ? C.Plugins.App : null;
+  if (A && A.addListener) {
+    try {
+      A.addListener("appUrlOpen", (e) => {
+        let u; try { u = new URL(String((e && e.url) || "")); } catch (x) { return; }
+        if (u.origin !== location.origin || u.href === location.href) return;
+        const same = u.pathname === location.pathname && u.search === location.search;
+        location.href = u.href;
+        if (same) location.reload();      // only the key after the # changed: the page reads it when it loads
+      });
+    } catch (x) {}
+  }
   const L = on && C.Plugins ? C.Plugins.LocalNotifications : null;
   const P = on && C.Plugins ? C.Plugins.PushNotifications : null, TOK = "kewai-push";
   const KEY = "kewai-remind", PRACTICE = 1, CLASS0 = 100, CLASSN = 30;
