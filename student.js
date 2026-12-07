@@ -942,7 +942,7 @@ const ACT = {
   "note-del"(id) { D.own.notes.items = D.own.notes.items.filter((n) => n.id !== id); keep("notes", true); },
   tab(id) { S.view = id; S.sheet = null; S.P = null; S.custom = false; S.wipeAsk = false; window.scrollTo(0, 0); },
   sheets() { S.sheet = null; },
-  "sheet-ai"(id) { const sh = D.sheets.concat(D.hidden || []).find((x) => x.id === id); if (sh && window.kewaiMarkdown) copyText(kewaiMarkdown.sheet(sh), "Copied. Paste it into your AI."); return false; },
+  "sheet-ai"(id) { const sh = D.sheets.concat(D.hidden || []).find((x) => x.id === id); if (sh && window.kewaiMarkdown) copyText(kewaiMarkdown.sheet(sh, { chat: true, who: D.student }), "Copied. Paste it into your AI."); return false; },
   "ai-reload"() { S.ai = null; return "keep"; },
   "ai-copy"(what) { const a = S.ai; if (!a) return false;
     if (what === "mcp") copyText(a.mcp, "Address copied."); else if (S.aiKey) copyText(what === "how" ? aiHow(a, S.aiKey) : S.aiKey, what === "how" ? "Copied. Paste it to your agent." : "Key copied.");

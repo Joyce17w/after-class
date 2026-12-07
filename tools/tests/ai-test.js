@@ -47,6 +47,7 @@ const psql = (q) => require("child_process").execSync(`psql "${env.DATABASE_URL}
 
   // ---- the connector, with the key
   r = await rpc(key, "initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "1" } });
+  ok("the connector tells the AI how to practise", /never reveal an answer key/.test(r.j.result.instructions) && /simplified characters/.test(r.j.result.instructions), r.j.result.instructions);
   ok("the connector starts", r.s === 200 && r.j.result.protocolVersion === "2025-06-18" && r.j.result.capabilities.tools && r.j.result.serverInfo.name === "kewai", r.j);
   r = await call(null, "POST", "/mcp", { jsonrpc: "2.0", method: "notifications/initialized" }, bearer(key)); ok("a notice gets no answer", r.s === 202 && !r.t, r.s);
   r = await rpc(key, "tools/list"); const tools = (r.j.result.tools || []).map((t) => t.name);
@@ -54,6 +55,13 @@ const psql = (q) => require("child_process").execSync(`psql "${env.DATABASE_URL}
   const tool = async (name, args) => (await rpc(key, "tools/call", { name, arguments: args || {} })).j.result;
   r = await tool("list_sheets"); ok("list_sheets", !r.isError && /Ordering drinks/.test(r.content[0].text) && /id: demo-l1/.test(r.content[0].text), r);
   r = await tool("get_sheet"); ok("get_sheet gives the newest", !r.isError && /^# Getting around/.test(r.content[0].text), r.content[0].text.slice(0, 80));
+  { const md = require("../../sheetmd.js"), sh = { id: "l-x", date: "2026-12-01", review: { title: "T", vocab: [{ hanzi: "行", pinyin: "xíng", meaning: "ok" }], practice: [{ prompt: "Say ok", answer: "行" }, { prompt: "No answer here" }], homework: "Write three sentences.", builds: [{ parts: [{ hanzi: "我", pinyin: "wǒ", label: "WHO" }], meaning: "I" }] } };
+    const t = md.sheet(sh, { chat: true, who: { name: "Dan", script: "simplified", level: "hsk2" } }), q = t.indexOf("## Practice"), k = t.indexOf("## Answer key");
+    ok("Copy for AI starts by saying who the learner is and what to do", /^I'm learning Mandarin/.test(t) && /I'm Dan/.test(t) && /simplified characters, and my level is elementary \(HSK 2\)/.test(t) && /one question at a time/.test(t) && /Correct my mistakes/.test(t), t.slice(0, 200));
+    ok("the answers are in a key at the end, not under the questions", q > 0 && k > q && !/Answer:/.test(t) && !t.slice(q, k).includes("行") && /## Answer key\n[^\n]*Don't reveal[^\n]*\n1\. 行\n$/.test(t), t.slice(q));
+    ok("the homework is not to be written for the student", /Don't write my homework for me/.test(t) && /don't write it for me\./.test(t) && /don't write it for them/.test(md.sheet(sh)));
+    ok("no sheet id, and the parts are explained", !/Sheet id|l-x/.test(t) && /word-order practice/.test(t));
+    ok("a traditional-script student is described as one", /traditional characters\./.test(md.sheet(sh, { chat: true, who: { script: "traditional", level: "", name: "" } }))); }
   r = await tool("get_sheet", { id: "demo-l1" }); ok("get_sheet by id", /^# Ordering drinks/.test(r.content[0].text) && /## Words/.test(r.content[0].text));
   r = await tool("get_sheet", { id: "demo-l3" }); ok("get_sheet refuses another student's sheet", r.isError === true && !/家/.test(r.content[0].text), r);
   r = await tool("list_words"); ok("list_words includes the student's own", /咖啡/.test(r.content[0].text) && /机场 \(jīchǎng\): airport/.test(r.content[0].text));

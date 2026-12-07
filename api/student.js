@@ -78,7 +78,7 @@ module.exports = async (req, res) => {
       const sheet = (r) => ({ id: r.id, date: r.data.date || "", extra: r.data.extra === true, review: r.data.review || {} });
       const byDate = (a, b) => (a.date < b.date ? 1 : -1);
       const out = {
-        student: { name: s.name || "", script: s.script || "simplified", pinyin: s.pinyin || "all" },
+        student: { name: s.name || "", script: s.script || "simplified", pinyin: s.pinyin || "all", level: s.levelUnset ? "" : String(s.level || "").slice(0, 20) },
         tutor: { brand: t.brand || "", signoff: t.signoff || "", accent: t.accent || "ink" },
         sheets: ls.rows.filter((r) => r.data.shared === true).map(sheet).sort(byDate),
         classes: (() => { const okT = (t) => /^\d{2}:\d{2}$/.test(t || ""), okD = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d || ""), list = (v) => (Array.isArray(v) ? v : []).filter((x) => x && okT(x.time)).slice(0, 40);

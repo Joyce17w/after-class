@@ -52,14 +52,15 @@ const clientRow = async (req, id) => {
 
 // The student's shared sheets, their name and the words they added themselves: all that an AI is ever given.
 async function load(pool, id) {
-  const st = await pool.query("select data->>'name' as name from docs where owner = 'tutor' and id = $1 and data->>'kind' = 'student'", [id]);
+  const st = await pool.query("select data->>'name' as name, data->>'script' as script, data->>'level' as level, data->>'levelUnset' as unset from docs where owner = 'tutor' and id = $1 and data->>'kind' = 'student'", [id]);
   if (!st.rows[0]) return null;
+  const who = { name: String(st.rows[0].name || ""), script: st.rows[0].script === "traditional" ? "traditional" : "simplified", level: st.rows[0].unset === "true" ? "" : String(st.rows[0].level || "") };
   const ls = await pool.query(
     "select id, data from docs where owner = 'tutor' and data->>'kind' = 'lesson' and data->>'studentId' = $1 and coalesce(data->>'prep', '') <> 'true' and coalesce(data->>'example', '') <> 'true' and data->>'shared' = 'true'", [id]);
   const own = await pool.query("select data from docs where owner = $1 and id = 'cards'", ["s:" + id]);
   const sheets = ls.rows.map((r) => ({ id: r.id, date: String(r.data.date || ""), review: r.data.review || {} })).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : a.id < b.id ? 1 : -1));
   const cards = ((own.rows[0] && own.rows[0].data && own.rows[0].data.items) || []).filter((c) => c && c.h).map((c) => ({ hanzi: String(c.h || ""), pinyin: String(c.p || ""), meaning: String(c.m || "") }));
-  return { name: String(st.rows[0].name || ""), sheets, cards };
+  return { name: who.name, who, sheets, cards };
 }
 const titleOf = (sh) => String((sh.review && sh.review.title) || "").replace(/^#+\s*/, "").trim() || "Class review";
 const wordsOf = (sh) => (Array.isArray(sh.review.vocab) ? sh.review.vocab : []).filter((v) => v && (v.hanzi || v.meaning));
@@ -104,7 +105,7 @@ async function sheetsRoute(req, res) {
   let ls = since(d.sheets, q.since);
   if (q.id) { ls = d.sheets.filter((s) => s.id === String(q.id)); if (!ls.length) return send(res, 404, { error: "no_such_sheet" }); }
   if (q.format === "json") return send(res, 200, { student: d.name, sheets: ls.map((s) => ({ id: s.id, date: s.date, title: titleOf(s), review: s.review })), own_words: d.cards });
-  return text(res, 200, "text/markdown", q.id ? md.sheet(ls[0]) : md.all(d.name, ls));
+  return text(res, 200, "text/markdown", q.id ? md.sheet(ls[0]) : md.all(d.who, ls));
 }
 
 /* ---------- the sheets as tools: /mcp ---------- */
@@ -156,19 +157,20 @@ async function mcpRoute(req, res) {
   const who = await bearer(req); if (!who.id) return refuse(req, res, who);
   const body = req.body, many = Array.isArray(body), msgs = (many ? body : [body]).slice(0, 20);
   let d = null;
+  const data = async () => d || (d = await load(who.pool, who.id));
   const one = async (m) => {
     if (!m || typeof m !== "object" || m.jsonrpc !== "2.0" || typeof m.method !== "string") return { jsonrpc: "2.0", id: (m && m.id) || null, error: { code: -32600, message: "Invalid request" } };
     if (m.id === undefined || m.id === null) return null;                    // a notification: nothing to answer
     const reply = (result) => ({ jsonrpc: "2.0", id: m.id, result }), fail = (code, message) => ({ jsonrpc: "2.0", id: m.id, error: { code, message } });
     if (m.method === "initialize") { const want = m.params && m.params.protocolVersion;
       return reply({ protocolVersion: VERSIONS.indexOf(want) >= 0 ? want : "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "kewai", title: "kewai 课外", version: "1.0.0" },
-        instructions: "kewai holds this student's Chinese review sheets, written by their tutor after each class. Everything here is read-only. Start with list_sheets, then get_sheet for the one you need." }); }
+        instructions: "kewai holds this student's Chinese review sheets, written by their tutor after each class. Everything here is read-only. Start with list_sheets, then get_sheet for the one you need. " + md.guide(((await data()) || {}).who) }); }
     if (m.method === "ping") return reply({});
     if (m.method === "tools/list") return reply({ tools: TOOLS });
     if (m.method === "tools/call") {
       const p = m.params || {};
       if (!TOOLS.some((t) => t.name === p.name)) return fail(-32602, "Unknown tool: " + str(String(p.name), 60));
-      if (!d) d = await load(who.pool, who.id);
+      await data();
       if (!d) return fail(-32603, "This student's sheets are no longer available.");
       try { return reply({ content: [{ type: "text", text: runTool(d, p.name, p.arguments) }], isError: false }); }
       catch (e) { return reply({ content: [{ type: "text", text: String(e.message || "That didn't work.") }], isError: true }); }
