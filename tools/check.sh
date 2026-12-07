@@ -13,7 +13,7 @@ LOG=$(mktemp)
 FAKE_SHEET='{"student":{"name":"Rich"},"kind":"A sentence cut into labelled parts, each with its role.","title":"Away test sheet","note":"","vocab":[{"hanzi":"司机","pinyin":"sījī","meaning":"driver","note":""}],"sentences":[],"grammar":[],"practice":[],"homework":""}'
 export DRAFT_FAKE="6|$FAKE_SHEET"
 export ORDER_FAKE="VERDICT: OK NOTE: Both orders work here."   # no AI key on this Mac: a stand-in answer for the build-the-sentence check
-MAIL_FAKE=1 MERCURY_FAKE=1 TIDY_FAKE=1 PORT=4199 node tools/dev.js > "$LOG" 2>&1 & SERVER=$!
+MAIL_FAKE=1 MERCURY_FAKE=1 TIDY_FAKE=1 SAY_FAKE=1 AZURE_SPEECH_KEY=fake AZURE_SPEECH_REGION=fake PORT=4199 node tools/dev.js > "$LOG" 2>&1 & SERVER=$!
 trap 'kill $SERVER 2>/dev/null' EXIT
 sleep 2; curl -sf -o /dev/null http://localhost:4199/ || { echo "The test server did not start:"; cat "$LOG"; exit 1; }
 clear() { psql "$DATABASE_URL" -qc "delete from login_fails; delete from demo_login_fails" 2>/dev/null; }

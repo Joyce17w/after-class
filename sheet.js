@@ -89,9 +89,35 @@ var kewaiSayMaker = function () {
     if (voices.length) best[lang] = top;
     return top;
   }
-  function say(text, lang) {
-    if (!synth || !window.SpeechSynthesisUtterance) return;
+  // On kewai's own pages, a neural voice from the server (api/say) reads first, and the phone's voice is the fallback.
+  // Exported sheets never set say.cloud, so they keep the phone's voice. If the server can't read (not set up, offline,
+  // signed out), the phone's voice takes over and the server is not asked again until the page reloads.
+  var playing = null, clips = {}, cloudOff = false, fails = 0;
+  function cloud(text, lang, pinyin) {
+    if (!say.cloud || cloudOff || !window.Audio) return false;
+    if (!/[\u3400-\u9fff]/.test(text)) return false;                               // the server reads Chinese only
+    var key = lang + "|" + text + "|" + (pinyin || ""), a = clips[key], fellBack = false;
+    function fallback() { if (fellBack) return; fellBack = true; if (++fails >= 2) cloudOff = true; delete clips[key]; device(text, lang); }
+    if (!a) {
+      a = new Audio("/api/say?t=" + encodeURIComponent(text) + "&l=" + encodeURIComponent(lang) + (pinyin ? "&p=" + encodeURIComponent(pinyin) : ""));
+      a.preload = "auto"; clips[key] = a;
+    }
+    a.onerror = fallback;
+    try { if (synth) synth.cancel(); } catch (e) {}
+    if (playing && playing !== a) { try { playing.pause(); } catch (e) {} }
+    playing = a;
+    try { a.currentTime = 0; } catch (e) {}
+    try { var pr = a.play(); if (pr && pr.catch) pr.catch(function (e) { if (!e || e.name !== "AbortError") fallback(); }); } catch (e) { fallback(); }
+    return true;
+  }
+  function say(text, lang, pinyin) {
+    var t = String(text || "").trim(); if (!t) return;
     lang = lang || "zh-CN";
+    if (!cloud(t, lang, pinyin)) device(t, lang);
+  }
+  function device(text, lang) {
+    if (!synth || !window.SpeechSynthesisUtterance) return;
+    if (playing) { try { playing.pause(); } catch (e) {} }
     try {
       var t = String(text || "").trim(); if (!t) return;
       var short = Array.from(t).length <= 2;
@@ -106,32 +132,36 @@ var kewaiSayMaker = function () {
   }
   say.ok = !!(synth && window.SpeechSynthesisUtterance);
   // Is there a Mandarin voice on this device? true, false, or null while the list of voices has not arrived yet.
-  say.zh = function () { if (!synth) return false; if (!voices.length) load(); return voices.length ? voices.some(function (v) { return score(v, "zh-CN") > 0; }) : null; };
+  say.zh = function () { if (say.cloud && !cloudOff) return true; if (!synth) return false; if (!voices.length) load(); return voices.length ? voices.some(function (v) { return score(v, "zh-CN") > 0; }) : null; };
   return say;
 };
 var kewaiSay = kewaiSayMaker();
+kewaiSay.cloud = /^https?:$/.test(location.protocol);                             // kewai's own pages; exported copies leave it off
 kewaiSay.src = "(" + kewaiSayMaker.toString() + ")()";
 function handoutRuntime(root){
   var sheet = root.querySelector(".sheet"); if (!sheet) return;
   var lang = sheet.getAttribute("data-voice") || "zh-CN", synth = window.speechSynthesis;
-  function say(t){ kewaiSay(t, lang); }
-  if (synth && window.SpeechSynthesisUtterance) {
+  function say(t, p){ kewaiSay(t, lang, p); }
+  if (kewaiSay.ok || kewaiSay.cloud) {
     sheet.querySelectorAll("[data-say]").forEach(function(el){
       var b = document.createElement("button"); b.type = "button"; b.className = "say"; b.setAttribute("aria-label", "Listen");
       b.innerHTML = '<svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true"><path d="M3 7.5h3l4-3.5v12l-4-3.5H3z" fill="currentColor"/><path d="M13 7a4 4 0 0 1 0 6M15 4.5a7.5 7.5 0 0 1 0 11" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>';
-      b.addEventListener("click", function(){ say(el.getAttribute("data-say")); });
+      b.addEventListener("click", function(){ var row = el.closest && el.closest("tr[data-p]"); say(el.getAttribute("data-say"), row ? row.getAttribute("data-p") : ""); });
       el.appendChild(b);
     });
   }
   function openCards(){
-    var deck = [].slice.call(sheet.querySelectorAll("tr[data-w]")).map(function(r){ return { h: r.getAttribute("data-w"), p: r.getAttribute("data-p"), m: r.getAttribute("data-m") }; });
+    var deck = [].slice.call(sheet.querySelectorAll("tr[data-w]")).map(function(r){ var t = r.querySelector("[data-say]"); return { h: r.getAttribute("data-w"), p: r.getAttribute("data-p"), m: r.getAttribute("data-m"), s: t ? t.getAttribute("data-say") : "" }; });
     if (!deck.length) return;
     var i = 0, open = false, ov = document.createElement("div"); ov.className = "cards";
-    ov.innerHTML = '<div class="cbox"><p class="ccount"></p><button type="button" class="card"><span class="ch"></span><span class="cp"></span><span class="cm"></span></button><div class="cnav"><button type="button" data-c="prev">Back</button><button type="button" data-c="mix">Shuffle</button><button type="button" data-c="next">Next</button><button type="button" data-c="close">Close</button></div></div>';
+    ov.innerHTML = '<div class="cbox"><p class="ccount"></p><div class="cwrap"><button type="button" class="card"><span class="ch"></span><span class="cp"></span><span class="cm"></span></button><button type="button" class="csay" aria-label="Listen"><svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M3 7.5h3l4-3.5v12l-4-3.5H3z" fill="currentColor"/><path d="M13 7a4 4 0 0 1 0 6M15 4.5a7.5 7.5 0 0 1 0 11" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button></div><div class="cnav"><button type="button" data-c="prev">Back</button><button type="button" data-c="mix">Shuffle</button><button type="button" data-c="next">Next</button><button type="button" data-c="close">Close</button></div></div>';
     sheet.appendChild(ov);
     function draw(){ var c = deck[i]; ov.querySelector(".ccount").textContent = (i + 1) + " / " + deck.length;
-      ov.querySelector(".ch").textContent = c.h; ov.querySelector(".cp").textContent = open ? c.p : "";
-      ov.querySelector(".cm").textContent = open ? c.m : "Tap to check"; ov.querySelector(".cm").className = open ? "cm" : "cm dim"; }
+      // the pinyin is on the front, unless "Hide pinyin" is on for the sheet: then it waits for the tap, like the meaning
+      ov.querySelector(".ch").textContent = c.h; ov.querySelector(".cp").textContent = open || !sheet.classList.contains("no-py") ? c.p : "";
+      ov.querySelector(".cm").textContent = open ? c.m : "Tap to see the meaning"; ov.querySelector(".cm").className = open ? "cm" : "cm dim";
+      ov.querySelector(".csay").hidden = !(c.s && (kewaiSay.ok || kewaiSay.cloud)); }
+    ov.querySelector(".csay").addEventListener("click", function(){ var c = deck[i]; if (c.s) say(c.s, c.p); });
     ov.querySelector(".card").addEventListener("click", function(){ open = !open; draw(); });
     ov.querySelectorAll("[data-c]").forEach(function(b){ b.addEventListener("click", function(){
       var k = b.getAttribute("data-c");
@@ -206,7 +236,10 @@ var SHEET_CSS = `
 .sheet .ccount{color:var(--mut);font-size:13px;text-align:center}
 .sheet .card{border:1px solid var(--line);border-radius:8px;background:#fff;min-height:220px;display:flex;flex-direction:column;gap:6px;align-items:center;justify-content:center;padding:16px}
 .sheet .ch{font:56px/1.1 "Kaiti SC","Kaiti TC","STKaiti","KaiTi","BiauKai","DFKai-SB","Songti SC","SimSun",serif}
-.sheet .cp{color:var(--ac);min-height:1.5em}
+.sheet .cp{color:var(--ac);min-height:1.5em;font-size:20px}
+.sheet .cwrap{position:relative}.sheet .cwrap .card{width:100%}
+.sheet .csay{position:absolute;top:10px;right:10px;width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:#fff;color:var(--ac);display:grid;place-items:center}
+.sheet .csay[hidden]{display:none}
 .sheet .cm.dim{color:var(--mut);font-size:14px}
 .sheet .cnav{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
 @media (max-width:520px){.sheet{padding:26px 18px 40px}.sheet td.w{font-size:22px;white-space:normal}.sheet td.p{white-space:normal}}

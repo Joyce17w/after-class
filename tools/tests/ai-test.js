@@ -135,6 +135,16 @@ const psql = (q) => require("child_process").execSync(`psql "${env.DATABASE_URL}
   r = await call(null, "GET", "/api/ai/sheets?id=demo-l2", undefined, bearer(key4)); ok("also when asked for by id", r.s === 404, r.s);
   psql("update demo_docs set updated_at = updated_at - interval '2 hours'");
 
+  // ---- the neural voice (/api/say): signed-in people only, Chinese only, each line made once
+  r = await call(null, "GET", "/api/say?t=" + encodeURIComponent("咖啡")); ok("the voice is not for strangers", r.s === 401, r.s);
+  r = await call(A2, "GET", "/api/say?t=hello"); ok("the voice reads Chinese only", r.s === 400, r.s);
+  r = await call(A2, "GET", "/api/say?t=" + encodeURIComponent("好".repeat(121))); ok("a word or a sentence, never a page", r.s === 400, r.s);
+  psql("drop table if exists tts_cache");
+  r = await call(A2, "GET", "/api/say?t=" + encodeURIComponent("行") + "&l=zh-CN&p=" + encodeURIComponent("xíng")); ok("a signed-in student hears it", r.s === 200 && /audio\/mpeg/.test(r.h.get("content-type")) && /^ID3/.test(r.t), [r.s, r.h.get("content-type")]);
+  r = await call(A2, "GET", "/api/say?t=" + encodeURIComponent("行") + "&l=zh-CN&p=" + encodeURIComponent("xíng")); ok("the second time comes from the saved copy", r.s === 200 && psql("select count(*) from tts_cache") === "1", r.s);
+  r = await call(A2, "GET", "/api/say?t=" + encodeURIComponent("行") + "&l=zh-CN&p=" + encodeURIComponent("háng")); ok("another reading of the same character is its own recording", r.s === 200 && psql("select count(*) from tts_cache") === "2", r.s);
+  r = await call(T, "GET", "/api/say?t=" + encodeURIComponent("你好")); ok("the tutor hears it too", r.s === 200, r.s);
+
   // ---- guessing is slowed down
   let last = 0; for (let i = 0; i < 34; i++) last = (await call(null, "GET", "/api/ai/sheets", undefined, bearer("kw_" + crypto.randomBytes(32).toString("base64url")))).s;
   ok("many wrong keys from one address are held off", last === 429, last);

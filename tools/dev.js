@@ -38,7 +38,7 @@ http.createServer((req, res) => {
   if (AI) { api = ["", "student"]; u.searchParams.set("route", "ai"); u.searchParams.set("p", AI); }
   if (u.pathname === "/oauth/authorize") u.pathname = "/connect.html";
   if (api) {
-    const via = { stripe: ["pay", "stripe"], push: ["session", "push"], order: ["student", "order"] }[api[1]];      // the same two rewrites as vercel.json
+    const via = { stripe: ["pay", "stripe"], push: ["session", "push"], order: ["student", "order"], say: ["student", "say"] }[api[1]];      // the same two rewrites as vercel.json
     if (via) { api[1] = via[0]; u.searchParams.set("route", via[1]); }
     const file = path.join(root, "api", api[1] + ".js");
     if (!fs.existsSync(file)) { res.statusCode = 404; return res.end("{}"); }

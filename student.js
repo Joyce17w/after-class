@@ -189,12 +189,12 @@ function nextBack(cs) {
   return n <= 1 ? "tomorrow" : "in " + n + " days";
 }
 const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
-function say(t) { if (CJKRE.test(String(t || ""))) kewaiSay(t, trad ? "zh-TW" : "zh-CN"); }      // the Chinese voice reads characters, never pinyin
+function say(t, p) { if (CJKRE.test(String(t || ""))) kewaiSay(t, trad ? "zh-TW" : "zh-CN", p); }      // the Chinese voice reads characters, never pinyin
 // For a student who does not read characters, a word is shown as its pinyin (with tone numbers if they chose that);
 // the characters stay with it only so it can be read aloud and so its practice record keeps one name.
 const noZh = () => kewaiNoZh(D && D.student && D.student.pinyin);
 const face = (h, p) => (noZh() && p ? { h: D.student.pinyin === "numbers" ? kewaiTones(p) : p, p: "", say: h } : h ? { h, p: p || "", say: h } : { h: D.student.pinyin === "numbers" ? kewaiTones(p) : p, p: "", say: "" });
-const canSay = "speechSynthesis" in window && "SpeechSynthesisUtterance" in window;
+const canSay = kewaiSay.cloud || ("speechSynthesis" in window && "SpeechSynthesisUtterance" in window);
 
 /* ---------- the sheet, as the tutor sent it ---------- */
 function sheetHtml(sh) {
@@ -695,7 +695,7 @@ function draw() {
   const pv = $("#pv");
   if (pv) { if (!$("#sheet-css")) { const st = document.createElement("style"); st.id = "sheet-css"; st.textContent = SHEET_CSS; document.head.appendChild(st); } handoutRuntime(pv); }
   if (inSession) {
-    if (P.mode !== "match" && P.queue[P.i].kind === "listen" && !P.a && P.said !== P.i) { P.said = P.i; say(P.queue[P.i].c.say || P.queue[P.i].c.h); }
+    if (P.mode !== "match" && P.queue[P.i].kind === "listen" && !P.a && P.said !== P.i) { P.said = P.i; say(P.queue[P.i].c.say || P.queue[P.i].c.h, P.queue[P.i].c.p); }
     const f = $("#next") || $("#ty"); if (f) f.focus({ preventScroll: true });
   }
 }
@@ -965,7 +965,7 @@ const ACT = {
   round() { return begin(S.P.mode); },
   front(id) { S.front = id; try { localStorage.setItem("kehou-front", id); } catch (e) {} return "keep"; },
   flip() { S.P.open = !S.P.open; },
-  say() { const c = S.P.queue[S.P.i].c; say(c.say || c.h); return false; },
+  say() { const c = S.P.queue[S.P.i].c; say(c.say || c.h, c.p); return false; },
   again() { S.P.log[S.P.i] = false; grade(S.P.queue[S.P.i].c, false); next(false); },
   got() { S.P.log[S.P.i] = true; grade(S.P.queue[S.P.i].c, true); next(true); },
   pick(id) {

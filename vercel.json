@@ -13,6 +13,10 @@
       "destination": "/api/student?route=order"
     },
     {
+      "source": "/api/say",
+      "destination": "/api/student?route=say"
+    },
+    {
       "source": "/api/ai/sheets",
       "destination": "/api/student?route=ai&p=sheets"
     },

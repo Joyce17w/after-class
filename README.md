@@ -23,3 +23,10 @@ Students and sheets are stored on the device they were made on. **My style > Bac
     python3 -m http.server 4174
 
 Then open http://localhost:4174.
+
+## Listen buttons
+
+Words and sentences are read by a neural voice from Azure Speech (Xiaoxiao for simplified, HsiaoChen for traditional), through `/api/say` (the code is `api/_say.js`, served by `api/student.js` because the plan allows twelve functions).
+Each line is made once and kept in the database, so the free tier (half a million characters a month) goes a long way.
+Set `AZURE_SPEECH_KEY` and `AZURE_SPEECH_REGION` (for example `eastus`) on the host. Without them, or offline, the app reads with the phone's own voice, as before.
+Exported sheets always use the phone's voice.
