@@ -371,9 +371,29 @@ label.f{font-size:12.5px}
 .srow .m>span{color:var(--muted);font-size:12.5px;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 .srow.more{justify-content:center;color:var(--muted);font-size:13px;padding:9px 16px}
 .sfilter{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.planhead{display:flex;align-items:center;gap:14px;margin:6px 0 18px}
+.planhead .ini{width:44px;height:44px;font-size:19px;border-radius:11px}
+.planhead h1{margin:0}.planhead p{margin:2px 0 0;color:var(--muted)}
+.planpage .card{display:flex;flex-direction:column;gap:12px}
+.planpage label.f{font-weight:600}
+.planpage textarea{width:100%;font:inherit;line-height:1.5;resize:vertical}
+.planpage .planideas{margin:0 0 -4px}
+.whos .pick small{font-size:11px;font-weight:500;opacity:.6;margin-left:6px;font-variant-numeric:tabular-nums}
+.whos .vsep{flex:none;width:1px;align-self:stretch;margin:4px 4px;background:var(--line)}
+.found{color:var(--muted);font-size:13px;margin:-8px 2px}
+.srow{align-items:center;gap:12px}
+.srow .ini{width:30px;height:30px;font-size:13.5px;border-radius:8px}
+.srow .ini.none{background:var(--soft);color:var(--muted)}
+.srow .d{width:auto;text-align:right}
+.srow .m{gap:2px}
+.srow .who{color:var(--ink);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.srow .who+.sub:not(:empty)::before{content:"\00B7";margin-right:6px}
+.srow .d:empty::before{content:"\2013";opacity:.5}
+.srow .hit{color:var(--ink);background:var(--soft);border-radius:4px;padding:0 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.srow .sub{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}.srow .m>span{min-width:0;max-width:100%}
 .whos{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;margin:0 -16px;padding:2px 16px}
 .whos::-webkit-scrollbar{display:none}
-.whos .pick{flex:none;display:inline-block;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:30px}
+.whos .pick{flex:none;display:inline-block;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:24px}
 .sfilter select{width:auto}
 .ag{display:flex;flex-direction:column}
 .agr{display:flex;align-items:center;gap:8px 12px;padding:12px 0;border-top:1px solid var(--rule);flex-wrap:wrap}
@@ -506,6 +526,7 @@ details.setup[open]>summary{margin-bottom:10px}
   .btn{height:36px;font-size:14px}
   .btn.sm{height:34px}
   .pick{height:32px;font-size:13.5px;padding:0 11px}
+  .whos .pick{line-height:30px}
   input,select,textarea,select.mini,input.mini{font-size:16px}
   .topbar{padding:8px 12px;gap:6px}
   .topbar .lbl{display:none}

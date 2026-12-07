@@ -1127,7 +1127,7 @@ const lessonRow = l => `<div class="trow"><button class="tmain" data-act="lesson
 const sheetTable = (ls, empty) => `<div class="tbl">${ls.length ? `<div class="thead"><span>Sheet</span><span>Student</span><span>Class date</span><span>Words</span></div>${ls.map(lessonRow).join("")}` : `<div class="empty">${empty}</div>`}</div>`;
 
 function shell(main){
-  const v = S.view, cur = k => k === v || (k === "sheets" && v === "lesson") || (k === "students" && v === "student"), due = S.ready ? toWrite().length : 0;
+  const v = S.view, cur = k => k === v || (k === "sheets" && v === "lesson") || (k === "students" && (v === "student" || (v === "plan" && S.planFrom === "student"))) || (k === "today" && v === "plan" && S.planFrom !== "student"), due = S.ready ? toWrite().length : 0;
   const nav = (k, label, icon, n, dot) => `<button class="navi" data-act="nav" data-id="${k}"${cur(k) ? ' aria-current="page"' : ""}>${ico(icon)}<span>${label}</span>${dot ? `<span class="dot" role="img" aria-label="${dot} new from students"></span>` : ""}${n ? `<span class="n">${n}</span>` : ""}</button>`;
   return `<div class="app"><aside class="side"><button class="brand" data-act="nav" data-id="today" aria-label="kewai, go to Today"><img class="logo-img" data-logo src="${window.kewaiAccent ? kewaiAccent.icon(192) : "icons/icon-192.png?v=4"}" alt="" width="28" height="28"><div><b>kewai</b><small>课外 · review sheets</small></div></button>
       <button class="newbtn" data-act="nav" data-id="new">${ico("plus")}<span>New sheet</span><kbd>N</kbd></button>
@@ -1147,38 +1147,44 @@ function viewNew(){
         <span class="grow"></span><span class="kbd">⌘ Enter</span><button class="btn primary" data-act="make">Make the sheet</button>`}</div></div>
     ${recent.length ? `<div class="sec"><div class="sh"><h2>Recent sheets</h2><span class="grow"></span><button class="btn sm quiet" data-act="nav" data-id="sheets">All sheets</button></div>${sheetTable(recent, "")}</div>` : ""}</div>`;
 }
+// Searching ignores tone marks, capitals and the spaces inside pinyin, so "kafei" finds kā fēi.
+const plainText = t => String(t || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/ü/g, "u");
 function sheetRows(){
-  const q = S.q.trim().toLowerCase(), all = allLessons(), by = S.fStudent ? "date" : S.sheetBy || (students().filter(s => !s.example).length > 1 ? "student" : "date");
-  const ls = all.filter(l => (!S.fStudent || l.studentId === S.fStudent) && (S.fKind === "plans" ? l.prep : S.fKind === "sheets" ? !l.prep : true) && (!q || (l.review.title + " " + studentOf(l).name + " " + l.review.vocab.map(v => v.hanzi + " " + v.meaning).join(" ")).toLowerCase().includes(q)));
+  const q = plainText(S.q.trim()), q0 = q.replace(/\s+/g, ""), all = allLessons();
+  const has = t => { const x = plainText(t); return x.includes(q) || (q0 && x.replace(/\s+/g, "").includes(q0)); };
+  const wordHit = l => l.review.vocab.find(v => has(v.hanzi) || has(v.pinyin) || has(v.meaning));
+  const ls = all.filter(l => (!S.fStudent || l.studentId === S.fStudent) && (S.fKind === "plans" ? l.prep : S.fKind === "sheets" ? !l.prep : true) && (!q || has(l.review.title) || has(studentOf(l).name) || wordHit(l)));
   if (!ls.length) return `<div class="tbl"><div class="empty">${all.length ? `<p>Nothing matches that.</p>` : `<p>No sheets yet. Put in your notes from a class and the first one appears here.</p><button class="btn primary" data-act="nav" data-id="new">Make your first sheet</button>`}</div></div>`;
   const WD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], yr = new Date().getFullYear();
   const D = l => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(l.date || ""); return m ? { y: +m[1], mo: +m[2] - 1, d: +m[3] } : null; };
   const row = (l, recent) => { const x = D(l), n = l.review.vocab.length, name = studentOf(l).name;
-    const when = !x ? "No date" : by === "date" && recent !== true ? WD[new Date(x.y, x.mo, x.d).getDay()] + " " + x.d : x.d + " " + MONTHS[x.mo] + (x.y !== yr ? " " + String(x.y).slice(2) : "");
-    const sub = [(by === "date" && !S.fStudent) || recent === true ? esc(name || "No student yet") : "", n ? n + (n === 1 ? " word" : " words") : ""].filter(Boolean).join(", ");
-    return `<button class="srow" data-act="lesson" data-id="${l.id}"><span class="d">${when}</span><span class="m"><b>${esc(bare(l.review.title) || "Untitled")}</b><span>${sub}${l.prep ? `<span class="tag">Class plan</span>` : ""}${l.example ? `<span class="tag pen">Sample</span>` : ""}${l.imported ? `<span class="tag">Imported</span>` : ""}</span></span></button>`; };
+    const when = !x ? "" : recent !== true ? WD[new Date(x.y, x.mo, x.d).getDay()] + " " + x.d : x.d + " " + MONTHS[x.mo] + (x.y !== yr ? " " + String(x.y).slice(2) : "");
+    // when it was a word inside the sheet that matched, the row says which, so it is clear why the sheet is listed
+    const hit = q && !has(l.review.title) && !has(name) ? wordHit(l) : null;
+    // whose sheet it is: a coloured initial and the name, in its own column on a wide screen and leading the second line on a phone
+    const st = docs[l.studentId], show = !S.fStudent || recent === true;
+    const sub = n ? n + (n === 1 ? " word" : " words") : "";
+    return `<button class="srow${show ? " withwho" : ""}" data-act="lesson" data-id="${l.id}">${show ? (st ? ini(st) : `<span class="ini none" aria-hidden="true">?</span>`) : ""}<span class="m"><b>${esc(bare(l.review.title) || "Untitled")}</b><span>${show ? `<span class="who">${esc(name || "No student yet")}</span>` : ""}<span class="sub">${sub}</span>${hit ? `<span class="hit"><span class="zh">${esc(hit.hanzi)}</span> ${esc(hit.pinyin || "")} ${esc(hit.meaning || "")}</span>` : ""}${l.prep ? `<span class="tag">Class plan</span>` : ""}${l.example ? `<span class="tag pen">Sample</span>` : ""}${l.imported ? `<span class="tag">Imported</span>` : ""}</span></span><span class="d">${when}</span></button>`; };
   // the sheets opened or made last, so the one wanted is usually at the top without scrolling
   const rec = S.fStudent || q || S.fKind || all.length < 7 ? [] : (Array.isArray(sheetPrefs().recent) ? sheetPrefs().recent : []).map(id => docs[id]).filter(l => l && l.kind === "lesson").slice(0, 3);
   const recent = rec.length ? `<section class="grp"><div class="gh"><h2>Recent</h2></div><div class="tbl">${rec.map(l => row(l, true)).join("")}</div></section>` : "";
-  const groups = new Map(), put = (k, l) => { if (!groups.has(k)) groups.set(k, []); groups.get(k).push(l); };
-  if (by === "date") { ls.forEach(l => { const x = D(l); put(x ? MONTHS_LONG[x.mo] + " " + x.y : "No date", l); });
-    return recent + [...groups].map(([k, g]) => `<section class="grp"><div class="gh"><h2>${k}</h2><span class="gmeta">${g.length}</span></div><div class="tbl">${g.map(l => row(l)).join("")}</div></section>`).join(""); }
-  ls.forEach(l => put(docs[l.studentId] ? l.studentId : "", l));
-  return recent + [...groups].map(([k, g]) => { const s = docs[k], open = q || S.open[k] || g.length <= 4, shown = open ? g : g.slice(0, 3);
-    return `<section class="grp"><div class="gh">${s ? `<button class="gname" data-act="student" data-id="${k}">${ini(s)}<span>${esc(s.name)}</span></button>` : `<h2>No student yet</h2>`}<span class="gmeta">${g.length} ${g.length === 1 ? "sheet" : "sheets"}</span></div>
-      <div class="tbl">${shown.map(l => row(l)).join("")}${q || g.length <= 4 ? "" : `<button class="srow more" data-act="grp" data-id="${k}">${open ? "Show fewer" : "Show all " + g.length}</button>`}</div></section>`; }).join("");
+  // one list, newest first, under its months; sheets with no date come last, in the order of their titles (Lesson 1, 2, 3)
+  const groups = new Map(), put = (k, l) => { if (!groups.has(k)) groups.set(k, []); groups.get(k).push(l); }, undated = [];
+  ls.forEach(l => { const x = D(l); if (x) put(MONTHS_LONG[x.mo] + (x.y !== yr ? " " + x.y : ""), l); else undated.push(l); });
+  if (undated.length) groups.set("No date", undated.sort((a, b) => (studentOf(a).name || "").localeCompare(studentOf(b).name || "") || bare(a.review.title).localeCompare(bare(b.review.title), undefined, { numeric: true })));
+  return (q ? `<p class="found">${ls.length} ${ls.length === 1 ? "sheet" : "sheets"} found</p>` : "") + recent + [...groups].map(([k, g]) => `<section class="grp"><div class="gh"><h2>${k}</h2><span class="gmeta">${g.length}</span></div><div class="tbl">${g.map(l => row(l)).join("")}</div></section>`).join("");
 }
 function viewSheets(){
-  if (!S.sheetsLoaded) { S.sheetsLoaded = true; const p = sheetPrefs(); if (p.by === "student" || p.by === "date") S.sheetBy = p.by; if (typeof p.who === "string") S.fStudent = p.who; }
+  if (!S.sheetsLoaded) { S.sheetsLoaded = true; const p = sheetPrefs(); if (typeof p.who === "string") S.fStudent = p.who; }
   const all = allLessons(), plans = all.some(l => l.prep), seen = {}, who = [];
-  all.forEach(l => { const s = docs[l.studentId]; if (s && !seen[s.id]) { seen[s.id] = 1; who.push(s); } });      // whoever had a sheet most recently comes first
+  all.forEach(l => { const s = docs[l.studentId]; if (s) { if (!seen[s.id]) who.push(s); seen[s.id] = (seen[s.id] || 0) + 1; } });      // whoever had a sheet most recently comes first
   if (S.fStudent && !seen[S.fStudent]) S.fStudent = "";
-  const by = S.fStudent ? "date" : S.sheetBy || (students().filter(s => !s.example).length > 1 ? "student" : "date");
+  const n = k => `<small>${k}</small>`;
+  // one row does all the narrowing: whose sheets, and (when there are class plans) which kind
   return `<div class="page narrow"><div class="ph"><div class="grow"><h1>Sheets</h1></div><button class="btn primary" data-act="nav" data-id="new">${ico("plus")}New sheet</button></div>
-    <input id="q" data-q type="search" placeholder="Search a title, student or word" aria-label="Search sheets" value="${esc(S.q)}">
-    ${who.length > 1 ? `<div class="whos" role="group" aria-label="Whose sheets"><button class="pick" data-act="sheet-who" data-id="" aria-pressed="${!S.fStudent}">All</button>${who.map(s => `<button class="pick" data-act="sheet-who" data-id="${s.id}" aria-pressed="${S.fStudent === s.id}">${esc(s.name)}</button>`).join("")}</div>` : ""}
-    <div class="sfilter">${S.fStudent ? "" : `<div class="seg"><button data-act="sheet-by" data-id="student" aria-pressed="${by === "student"}">By student</button><button data-act="sheet-by" data-id="date" aria-pressed="${by === "date"}">By date</button></div>`}<span class="grow"></span>
-      ${plans ? `<select id="fs" data-fs aria-label="Show"><option value="">Everything</option><option value="sheets"${S.fKind === "sheets" ? " selected" : ""}>Review sheets</option><option value="plans"${S.fKind === "plans" ? " selected" : ""}>Class plans</option></select>` : ""}</div>
+    <input id="q" data-q type="search" placeholder="Search titles, students, words or pinyin" aria-label="Search sheets" value="${esc(S.q)}">
+    ${who.length > 1 || plans ? `<div class="whos" role="group" aria-label="Which sheets">${who.length > 1 ? `<button class="pick" data-act="sheet-who" data-id="" aria-pressed="${!S.fStudent}">All${n(all.length)}</button>${who.map(s => `<button class="pick" data-act="sheet-who" data-id="${s.id}" aria-pressed="${S.fStudent === s.id}">${esc(s.name)}${n(seen[s.id])}</button>`).join("")}` : ""}
+      ${plans ? `${who.length > 1 ? `<span class="vsep" aria-hidden="true"></span>` : ""}<button class="pick" data-act="sheet-kind" data-id="sheets" aria-pressed="${S.fKind === "sheets"}">Review sheets</button><button class="pick" data-act="sheet-kind" data-id="plans" aria-pressed="${S.fKind === "plans"}">Class plans</button>` : ""}</div>` : ""}
     <div id="sheetrows">${sheetRows()}</div></div>`;
 }
 // Notes students sent (answers, questions for class) that the tutor hasn't marked as read.
@@ -1465,6 +1471,20 @@ function portalCardInner(s, ls){
     </ul>${notes.length ? `<h2 style="margin-top:6px">Notes from ${name}</h2><ul class="mem" style="display:block">${notes.slice(0, 8).map((n, i) => `<li style="display:block"><span><b>${n.kind === "hw" ? "Answer" + (n.title ? " for " + esc(n.title) : "") : "Question"}</b>, ${esc(String(n.date))}<br><span style="white-space:pre-line">${esc(String(n.text))}</span></span>${noteReplyUi(s, n, "l")}</li>`).join("")}</ul>` : ""}${pic ? `<details><summary class="hint">Their latest Duolingo screenshot</summary><img src="${pic}" alt="Duolingo screenshot" style="max-width:100%;border-radius:8px;margin-top:8px"></details>` : ""}</div>`;
   return h;
 }
+// Planning a class has its own page: who and when at the top, one box for the topic, one button. Reached from "Plan it" on Today.
+function viewPlanClass(){
+  const s = docs[S.studentId]; if (!s) return viewStudents();
+  const last = lessonsOf(s.id).find(l => !l.prep), ideas = ((last || {}).nextIdeas || []).slice(0, 3), now = new Date();
+  const next = classes(0, 90).find(c => c.s.id === s.id && !c.off && c.end > now), busy = S.busy && S.busy.prep === s.id, first = esc(String(s.name || "").trim().split(/\s+/)[0] || "the student");
+  return `<div class="page narrow planpage"><div class="toprow">${S.planFrom === "student" ? `<button class="btn sm quiet" data-act="student" data-id="${s.id}">${ico("back")}${esc(s.name)}</button>` : `<button class="btn sm quiet" data-act="nav" data-id="${S.planFrom === "sheets" ? "sheets" : "today"}">${ico("back")}${S.planFrom === "sheets" ? "Sheets" : "Today"}</button>`}</div>
+    <div class="planhead">${ini(s)}<div><h1>Plan ${first}'s class</h1><p>${next ? `${dayLabel(next.d, next.n)} at ${fmtTime(next.start)}, ${LENGTHS[next.mins] || next.mins + " min"}` : "No class booked yet"}${s.levelUnset ? "" : " · " + esc(levelName(s))}</p></div></div>
+    <div class="card">${busy ? `${working("Planning the class…")}<p class="hint">This takes about half a minute. The plan opens here as soon as it's ready.</p>` : `
+      <label class="f" for="pt">What do you want to cover?</label>
+      <textarea id="pt" data-prep rows="3" placeholder="A topic: at the pharmacy, review of 了" aria-label="What to cover next class">${esc(S.prepTopic)}</textarea>
+      ${ideas.length ? `<p class="hint planideas">Ideas from the last sheet</p><div class="chips">${ideas.map((x, i) => `<button class="pick idea" data-act="prep-idea" data-id="${i}">${esc(x)}</button>`).join("")}</div>` : ""}
+      <div class="actions"><button class="btn primary" data-act="prep" data-id="${s.id}">Plan the class</button></div>
+      <p class="hint">${last ? `Leave the box empty to follow on from the last class, <b>${esc(bare(last.review.title) || "Untitled")}</b>.` : "Leave the box empty for a first class at their level."} Only you see the plan: what to cover, in what order, and what to watch for.</p>${S.err ? `<p class="err">${esc(S.err)}</p>` : ""}`}</div></div>`;
+}
 function viewStudent(){
   const s = docs[S.studentId]; if (!s) return viewStudents();
   const ls = lessonsOf(s.id), bank = knownWords(s.id, null), ideas = ((ls.find(l => !l.prep) || {}).nextIdeas || []).slice(0, 3);
@@ -1559,7 +1579,7 @@ function viewStyle(){
   return `<div class="page narrow"><div class="ph"><div><h1>Settings</h1></div></div>
     <div class="card set">${main.map(line).join("")}</div>${dev.length ? `<div class="card set">${dev.map(line).join("")}</div>` : ""}</div>`;
 }
-const VIEWS = { today: viewToday, new: viewNew, sheets: viewSheets, students: viewStudents, student: viewStudent, money: viewMoney, lesson: viewLesson, import: viewImport, style: viewStyle };
+const VIEWS = { today: viewToday, new: viewNew, sheets: viewSheets, students: viewStudents, student: viewStudent, plan: viewPlanClass, money: viewMoney, lesson: viewLesson, import: viewImport, style: viewStyle };
 // Drawing is guarded: if one view ever fails, the tutor is taken back to Today, never left on a blank page.
 // On the phone app, a reminder before each class in the next two weeks. Follows the class times as they change.
 function syncReminders(){
@@ -1663,7 +1683,7 @@ const ACT = {
     (navigator.clipboard ? navigator.clipboard.writeText(el.value) : Promise.reject()).then(() => toast("Link copied."), () => { el.focus(); el.select(); toast("Select the link and copy it."); }); return "norender"; },
   "portal-share-all"(){ lessonsOf(S.studentId).forEach(l => { if (!l.prep && !l.shared && !l.example) { l.shared = true; save(l.id); } }); toast("All of their sheets are on their side."); },
   "del-lesson"(id){ remove(id); if (S.view === "lesson" && S.lessonId === id) S.view = "sheets"; },
-  "sheet-by"(id){ S.sheetBy = id; keepSheetPrefs({ by: id }); },
+  "sheet-kind"(id){ S.fKind = S.fKind === id ? "" : id; },
   "sheet-who"(id){ S.fStudent = docs[id] ? id : ""; keepSheetPrefs({ who: S.fStudent }); window.scrollTo(0, 0); showWho(); },
   grp(id){ S.open[id] = !S.open[id]; },
   "student-times"(id){ S.studentId = id; S.view = "student"; const s = docs[id]; if (s && !(s.slots || []).length) { S.addClass = true; S.ac = null; } setTimeout(() => { const el = $("#times"); if (el) el.scrollIntoView({ block: "start" }); }, 0); },
@@ -1752,7 +1772,7 @@ const ACT = {
     if (!c || !S.mail || howOf(s) === "cash" || !String(billOf(s).email || "").trim() || !String(settings().replyTo || "").trim()) { byHand(); return "norender"; }
     S.reminding = id; render();
     const fin = msg => { S.reminding = ""; toast(msg); render(); };
-    net("api/bill", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ student: s.id, date: c.date, time: pad2(c.start.getHours()) + ":" + pad2(c.start.getMinutes()), second: !!c.at2, xid: c.xid || "", remind: true }) })
+    net("api/bill", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ student: s.id, date: c.date, time: pad2(c.start.getHours()) + ":" + pad2(c.start.getMinutes()), second: !!c.at2, xid: c.xid || "", day: today(), remind: true }) })
       .then(r => r.json().then(j => ({ r, j }), () => ({ r, j: {} })))
       .then(({ r, j }) => { if (r.ok && j.ok) { keep(); fin("Reminder emailed to " + j.to + "."); } else if (j.error === "reminded") { keep(); fin("A reminder already went today."); } else fin(j.error === "too_many" ? "That's the daily limit for emails. Try again tomorrow." : "The reminder didn't go. Try again."); },
         () => fin("Couldn't reach kewai. Nothing was sent; try again."));
@@ -1774,7 +1794,7 @@ const ACT = {
   "bill-mail"(key){ const c = billable().find(c => c.key === key); if (!c || S.mailing) return "norender"; S.mailing = key; render();
     const WHY = { paid: "That class is already paid by card.", no_card: "Card payments aren't switched on for kewai.", not_usd: "Card links are in US dollars only.", no_email: "Add their email first.", no_reply: "Add your own email in Settings first.", too_many: "That's the daily limit for emails. Try again tomorrow.", not_sent: "The email didn't go. Nothing was marked; try again.", no_class: "Save the class first, then try again.", no_rate: "Set their rate first.", signed_out: "You've been signed out. Sign in and try again." };
     const fin = (msg, mark) => { S.mailing = ""; if (mark) { const m = Object.assign({}, billedOf(c.s)); m[bkey(c)] = mark; c.s.billed = m; save(c.s.id); S.bill = ""; } toast(msg); render(); };
-    net("api/bill", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ student: c.s.id, date: c.date, time: pad2(c.start.getHours()) + ":" + pad2(c.start.getMinutes()), second: !!c.at2, xid: c.xid || "" }) })
+    net("api/bill", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ student: c.s.id, date: c.date, time: pad2(c.start.getHours()) + ":" + pad2(c.start.getMinutes()), second: !!c.at2, xid: c.xid || "", day: today() }) })
       .then(r => r.json().then(j => ({ r, j }), () => ({ r, j: {} })))
       .then(({ r, j }) => r.ok && j.ok ? fin(j.via === "mercury" ? "Invoice sent to " + j.to + " from Mercury." : "Emailed to " + j.to + ".", j.mark ? Object.assign({}, j.mark, { on: today() }) : { on: today(), amt: amountFor(c), how: howOf(c.s), mail: true })
         : r.status === 409 ? fin("That one was already sent.", { on: today(), amt: amountFor(c), how: howOf(c.s), mail: true }) : fin(j.error === "mercury" ? "Mercury didn't take the invoice" + (j.why ? ": " + j.why : "") + ". Nothing was marked." : WHY[j.error] || "Couldn't send it. Nothing was marked; try again."),
@@ -1784,7 +1804,7 @@ const ACT = {
   "card-send"(key){ const c = billable().find(c => c.key === key); if (!c || S.linking) return "norender"; S.linking = key; render();
     const WHY = { paid: "That class is already paid by card.", not_card: "Set how they pay to Apple Pay or card first.", not_usd: "Card links are in US dollars only.", no_class: "Save the class first, then try again.", no_rate: "Set their rate first.", not_set_up: "Card payments aren't switched on for kewai.", signed_out: "You've been signed out. Sign in and try again." };
     const stop = msg => { S.linking = ""; if (msg) toast(msg); render(); };
-    net("api/pay", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ student: c.s.id, date: c.date, time: pad2(c.start.getHours()) + ":" + pad2(c.start.getMinutes()), second: !!c.at2, xid: c.xid || "" }) })
+    net("api/pay", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ student: c.s.id, date: c.date, time: pad2(c.start.getHours()) + ":" + pad2(c.start.getMinutes()), second: !!c.at2, xid: c.xid || "", day: today() }) })
       .then(r => r.json().then(j => ({ r, j }), () => ({ r, j: {} })))
       .then(({ r, j }) => {
         if (!r.ok || !j.url) return stop(WHY[j.error] || "Couldn't make the link. Try again.");
@@ -1861,7 +1881,7 @@ const ACT = {
     if (xid) { const x = (s.extras || []).find(x => x.id === xid); s.extras = (s.extras || []).filter(x => x.id !== xid); save(sid); S.openRow = "";
       if (x) { const [y, m, d] = String(x.date).split("-").map(Number); S.undo = { sid, x, label: DAYS[new Date(y, m - 1, d).getDay()] + " " + d + " " + MONTHS[m - 1] }; } toast("Class removed."); return; }
     toast((s.skips || []).indexOf(date) < 0 ? "Cancelled for that day only. Next week is unchanged." : "It's back on."); const k = s.skips || [], i = k.indexOf(date); if (i < 0) k.push(date); else k.splice(i, 1); const old = isoDay(new Date(Date.now() - 70 * 864e5)); s.skips = k.filter(d => d >= old); save(sid); },      // kept longer than billing looks back (45 days), so a cancelled class never comes back as one to charge
-  "class-plan"(sid){ S.studentId = sid; S.view = "student"; S.prepTopic = ""; window.scrollTo(0, 0); prep(sid); return "norender"; },
+  "class-plan"(sid){ S.planFrom = S.view; S.studentId = sid; S.view = "plan"; S.prepTopic = ""; S.err = ""; window.scrollTo(0, 0); },
   "class-sheet"(key){ const [sid, date] = key.split("|"), s = docs[sid]; if (!s) return; const p = openPlan(s);
     S.forId = sid; S.forDate = date; S.box = p ? [s.name + (date === today() ? " today" : ""), p.review.title].concat(p.plan.words.map(w => w.hanzi)).filter(Boolean).join("\n") + "\n" : ""; S.view = "new"; S.focusBox = true; window.scrollTo(0, 0); },
   "cal-export"(){ const t = icsText(); if (!t) { toast("Add a class time first."); return "norender"; }

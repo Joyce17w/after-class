@@ -42,7 +42,10 @@ module.exports = async (req, res) => {
     if (!viaBank && !EMAIL.test(reply)) return send(res, 400, { error: "no_reply" });
     // For Apple Pay and card, the link to Stripe's payment page is made before anything is claimed or sent.
     const card = how === "card" ? await issueLink(pool, me, c) : null;
-    const day = new Date().toISOString().slice(0, 10);
+    // "Today" is the tutor's own day when the app says which it is (and it is within a day of the server's), so that
+    // "one reminder a day" means the same day here as on the tutor's phone, also in the evening when the two dates differ.
+    const utc = new Date().toISOString().slice(0, 10), theirs = String((req.body && req.body.day) || "");
+    const day = /^\d{4}-\d{2}-\d{2}$/.test(theirs) && Math.abs(Date.parse(theirs) - Date.parse(utc)) <= 864e5 ? theirs : utc;
 
     // Claim the class before sending, in one step, so two taps or two devices can never send it twice.
     const mark = Object.assign({ on: day, amt: amount, how, mail: true }, viaBank ? { bank: true } : {});
@@ -64,7 +67,7 @@ module.exports = async (req, res) => {
     const bankUrl = remind && how === "invoice" && bank ? await merc.payPage(pool, me, sid, key).catch(() => "") : "";
     const count = await pool.query(
       "insert into docs (owner, id, data) values ($1, 'mail', $2) on conflict (owner, id) do update set data = case when docs.data->>'d' = $3 then jsonb_build_object('d', $3::text, 'n', (docs.data->>'n')::int + 1) else excluded.data end, updated_at = now() returning (data->>'n')::int as n",
-      ["log:" + me, JSON.stringify({ d: day, n: 1 }), day]);
+      ["log:" + me, JSON.stringify({ d: utc, n: 1 }), utc]);
     if (count.rows[0].n > PER_DAY) { await undo(); return send(res, 429, { error: "too_many" }); }
 
     const money = c.shown, tutor = c.tutor, first = c.first, what = c.what, when = c.when;
@@ -83,7 +86,7 @@ module.exports = async (req, res) => {
         body: JSON.stringify({ from: tutor.replace(/[,;:@\\]/g, " ") + " via kewai <" + process.env.MAIL_FROM + ">", to: [to], reply_to: reply, subject, text, html }) });
       sent = r.ok;
     } catch (e) {}
-    if (!sent) { await undo(); pool.query("update docs set data = jsonb_set(data, '{n}', to_jsonb(greatest((data->>'n')::int - 1, 0))) where owner = $1 and id = 'mail' and data->>'d' = $2", ["log:" + me, day]).catch(() => {});
+    if (!sent) { await undo(); pool.query("update docs set data = jsonb_set(data, '{n}', to_jsonb(greatest((data->>'n')::int - 1, 0))) where owner = $1 and id = 'mail' and data->>'d' = $2", ["log:" + me, utc]).catch(() => {});
       return send(res, 502, { error: "not_sent" }); }      // an email that was not sent does not use up the day's allowance
     const was = fake() ? { sent: { subject, text, html } } : {};      // the local stand-in hands back what it would have sent, for the tests
     return send(res, 200, Object.assign(remind ? { ok: true, to, amount, reminded: day } : { ok: true, to, amount, mark }, was));

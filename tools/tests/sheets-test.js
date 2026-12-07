@@ -24,7 +24,7 @@ let pass = 0, fail = 0; const ok = (name, cond, extra) => { if (cond) pass++; el
   await p.goto(B + "/?r=1#sheets"); await p.waitForSelector("#sheetrows");
   ok("the choice is remembered after closing and reopening", (await p.getAttribute(`.whos [data-id="${sid}"]`, "aria-pressed")) === "true" && (await rows()).length === want.length);
 
-  await p.click('.whos [data-id=""]'); await p.click('[data-act="sheet-by"][data-id="date"]'); await p.waitForTimeout(300);
+  await p.click('.whos [data-id=""]'); await p.waitForTimeout(300);
   const all = await rows(); ok("All shows everyone's again", all.length >= lessons.length, { shown: all.length, total: lessons.length });
   const target = all[all.length - 3];
   await p.evaluate((id) => document.querySelector(`#sheetrows [data-id="${id}"]`).scrollIntoView({ block: "center" }), target); await p.waitForTimeout(200);
@@ -39,6 +39,21 @@ let pass = 0, fail = 0; const ok = (name, cond, extra) => { if (cond) pass++; el
   ok("the sheet just opened is first under Recent", first === target, first);
   await p.screenshot({ path: shot("all") });
 
+  // a word typed as plain pinyin finds the sheets that have it, and the row says which word it was
+  const withWord = lessons.find((l) => (l.review.vocab || []).some((v) => /[\u0300-\u036f]/.test(String(v.pinyin || "").normalize("NFD"))));
+  if (withWord) { const v = withWord.review.vocab.find((v) => /[\u0300-\u036f]/.test(String(v.pinyin || "").normalize("NFD"))), typed = v.pinyin.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, "").toLowerCase();
+    await p.fill("#q", typed); await p.waitForTimeout(300);
+    ok("pinyin typed without tones finds the sheet", (await rows()).includes(withWord.id), typed);
+    ok("the row shows the word that matched", (await p.$$("#sheetrows .hit")).length > 0 || new RegExp(typed, "i").test(withWord.review.title)); }
+  await p.fill("#q", ""); await p.waitForTimeout(200);
+  const heads = await p.$$eval("#sheetrows .gh h2", (h) => h.map((x) => x.textContent));
+  ok("sheets with no date come last", !heads.includes("No date") || heads[heads.length - 1] === "No date", heads);
+  // a class plan opens as the plan itself, not as some other page
+  const aPlan = lessons.find((l) => l.prep);
+  if (aPlan) { await p.click(`#sheetrows [data-act="lesson"][data-id="${aPlan.id}"]`); await p.waitForTimeout(400);
+    ok("a class plan opens as the plan", (await p.$$('[data-act="plan-done"]')).length === 1 && (await p.$$(".planpage")).length === 0);
+    await p.click('[data-act="nav"][data-id="sheets"]'); await p.waitForSelector("#sheetrows"); }
+  else ok("the test data has a class plan to open", false);
   await p.fill("#q", "zzzz-nothing"); await p.waitForTimeout(300);
   ok("search still works", /Nothing matches/.test(await p.evaluate(() => document.querySelector("#sheetrows").innerText)));
   ok("no page errors", errs.length === 0, errs);

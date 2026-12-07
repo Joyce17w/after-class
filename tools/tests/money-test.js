@@ -37,7 +37,7 @@ let pass = 0, fail = 0; const ok = (name, cond, extra) => { if (cond) pass++; el
   mc = await doc("mc");
   ok("a reminder is sent and noted", mc.billed[keys[0]].reminded === new Date().toISOString().slice(0, 10) || mc.billed[keys[0]].reminded === day(0), mc.billed[keys[0]]);
   ok("a second reminder the same day is not offered", await p.$eval('#m-wait [data-act="money-remind"]', (b) => b.disabled));
-  const again = await ctx.request.post(B + "/api/bill", { data: { student: "mc", date: keys[0].slice(0, 10), time: "10:00", xid: keys[0].split("|")[1], remind: true }, headers: H });
+  const again = await ctx.request.post(B + "/api/bill", { data: { student: "mc", date: keys[0].slice(0, 10), time: "10:00", xid: keys[0].split("|")[1], remind: true, day: day(0) }, headers: H });
   ok("the server refuses a second reminder the same day", again.status() === 409, again.status());
   const twice = await ctx.request.post(B + "/api/bill", { data: { student: "mc", date: keys[0].slice(0, 10), time: "10:00", xid: keys[0].split("|")[1] }, headers: H });
   ok("the server refuses to request the same class twice", twice.status() === 409, twice.status());

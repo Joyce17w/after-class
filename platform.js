@@ -84,7 +84,7 @@
         box.id = "signin";
         box.innerHTML = '<style>#signin{position:fixed;inset:0;z-index:1000;background:#FBF7EE;display:grid;place-items:start center;padding:24px;padding-top:calc(max(40px, 10vh) + env(safe-area-inset-top,0px));padding-bottom:calc(24px + env(safe-area-inset-bottom,0px));overflow:auto;font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#1A1915}' +
           '#signin form{width:100%;max-width:340px;display:grid;gap:14px}#signin h1{font-size:26px;margin:0;font-weight:650}#signin p{margin:0;color:#5E5A50}' +
-          '#signin input{font:inherit;padding:12px 14px;border:1.5px solid #CFC8B8;border-radius:10px;background:#fff;width:100%;box-sizing:border-box}' +
+          '#signin input{font:inherit;padding:12px 14px;border:1.5px solid #CFC8B8;border-radius:10px;background:#fff;width:100%;box-sizing:border-box;color:#1A1915;-webkit-text-fill-color:#1A1915;caret-color:#1A1915;opacity:1;color-scheme:light;margin-top:6px}#signin label{font-weight:600;font-size:14px}#signin input[type=password]{font-size:22px;letter-spacing:3px;padding:8px 14px}' +
           '#signin button{font:inherit;font-weight:600;padding:12px 14px;border:0;border-radius:10px;background:#DC4733;color:#fff;cursor:pointer}' +
           '#signin button:disabled{opacity:.6}#signin input:focus-visible,#signin button:focus-visible{outline:3px solid #1B7560;outline-offset:2px}#signin .err{color:#B3261E;min-height:1.5em}</style>' +
           '<form><img data-logo src="' + (window.kewaiAccent ? window.kewaiAccent.icon(192) : "icons/icon-192.png?v=4") + '" alt="" width="56" height="56" style="border-radius:13px"><h1>kewai 课外</h1><p>Sign in to open your students and sheets.</p>' +
