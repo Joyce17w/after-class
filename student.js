@@ -178,8 +178,8 @@ function nextBack(cs) {
   return n <= 1 ? "tomorrow" : "in " + n + " days";
 }
 const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
-function say(t) { kewaiSay(t, trad ? "zh-TW" : "zh-CN"); }
-const canSay = "speechSynthesis" in window && "SpeechSynthesisUtterance" in window;
+function say(t, p) { kewaiSay(t, trad ? "zh-TW" : "zh-CN", p); }
+const canSay = kewaiSay.cloud || ("speechSynthesis" in window && "SpeechSynthesisUtterance" in window);
 
 /* ---------- the sheet, as the tutor sent it ---------- */
 function sheetHtml(sh) {
@@ -599,7 +599,7 @@ function draw() {
   const pv = $("#pv");
   if (pv) { if (!$("#sheet-css")) { const st = document.createElement("style"); st.id = "sheet-css"; st.textContent = SHEET_CSS; document.head.appendChild(st); } handoutRuntime(pv); }
   if (inSession) {
-    if (P.mode !== "match" && P.queue[P.i].kind === "listen" && !P.a && P.said !== P.i) { P.said = P.i; say(P.queue[P.i].c.h); }
+    if (P.mode !== "match" && P.queue[P.i].kind === "listen" && !P.a && P.said !== P.i) { P.said = P.i; say(P.queue[P.i].c.h, P.queue[P.i].c.p); }
     const f = $("#next") || $("#ty"); if (f) f.focus({ preventScroll: true });
   }
 }
@@ -852,7 +852,7 @@ const ACT = {
   round() { return begin(S.P.mode); },
   front(id) { S.front = id; try { localStorage.setItem("kehou-front", id); } catch (e) {} },
   flip() { S.P.open = !S.P.open; },
-  say() { say(S.P.queue[S.P.i].c.h); return false; },
+  say() { say(S.P.queue[S.P.i].c.h, S.P.queue[S.P.i].c.p); return false; },
   again() { S.P.log[S.P.i] = false; grade(S.P.queue[S.P.i].c, false); next(false); },
   got() { S.P.log[S.P.i] = true; grade(S.P.queue[S.P.i].c, true); next(true); },
   pick(id) {

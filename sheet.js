@@ -27,9 +27,35 @@ var kewaiSayMaker = function () {
     if (voices.length) best[lang] = top;
     return top;
   }
-  function say(text, lang) {
-    if (!synth || !window.SpeechSynthesisUtterance) return;
+  // On kewai's own pages, a neural voice from the server (api/say) reads first, and the phone's voice is the fallback.
+  // Exported sheets never set say.cloud, so they keep the phone's voice. If the server can't read (not set up, offline,
+  // signed out), the phone's voice takes over and the server is not asked again until the page reloads.
+  var playing = null, clips = {}, cloudOff = false, fails = 0;
+  function cloud(text, lang, pinyin) {
+    if (!say.cloud || cloudOff || !window.Audio) return false;
+    if (!/[\u3400-\u9fff]/.test(text)) return false;                               // the server reads Chinese only
+    var key = lang + "|" + text + "|" + (pinyin || ""), a = clips[key], fellBack = false;
+    function fallback() { if (fellBack) return; fellBack = true; if (++fails >= 2) cloudOff = true; delete clips[key]; device(text, lang); }
+    if (!a) {
+      a = new Audio("/api/say?t=" + encodeURIComponent(text) + "&l=" + encodeURIComponent(lang) + (pinyin ? "&p=" + encodeURIComponent(pinyin) : ""));
+      a.preload = "auto"; clips[key] = a;
+    }
+    a.onerror = fallback;
+    try { if (synth) synth.cancel(); } catch (e) {}
+    if (playing && playing !== a) { try { playing.pause(); } catch (e) {} }
+    playing = a;
+    try { a.currentTime = 0; } catch (e) {}
+    try { var pr = a.play(); if (pr && pr.catch) pr.catch(function (e) { if (!e || e.name !== "AbortError") fallback(); }); } catch (e) { fallback(); }
+    return true;
+  }
+  function say(text, lang, pinyin) {
+    var t = String(text || "").trim(); if (!t) return;
     lang = lang || "zh-CN";
+    if (!cloud(t, lang, pinyin)) device(t, lang);
+  }
+  function device(text, lang) {
+    if (!synth || !window.SpeechSynthesisUtterance) return;
+    if (playing) { try { playing.pause(); } catch (e) {} }
     try {
       var t = String(text || "").trim(); if (!t) return;
       var short = Array.from(t).length <= 2;
@@ -44,20 +70,21 @@ var kewaiSayMaker = function () {
   }
   say.ok = !!(synth && window.SpeechSynthesisUtterance);
   // Is there a Mandarin voice on this device? true, false, or null while the list of voices has not arrived yet.
-  say.zh = function () { if (!synth) return false; if (!voices.length) load(); return voices.length ? voices.some(function (v) { return score(v, "zh-CN") > 0; }) : null; };
+  say.zh = function () { if (say.cloud && !cloudOff) return true; if (!synth) return false; if (!voices.length) load(); return voices.length ? voices.some(function (v) { return score(v, "zh-CN") > 0; }) : null; };
   return say;
 };
 var kewaiSay = kewaiSayMaker();
+kewaiSay.cloud = /^https?:$/.test(location.protocol);                             // kewai's own pages; exported copies leave it off
 kewaiSay.src = "(" + kewaiSayMaker.toString() + ")()";
 function handoutRuntime(root){
   var sheet = root.querySelector(".sheet"); if (!sheet) return;
   var lang = sheet.getAttribute("data-voice") || "zh-CN", synth = window.speechSynthesis;
-  function say(t){ kewaiSay(t, lang); }
-  if (synth && window.SpeechSynthesisUtterance) {
+  function say(t, p){ kewaiSay(t, lang, p); }
+  if (kewaiSay.ok || kewaiSay.cloud) {
     sheet.querySelectorAll("[data-say]").forEach(function(el){
       var b = document.createElement("button"); b.type = "button"; b.className = "say"; b.setAttribute("aria-label", "Listen");
       b.innerHTML = '<svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true"><path d="M3 7.5h3l4-3.5v12l-4-3.5H3z" fill="currentColor"/><path d="M13 7a4 4 0 0 1 0 6M15 4.5a7.5 7.5 0 0 1 0 11" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>';
-      b.addEventListener("click", function(){ say(el.getAttribute("data-say")); });
+      b.addEventListener("click", function(){ var row = el.closest && el.closest("tr[data-p]"); say(el.getAttribute("data-say"), row ? row.getAttribute("data-p") : ""); });
       el.appendChild(b);
     });
   }
