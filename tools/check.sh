@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.." || exit 2
 [ -f tools/.env.test ] || { echo "tools/.env.test is missing; see the top of tools/check.sh"; exit 2; }
 set -a; . tools/.env.test; set +a
 case "$DATABASE_URL" in *localhost*stress*|*localhost*test*|*127.0.0.1*stress*|*127.0.0.1*test*) ;; *) echo "Refusing: DATABASE_URL is not a local scratch database."; exit 2;; esac
-for f in app.js student.js sheet.js platform.js native.js api/*.js; do node --check "$f" || exit 1; done
+for f in app.js student.js sheet.js sheetmd.js connect.js platform.js native.js api/*.js; do node --check "$f" || exit 1; done
 lsof -ti tcp:4199 | xargs kill 2>/dev/null; sleep 1
 LOG=$(mktemp)
 FAKE_SHEET='{"student":{"name":"Rich"},"kind":"A sentence cut into labelled parts, each with its role.","title":"Away test sheet","note":"","vocab":[{"hanzi":"司机","pinyin":"sījī","meaning":"driver","note":""}],"sentences":[],"grammar":[],"practice":[],"homework":""}'
@@ -23,6 +23,7 @@ run() { name=$1; shift; clear; out=$("$@" 2>&1); code=$?; last=$(printf '%s\n' "
 run "what is written reaches every output" node tools/tests/fidelity.js
 run "accounts, saving, billing"            node tools/tests/battery.js
 run "the demo space"                       node tools/tests/demo-test.js
+run "a student's sheets for their own AI"   node tools/tests/ai-test.js
 run "saving and loading in the browser"    node tools/tests/ui-test.js
 run "confirm steps and class times"        node tools/tests/new-test.js
 run "the Sheets page"                      node tools/tests/sheets-test.js

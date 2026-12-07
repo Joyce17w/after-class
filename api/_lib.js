@@ -8,7 +8,7 @@ const local = /@(localhost|127\.0\.0\.1)[:/]|\/\/(localhost|127\.0\.0\.1)[:/]/.t
 let pool = null, made = null, demoPool = null;
 // The demo space (for App Store review) keeps its own copies of the three tables, named demo_*.
 // Its database handle rewrites every statement to those tables, so nothing run for a demo visitor can reach the real ones.
-const toDemo = (q) => { if (typeof q !== "string") throw new Error("demo: text queries only"); return q.replace(/\b(docs|student_links|login_fails|push_tokens)\b/g, "demo_$1"); };
+const toDemo = (q) => { if (typeof q !== "string") throw new Error("demo: text queries only"); return q.replace(/\b(docs|student_links|login_fails|push_tokens|ai_grants)\b/g, "demo_$1"); };
 // Every route passes its request, and the request's space (real or demo) picks the tables. `force` is for sign-in, where the space is not known yet.
 function db(req, force) {
   if (!url) throw Object.assign(new Error("no database"), { code: "not_set_up" });
@@ -35,6 +35,10 @@ const DDL = `
     alter table login_fails add column if not exists kind text not null default 'tutor';
     alter table login_fails add column if not exists ip text not null default '';
     create table if not exists push_tokens (token text primary key, who text not null, updated_at timestamptz not null default now());
+    create table if not exists ai_grants (
+      hash text primary key, student_id text not null, kind text not null, label text not null default '', data jsonb not null default '{}',
+      expires_at timestamptz, used_at timestamptz, created_at timestamptz not null default now());
+    create index if not exists ai_grants_student on ai_grants (student_id);
   `;
 
 // Two separate cookies, so opening a student's link never signs the tutor out.
@@ -172,7 +176,7 @@ function acting(req) {
 const newCode = () => Array.from({ length: 8 }, () => "ABCDEFGHJKMNPQRSTUVWXYZ23456789"[crypto.randomInt(31)]).join("");
 
 // A student's short address: kewai.app/<slug>. Made from their name; the tutor can change it.
-const RESERVED = ["s", "api", "icons", "www", "tutor", "admin", "index", "student", "students", "sw", "manifest", "sheet", "platform", "login", "signin", "app", "home", "help", "about", "privacy", "support", "terms", "vendor", "legal", "contact", "paid", "pay"];
+const RESERVED = ["s", "api", "icons", "www", "tutor", "admin", "index", "student", "students", "sw", "manifest", "sheet", "platform", "login", "signin", "app", "home", "help", "about", "privacy", "support", "terms", "vendor", "legal", "contact", "paid", "pay", "mcp", "oauth", "connect", "ai"];
 const okSlug = (t) => /^[a-z0-9][a-z0-9-]{1,29}$/.test(t) && RESERVED.indexOf(t) < 0;
 const slugOf = (name) => String(name || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 24);
 // Picks a free address for a student and saves it on their link.
@@ -214,4 +218,4 @@ function guard(req, res) {
 // The key in a student's calendar address. It is made from their link, so replacing the link retires the address too.
 const feedKey = (token) => crypto.createHmac("sha256", secret()).update("student-feed:" + token).digest("base64url").slice(0, 32);
 
-module.exports = { demoView, spaceOk, isDemo, setSpace, demoOn, feedKey, live, round, nextRound, stampOk, ipOf, attempt, currentStudent, okSlug, giveSlug, acting, newCode, db, who, setCookie, whichStudent, setStudent, studentOwner, send, same, guard, ownRequest, isSetUp };
+module.exports = { stampOf, demoView, spaceOk, isDemo, setSpace, demoOn, feedKey, live, round, nextRound, stampOk, ipOf, attempt, currentStudent, okSlug, giveSlug, acting, newCode, db, who, setCookie, whichStudent, setStudent, studentOwner, send, same, guard, ownRequest, isSetUp };

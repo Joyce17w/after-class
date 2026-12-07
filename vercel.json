@@ -13,6 +13,50 @@
       "destination": "/api/student?route=order"
     },
     {
+      "source": "/api/ai/sheets",
+      "destination": "/api/student?route=ai&p=sheets"
+    },
+    {
+      "source": "/api/ai",
+      "destination": "/api/student?route=ai&p=api"
+    },
+    {
+      "source": "/mcp",
+      "destination": "/api/student?route=ai&p=mcp"
+    },
+    {
+      "source": "/oauth/register",
+      "destination": "/api/student?route=ai&p=register"
+    },
+    {
+      "source": "/oauth/token",
+      "destination": "/api/student?route=ai&p=token"
+    },
+    {
+      "source": "/oauth/authorize",
+      "destination": "/connect.html"
+    },
+    {
+      "source": "/.well-known/oauth-protected-resource",
+      "destination": "/api/student?route=ai&p=resource"
+    },
+    {
+      "source": "/.well-known/oauth-protected-resource/mcp",
+      "destination": "/api/student?route=ai&p=resource"
+    },
+    {
+      "source": "/.well-known/oauth-authorization-server",
+      "destination": "/api/student?route=ai&p=server"
+    },
+    {
+      "source": "/.well-known/oauth-authorization-server/mcp",
+      "destination": "/api/student?route=ai&p=server"
+    },
+    {
+      "source": "/.well-known/openid-configuration",
+      "destination": "/api/student?route=ai&p=server"
+    },
+    {
       "source": "/api/stripe",
       "destination": "/api/pay?route=stripe"
     },
@@ -96,6 +140,19 @@
     {
       "source": "/student.html",
       "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex"
+        }
+      ]
+    },
+    {
+      "source": "/(mcp|oauth/.*|connect.html)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-store"
+        },
         {
           "key": "X-Robots-Tag",
           "value": "noindex"

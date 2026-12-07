@@ -14,7 +14,7 @@ const TYPES = { html: "text/html; charset=utf-8", js: "text/javascript", mjs: "t
 const port = process.env.PORT || 4174;
 http.createServer((req, res) => {
   const u = new URL(req.url, "http://x");
-  const api = /^\/api\/([a-z]+)$/.exec(u.pathname);
+  let api = /^\/api\/([a-z]+)$/.exec(u.pathname);
   // Local testing only (SIM=1): a blank page that runs tools/.sim-probe.js, and a place for it to report what it found.
   if (process.env.SIM === "1" && u.pathname === "/__probe") { res.setHeader("Content-Type", "text/html"); return res.end('<!doctype html><meta name="viewport" content="width=device-width"><body><pre id="o">probing</pre><script src="/__probe.js"></script>'); }
   if (process.env.SIM === "1" && u.pathname === "/__probe.js") { res.setHeader("Content-Type", "application/javascript"); let c = ""; try { c = fs.readFileSync(path.join(root, "tools", ".sim-probe.js"), "utf8"); } catch (e) {} return res.end(c); }
@@ -32,6 +32,11 @@ http.createServer((req, res) => {
         .then((r) => page(r.headers.getSetCookie())).catch(() => page());
     }
   }
+  // the same rewrites as vercel.json for a student's AI access
+  const AI = { "/api/ai/sheets": "sheets", "/api/ai": "api", "/mcp": "mcp", "/oauth/register": "register", "/oauth/token": "token", "/.well-known/oauth-protected-resource": "resource", "/.well-known/oauth-protected-resource/mcp": "resource",
+    "/.well-known/oauth-authorization-server": "server", "/.well-known/oauth-authorization-server/mcp": "server", "/.well-known/openid-configuration": "server" }[u.pathname];
+  if (AI) { api = ["", "student"]; u.searchParams.set("route", "ai"); u.searchParams.set("p", AI); }
+  if (u.pathname === "/oauth/authorize") u.pathname = "/connect.html";
   if (api) {
     const via = { stripe: ["pay", "stripe"], push: ["session", "push"], order: ["student", "order"] }[api[1]];      // the same two rewrites as vercel.json
     if (via) { api[1] = via[0]; u.searchParams.set("route", via[1]); }
@@ -41,7 +46,8 @@ http.createServer((req, res) => {
     req.on("data", (c) => chunks.push(c));
     req.on("end", () => {
       req.query = Object.fromEntries(u.searchParams);
-      try { req.body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString("utf8")) : undefined; } catch (e) { req.body = undefined; }
+      const raw = Buffer.concat(chunks).toString("utf8");
+      try { req.body = chunks.length ? JSON.parse(raw) : undefined; } catch (e) { req.body = /x-www-form-urlencoded/.test(String(req.headers["content-type"] || "")) ? Object.fromEntries(new URLSearchParams(raw)) : undefined; }
       Promise.resolve(require(file)(req, res)).catch((e) => { console.error(e); if (!res.headersSent) res.statusCode = 500; res.end(); });
     });
     return;

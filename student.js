@@ -438,7 +438,7 @@ function homePrefs() {
 function vSheets() {
   if (S.sheet) {
     const sh = D.sheets.concat(D.hidden).find((x) => x.id === S.sheet);
-    if (sh) return `<div class="row"><button class="back" data-act="sheets">‹ All sheets</button><span class="grow"></span>${sheetWords(sh.id).length ? `<button class="btn plain" data-act="sheet-practice" data-id="${esc(sh.id)}">Practise these words</button>` : ""}</div><div class="paper" id="pv">${sheetHtml(sh)}</div>`;
+    if (sh) return `<div class="row"><button class="back" data-act="sheets">‹ All sheets</button><span class="grow"></span><button class="btn plain" data-act="sheet-ai" data-id="${esc(sh.id)}">Copy for AI</button>${sheetWords(sh.id).length ? `<button class="btn plain" data-act="sheet-practice" data-id="${esc(sh.id)}">Practise these words</button>` : ""}</div><div class="paper" id="pv">${sheetHtml(sh)}</div>`;
   }
   let h = `<h1>Class sheets</h1>`;
   const row = (sh, on) => { const n = ((sh.review.vocab) || []).filter((v) => v.hanzi || v.pinyin).length;
@@ -562,6 +562,34 @@ function vPractice() {
   if (B.alt) return h + `<div class="row" style="margin-top:12px;justify-content:center">${listenBtn()}</div>` + afterOrder(c, B);
   return h + `<div class="row" style="margin-top:12px;justify-content:center">${listenBtn()}</div>` + after(c, B.res, D.student.pinyin === "all");
 }
+/* ---------- their sheets for their own AI assistant ---------- */
+// What is connected is fetched the first time this page is opened, and again after each change.
+const when = (ms) => { if (!ms) return ""; const d = new Date(ms), n = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(ms).setHours(0, 0, 0, 0)) / 864e5); return n <= 0 ? "today" : n === 1 ? "yesterday" : d.getDate() + " " + MON[d.getMonth()] + (d.getFullYear() !== new Date().getFullYear() ? " " + d.getFullYear() : ""); };
+function loadAi() { S.aiBusy = true; call("GET", "api/ai").then((r) => (r.ok ? r.json() : Promise.reject())).then((j) => { S.ai = j; }, () => { S.ai = { off: true }; }).then(() => { S.aiBusy = false; if (S.view === "mine") render("keep"); }); }
+function copyText(text, done) {
+  const old = () => { try { const t = document.createElement("textarea"); t.value = text; t.setAttribute("readonly", ""); t.style.cssText = "position:fixed;top:0;left:0;opacity:0"; document.body.appendChild(t); t.select(); const ok = document.execCommand("copy"); t.remove(); toast(ok ? done : "Couldn't copy on this device."); } catch (e) { toast("Couldn't copy on this device."); } };
+  try { navigator.clipboard.writeText(text).then(() => toast(done), old); } catch (e) { old(); }
+}
+const aiHow = (a, key) => "You can read my Chinese review sheets from kewai. They are written by my tutor after each class.\n\n" +
+  "As tools (MCP server): " + a.mcp + "\nAs one Markdown document: GET " + a.feed + "  (add ?since=YYYY-MM-DD for recent classes, or ?format=json)\n\n" +
+  "Send this header with every request:\nAuthorization: Bearer " + key + "\n\nThe access is read-only. Keep the key private and never put it in an address.";
+function aiBox() {
+  if (!S.ai && !S.aiBusy) loadAi();
+  const a = S.ai;
+  let h = `<div class="box" id="ai"><h2>Use with your AI</h2><p class="mut small">Let your own AI assistant read your review sheets, so it can quiz you or build on what you covered in class. It can only read them. It can't change anything, and it never sees your messages, your email or anything about payment.</p>`;
+  if (!a) return h + `<p class="mut small">Loading…</p></div>`;
+  if (a.off) return h + `<p class="mut small">This couldn't be loaded just now.</p><div><button class="btn plain" data-act="ai-reload">Try again</button></div></div>`;
+  h += `<h3>Claude, ChatGPT and other AI apps</h3><p class="mut small">In the app's settings, add a connector (some call it an MCP server) with this address. It sends you back here to sign in and approve it.</p>
+    <div class="row"><code class="addr">${esc(a.mcp)}</code><button class="btn plain" data-act="ai-copy" data-id="mcp">Copy</button></div>
+    ${a.apps.map((x) => `<div class="note"><span class="grow"><b>${esc(x.name)}</b> <span class="mut small">${esc(x.host)}</span><br><span class="mut small">Connected ${when(x.since)}${x.used ? ", last used " + when(x.used) : ", not used yet"}</span></span><button class="btn plain" data-act="ai-app-off" data-id="${esc(x.g)}">Disconnect</button></div>`).join("")}
+    <h3>Your own agent</h3>`;
+  if (S.aiKey) h += `<p class="small"><b>Your new key.</b> This is the only time it is shown, so give it to your agent now.</p><code class="addr key">${esc(S.aiKey)}</code>
+    <div class="row"><button class="btn" data-act="ai-copy" data-id="how">Copy instructions for my agent</button><button class="btn plain" data-act="ai-copy" data-id="key">Copy the key only</button><button class="btn plain" data-act="ai-key-done">Done</button></div>`;
+  else if (a.key) h += `<p class="mut small">An access key was made ${when(a.key.made)}${a.key.used ? " and last used " + when(a.key.used) : " and hasn't been used yet"}. Anyone who has it can read your sheets, so replace it if it gets out.</p>
+    <div class="row"><button class="btn plain" data-act="ai-key"${S.aiBusy ? " disabled" : ""}>Replace the key</button><button class="btn plain" data-act="ai-key-off"${S.aiBusy ? " disabled" : ""}>Remove it</button></div>`;
+  else h += `<p class="mut small">For an agent you set up yourself. It gets one key, which it sends with each request, never in an address.</p><div><button class="btn plain" data-act="ai-key"${S.aiBusy ? " disabled" : ""}>Create an access key</button></div>`;
+  return h + `</div>`;
+}
 function vMine() {
   const items = D.own.cards.items, es = D.own.duo.entries, dl = D.own.duolink, busy = S.busy === "duo";
   let h = `<h1>On my own</h1><div class="stack"><div class="box"><h2>My words</h2><p class="mut small">Words you want to remember. They join your practice.</p>
@@ -614,6 +642,7 @@ function vMine() {
       ${kewaiNative.canNews ? `<div class="seg"><span>New sheets and replies</span>${b("news", "", "Off", rp.news ? "on" : "")}${b("news", "on", "On", rp.news ? "on" : "")}</div>` : ""}</div>`; }
   if (!D.admin && window.kewaiMaps && D.classes && (D.classes.slots || []).concat(D.classes.extras || []).some((x) => x.where === "person")) h += `<div class="box"><h2>Maps</h2><p class="mut small">Where the place for an in-person class opens.</p>
     <div class="seg"><span>Open places in</span>${kewaiMaps.list.map((m) => `<button data-act="maps" data-id="${m[0]}" aria-pressed="${kewaiMaps.get() === m[0]}">${m[1]}</button>`).join("")}</div></div>`;
+  h += aiBox();
   if (!D.admin && window.kewaiAccent) h += `<div class="box"><h2>My colour</h2><p class="mut small">${window.kewaiNative ? "Pick the colour for your page. Your widgets follow it too." : "Pick the colour for your page and its icon. If you've added the page to your home screen, add it again to change the icon there."}</p>
     <div class="row">${kewaiAccent.list.map((a) => `<button class="sw" data-act="accent" data-id="${a[0]}" aria-pressed="${kewaiAccent.get() === a[0]}" aria-label="${a[1]}" title="${a[1]}" style="--c:${a[2]}"></button>`).join("")}</div></div>`;
   h += `</div>${D.admin ? "" : `<p style="margin-top:18px"><button class="back" data-act="signout">Sign out on this device</button></p>`}`;
@@ -913,6 +942,21 @@ const ACT = {
   "note-del"(id) { D.own.notes.items = D.own.notes.items.filter((n) => n.id !== id); keep("notes", true); },
   tab(id) { S.view = id; S.sheet = null; S.P = null; S.custom = false; S.wipeAsk = false; window.scrollTo(0, 0); },
   sheets() { S.sheet = null; },
+  "sheet-ai"(id) { const sh = D.sheets.concat(D.hidden || []).find((x) => x.id === id); if (sh && window.kewaiMarkdown) copyText(kewaiMarkdown.sheet(sh), "Copied. Paste it into your AI."); return false; },
+  "ai-reload"() { S.ai = null; return "keep"; },
+  "ai-copy"(what) { const a = S.ai; if (!a) return false;
+    if (what === "mcp") copyText(a.mcp, "Address copied."); else if (S.aiKey) copyText(what === "how" ? aiHow(a, S.aiKey) : S.aiKey, what === "how" ? "Copied. Paste it to your agent." : "Key copied.");
+    return false; },
+  "ai-key-done"() { S.aiKey = ""; return "keep"; },
+  "ai-key"() { if (S.aiBusy) return false; S.aiBusy = true;
+    call("POST", "api/ai?do=key", {}).then((r) => (r.ok ? r.json() : Promise.reject())).then((j) => { S.aiKey = j.key; }, () => toast("That didn't work. Try again.")).then(() => { S.aiBusy = false; loadAi(); });
+    return "keep"; },
+  "ai-key-off"() { if (S.aiBusy) return false; S.aiBusy = true; S.aiKey = "";
+    call("DELETE", "api/ai?do=key", {}).then((r) => { if (r.ok) toast("The key no longer works."); else toast("That didn't work. Try again."); }, () => toast("That didn't work. Try again.")).then(() => { S.aiBusy = false; loadAi(); });
+    return "keep"; },
+  "ai-app-off"(g) { if (S.aiBusy) return false; S.aiBusy = true;
+    call("DELETE", "api/ai?do=app&g=" + encodeURIComponent(g), {}).then((r) => { if (r.ok) toast("Disconnected."); else toast("That didn't work. Try again."); }, () => toast("That didn't work. Try again.")).then(() => { S.aiBusy = false; loadAi(); });
+    return "keep"; },
   sheet(id) { S.view = "sheets"; S.sheet = id; window.scrollTo(0, 0); },
   "sheet-practice"(id) { S.src = "s:" + id; S.view = "practice"; S.sheet = null; S.P = null; window.scrollTo(0, 0); },
   go() { return begin("mix"); },
