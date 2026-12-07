@@ -900,6 +900,7 @@ const ICON = { clock: '<circle cx="8" cy="8" r="5.500"/><path d="M8 5v3l2 1.500"
   chev: '<path d="M4 6l4 4 4-4"/>',
   back: '<path d="M10 3L5 8l5 5"/>', photo: '<rect x="2" y="4" width="12" height="9" rx="1.500"/><circle cx="8" cy="8.500" r="2.300"/><path d="M6 4l1-1.500h2L10 4"/>',
   app: '<rect x="2.500" y="3" width="11" height="8" rx="1.200"/><path d="M6 13.500h4"/>',
+  home: '<path d="M2.500 7.300 8 2.800l5.500 4.500v5.700a.5.5 0 0 1-.5.5H9.700V9.500H6.300v4H3a.5.5 0 0 1-.5-.5z"/>',
   today: '<rect x="2.500" y="3.500" width="11" height="10" rx="1.500"/><path d="M2.500 6.500h11M5.500 2v3M10.500 2v3"/>' };
 const ico = n => `<svg class="i" viewBox="0 0 16 16" aria-hidden="true">${ICON[n]}</svg>`;
 /* ---------- schedule: weekly class times and one-off classes, kept on each student ---------- */
@@ -1013,7 +1014,7 @@ function billCard(s){
       <label class="f">Charged<select id="b-per" data-bill="per" ${d}><option value="class"${b.per === "hour" ? "" : " selected"}>Per class</option><option value="hour"${b.per === "hour" ? " selected" : ""}>Per hour</option></select></label>
       ${how === "invoice" || how === "paypal" || how === "card" || (how === "other" && S.mail) ? `<label class="f">${how === "invoice" ? "Email for invoices" : S.mail || how === "card" ? "Their email, for payment requests" : "Their PayPal email, if you want it handy"}<input type="email" id="b-email" data-bill="email" ${d} value="${esc(b.email || "")}" placeholder="name@example.com" maxlength="200" autocomplete="off"></label>` : ""}</div>
     ${cs.length ? `<div class="needs" style="margin-top:12px">${cs.map(c => `<div class="need"><span><b>${DAYS[c.d.getDay()]} ${c.d.getDate()} ${MONTHS[c.d.getMonth()]}</b>, ${LENGTHS[c.mins] || c.mins + " min"}${(billedOf(s)[bkey(c)] || {}).skip ? "" : ", " + money(+(billedOf(s)[bkey(c)] || {}).amt || amountFor(c))}</span><span class="acts">${state(c)}</span></div>${S.bill === c.key && !own(billedOf(s), bkey(c)) ? billForm(c) : ""}`).join("")}</div>` : ""}
-    <p class="hint">${rateOf(s) ? "" : "Leave the rate empty and kewai stays out of it for " + esc(s.name) + ". "}Only you see this. With a rate set, each class from today on is lined up here and on Today once it's over. ${how === "card" ? "Card payments go through Stripe straight to your bank; kewai never holds the money." : "kewai takes no payment itself."}</p></div>`;
+    <p class="hint">${rateOf(s) ? "" : "Leave the rate empty and kewai stays out of it for " + esc(s.name) + ". "}Only you see this. With a rate set, each class from today on is lined up here and on Home once it's over. ${how === "card" ? "Card payments go through Stripe straight to your bank; kewai never holds the money." : "kewai takes no payment itself."}</p></div>`;
 }
 /* ---------- Money: what to ask for, what is still owed, and what has come in, all in one place ---------- */
 // A new student starts with the tutor's usual rate and way of being paid, when those are set.
@@ -1129,9 +1130,9 @@ const sheetTable = (ls, empty) => `<div class="tbl">${ls.length ? `<div class="t
 function shell(main){
   const v = S.view, cur = k => k === v || (k === "sheets" && v === "lesson") || (k === "students" && (v === "student" || (v === "plan" && S.planFrom === "student"))) || (k === "today" && v === "plan" && S.planFrom !== "student"), due = S.ready ? toWrite().length : 0;
   const nav = (k, label, icon, n, dot) => `<button class="navi" data-act="nav" data-id="${k}"${cur(k) ? ' aria-current="page"' : ""}>${ico(icon)}<span>${label}</span>${dot ? `<span class="dot" role="img" aria-label="${dot} new from students"></span>` : ""}${n ? `<span class="n">${n}</span>` : ""}</button>`;
-  return `<div class="app"><aside class="side"><button class="brand" data-act="nav" data-id="today" aria-label="kewai, go to Today"><img class="logo-img" data-logo src="${window.kewaiAccent ? kewaiAccent.icon(192) : "icons/icon-192.png?v=4"}" alt="" width="28" height="28"><div><b>kewai</b><small>课外 · review sheets</small></div></button>
+  return `<div class="app"><aside class="side"><button class="brand" data-act="nav" data-id="today" aria-label="kewai, go to Home"><img class="logo-img" data-logo src="${window.kewaiAccent ? kewaiAccent.icon(192) : "icons/icon-192.png?v=4"}" alt="" width="28" height="28"><div><b>kewai</b><small>课外 · review sheets</small></div></button>
       <button class="newbtn" data-act="nav" data-id="new">${ico("plus")}<span>New sheet</span><kbd>N</kbd></button>
-      <nav class="nav" aria-label="Main">${nav("today", "Today", "today", due, unreadAll())}${nav("sheets", "Sheets", "sheets", allLessons().filter(l => !l.example).length)}${nav("students", "Students", "students", students().filter(s => !s.example).length, unreadAll())}${nav("money", "Money", "pay", S.ready ? toBill().length : 0)}${nav("import", "Import", "import")}</nav>
+      <nav class="nav" aria-label="Main">${nav("today", "Home", "home", due, unreadAll())}${nav("sheets", "Sheets", "sheets", allLessons().filter(l => !l.example).length)}${nav("students", "Students", "students", students().filter(s => !s.example).length, unreadAll())}${nav("money", "Money", "pay", S.ready ? toBill().length : 0)}${nav("import", "Import", "import")}</nav>
       <div class="foot">${nav("style", "Settings", "style")}<span id="inst" class="inst"></span><span class="saved" id="saved">${esc(savedText)}</span></div></aside>
     <main class="main">${main}</main></div>`;
 }
@@ -1274,7 +1275,7 @@ function viewToday(){
   const now = new Date(), ss = students().filter(s => !s.example),
     // a weekly class that was moved shows once, at its new time, not also as a cancelled row at the old one
     all = classes(0, 7).filter(c => !(c.off && (c.s.extras || []).some(x => x.from === c.date))), due = toWrite().filter(c => c.n < 0);
-  const head = `<div class="ph"><div class="grow"><h1>${DAYS[now.getDay()]}, ${now.getDate()} ${MONTHS[now.getMonth()]}</h1></div><button class="btn sm quiet show-m" data-act="nav" data-id="style" aria-label="Settings">${ico("style")}</button>${portal() && ss.length ? `<button class="btn" data-act="send-pick">Send something</button>` : ""}<button class="btn primary hide-m" data-act="nav" data-id="new">${ico("plus")}New sheet</button></div>`;
+  const head = `<div class="ph"><div class="grow"><p class="eyebrow">Today</p><h1>${DAYS[now.getDay()]}, ${now.getDate()} ${MONTHS[now.getMonth()]}</h1></div><button class="btn sm quiet show-m" data-act="nav" data-id="style" aria-label="Settings">${ico("style")}</button>${portal() && ss.length ? `<button class="btn" data-act="send-pick">Send something</button>` : ""}<button class="btn primary hide-m" data-act="nav" data-id="new">${ico("plus")}New sheet</button></div>`;
   if (!ss.length) return `<div class="page narrow">${head}<div class="card"><h2>Three steps to get going</h2>
       <ol class="steps3"><li><span>Add your students. A name is enough.</span></li><li><span>Give each one their class time, and this page shows your week.</span></li><li><span>After a class, put in your notes and the review sheet is written for you to check.</span></li></ol>
       <div class="actions"><button class="btn primary" data-act="nav" data-id="students">Add a student</button><button class="btn" data-act="nav" data-id="import">Bring in a list</button></div></div></div>`;
@@ -1476,7 +1477,7 @@ function viewPlanClass(){
   const s = docs[S.studentId]; if (!s) return viewStudents();
   const last = lessonsOf(s.id).find(l => !l.prep), ideas = ((last || {}).nextIdeas || []).slice(0, 3), now = new Date();
   const next = classes(0, 90).find(c => c.s.id === s.id && !c.off && c.end > now), busy = S.busy && S.busy.prep === s.id, first = esc(String(s.name || "").trim().split(/\s+/)[0] || "the student");
-  return `<div class="page narrow planpage"><div class="toprow">${S.planFrom === "student" ? `<button class="btn sm quiet" data-act="student" data-id="${s.id}">${ico("back")}${esc(s.name)}</button>` : `<button class="btn sm quiet" data-act="nav" data-id="${S.planFrom === "sheets" ? "sheets" : "today"}">${ico("back")}${S.planFrom === "sheets" ? "Sheets" : "Today"}</button>`}</div>
+  return `<div class="page narrow planpage"><div class="toprow">${S.planFrom === "student" ? `<button class="btn sm quiet" data-act="student" data-id="${s.id}">${ico("back")}${esc(s.name)}</button>` : `<button class="btn sm quiet" data-act="nav" data-id="${S.planFrom === "sheets" ? "sheets" : "today"}">${ico("back")}${S.planFrom === "sheets" ? "Sheets" : "Home"}</button>`}</div>
     <div class="planhead">${ini(s)}<div><h1>Plan ${first}'s class</h1><p>${next ? `${dayLabel(next.d, next.n)} at ${fmtTime(next.start)}, ${LENGTHS[next.mins] || next.mins + " min"}` : "No class booked yet"}${s.levelUnset ? "" : " · " + esc(levelName(s))}</p></div></div>
     <div class="card">${busy ? `${working("Planning the class…")}<p class="hint">This takes about half a minute. The plan opens here as soon as it's ready.</p>` : `
       <label class="f" for="pt">What do you want to cover?</label>
@@ -1600,7 +1601,7 @@ function render(){
   try { draw(); }
   catch (e) { try { console.error(e); } catch (x) {}
     const was = S.view; S.view = "today"; S.confirm = null; S.move = ""; S.addClass = false; S.sendPick = false;
-    try { if (was === "today") throw e; draw(); toast("That page had a problem, so you're back on Today. Nothing was lost."); }
+    try { if (was === "today") throw e; draw(); toast("That page had a problem, so you're back on Home. Nothing was lost."); }
     catch (e2) { $("#app").innerHTML = `<div style="max-width:520px;margin:12vh auto;padding:24px;font:16px/1.5 system-ui,sans-serif"><h1 style="font-size:24px;margin:0 0 8px">Something went wrong</h1><p>Your students and sheets are saved. Reload the page to carry on.</p><p><a href="./" style="display:inline-block;font:inherit;padding:10px 16px;border-radius:8px;border:1px solid #999;background:#fff;color:#111;text-decoration:none">Reload</a></p></div>`; } }
 }
 function draw(){
