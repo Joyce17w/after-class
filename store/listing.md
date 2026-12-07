@@ -177,6 +177,12 @@ Uploaded 4 Dec 2026: six images, 1206 x 2622 (the 6.3-inch iPhone size App Store
 
 To remake them: run the app locally (`PORT=4188 node tools/dev.js`), then `node store/screenshots/capture.js` and `node store/screenshots/compose.js store/screenshots` (they render at 1320 x 2868; resize to 1206 x 2622 with `sips -z 2622 1206`).
 
+Remade and uploaded again on 6 Dec 2026, after the tutor's bar gained Money and Settings moved to a button at the top (only the sixth image changed to the eye).
+
+## App preview (the clip)
+
+Uploaded 6 Dec 2026: three clips (the most the store takes), each just under 30 seconds, 886 x 1920 at 30 frames a second, recorded in the demo space with the app running locally on port 4188 by `node store/preview/clip.js <folder> student|own|tutor`. (One clip covering everything was tried first and was too hurried: the user wanted the energy of a games-console advert, no zooming, pages that stay long enough to read, and taps that land visibly on what they press.) The script resets the demo space first, so every take starts the same. The app runs inside a drawn phone on flat colour blocks (red, ink, green, mustard, cream) with a shape turning behind it; captions are sticker-style labels; scenes change with a slanted mustard block carrying the scene's characters; a sticker-style pointing hand travels to each thing tapped; rings and small stickers point things out. 1, in class (`kewai-preview-1-in-class.mp4`): title, Home, a class sheet, a flashcard and two quiz answers. 2, on your own (`kewai-preview-2-on-your-own.mp4`): adding a word of your own, connecting Duolingo, a question typed and sent. Nothing is sent to Duolingo in the recording: the profile shown (ana_learns, 42-day streak) is made up by the script. 3, the tutor (`kewai-preview-3-tutor.mp4`): that question on Today, a sheet and its Export menu, a student's page, Money, both phones side by side under "Two sides. One class.". All three end on the kewai card. The files are in `store/preview/`.
+
 Decided 2 Dec 2026: iPhone only for now, so no iPad screenshots are needed. iPads can still install it; a proper iPad layout can come later.
 
 ## Risks at review, and what answers them
@@ -200,6 +206,6 @@ Decided 2 Dec 2026: iPhone only for now, so no iPad screenshots are needed. iPad
 - [x] Privacy answers published (4 Dec 2026)
 - [x] App Review notes, contact details and demo sign-in saved (4 Dec 2026)
 - [x] Build 1 attached to version 1.0 (4 Dec 2026)
-- [x] Release set to manual; price Free in all 175 countries; Mac and Vision Pro off (4 Dec 2026)
+- [x] Release set to manual; price Free; Mac and Vision Pro off (4 Dec 2026). Availability: 174 countries. China mainland was taken off on 6 Dec 2026, because Apple asks for a Security Assessment and an AI-content filing there before review; it can be ticked again in Pricing and Availability
 - [ ] Add for Review (submits to Apple)
 - [ ] TestFlight first (decided 3 Dec 2026): Joyce's phone, then students by invitation. Public or unlisted listing later, from the same app record.

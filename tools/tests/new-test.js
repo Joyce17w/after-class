@@ -45,6 +45,31 @@ const cookie = (r) => r.headers.getSetCookie().map((c) => c.split(";")[0]).join(
     let d = await (await ctx.request.get(B + "/api/docs")).json(); ok("a double tap does not delete", (d.docs.find((x) => x.id === "mc").data.slots || []).length === 2, d.docs.find((x) => x.id === "mc"));
     const yes = await p.$('[data-act="slot-del"]'); ok("the confirm button is showing", !!yes); if (yes) { await p.waitForTimeout(700); await yes.click(); await p.waitForTimeout(1500);
       d = await (await ctx.request.get(B + "/api/docs")).json(); ok("the second tap removes it", (d.docs.find((x) => x.id === "mc").data.slots || []).length === 1, d.docs.find((x) => x.id === "mc").data.slots); } }
+  // ---- the time of a class is picked from the app's own list, and what is picked is what is saved
+  await p.goto(B + "/?student=mc&t=1"); await p.waitForTimeout(1500);
+  await p.evaluate(() => { const b = document.querySelector('[data-act="slot-open"]'); if (b) b.click(); }); await p.waitForTimeout(400);
+  const tf = await p.$('select[data-slot="slots"][data-f="time"]'), before = ((await (await ctx.request.get(B + "/api/docs")).json()).docs.find((x) => x.id === "mc").data.slots || [])[0] || {};
+  ok("the time field is a list showing the class's own time", !!tf && !(await p.$('input[type="time"]')) && (await tf.inputValue()) === before.time, { time: before.time, shown: tf && (await tf.inputValue()) });
+  if (tf) { const to = before.time === "18:45" ? "07:15" : "18:45"; await tf.selectOption(to); await p.waitForTimeout(1500);
+    const after = (await (await ctx.request.get(B + "/api/docs")).json()).docs.find((x) => x.id === "mc").data.slots[0];
+    ok("picking another time saves it", after.time === to, after);
+    await p.screenshot({ path: require("path").join(require("os").tmpdir(), "time-list.png") }); }
+  await p.goto(B + "/?t=2#students"); await p.waitForTimeout(1200);
+  await p.evaluate(() => { location.hash = ""; }); await p.goto(B + "/?t=3"); await p.waitForTimeout(1500);
+  const addB = await p.$('[data-act="class-add"]');
+  if (addB) { await addB.click(); await p.waitForTimeout(400); const at = await p.$("select#ac-time");
+    ok("adding a class uses the same list", !!at && (await p.$$eval("#ac-time option", (o) => o.length)) >= 96, !!at); }
+  // ---- each coming class has its own remove button, and what it removes can be put back
+  await p.goto(B + "/?t=4"); await p.waitForTimeout(1500);
+  const bins = await p.$$(".ard");
+  ok("each coming class has a remove button", bins.length > 0, bins.length);
+  if (bins.length) { await p.screenshot({ path: require("path").join(require("os").tmpdir(), "coming-up.png") });
+    const key = await bins[0].getAttribute("data-id"), was = JSON.stringify((await (await ctx.request.get(B + "/api/docs")).json()).docs.find((x) => x.id === key.split("|")[0]).data);
+    await bins[0].click(); await p.waitForTimeout(1500);
+    const then = JSON.stringify((await (await ctx.request.get(B + "/api/docs")).json()).docs.find((x) => x.id === key.split("|")[0]).data);
+    ok("one tap takes that class off and saves it", then !== was && !(await p.$(`.ard[data-id="${key}"]`)));
+    const back = await p.$(`[data-act="class-undo"], .ar.off [data-act="class-open"][data-id="${key}"]`);
+    ok("there is a way to put it back", !!back, key); }
   ok("no page errors", !errs.length, errs);
   await br.close(); console.log(pass + " passed, " + fail + " failed");
 })().catch((e) => { console.error(e); process.exit(1); });

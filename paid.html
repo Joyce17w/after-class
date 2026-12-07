@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#FBF7EE">
+<meta name="robots" content="noindex">
+<link rel="icon" href="icons/icon-192.png?v=4">
+<title>Payment, kewai 课外</title>
+<style>
+:root{--paper:#FBF7EE;--ink:#1A1915;--mut:#6B665B;--line:#E4DCCB;--red:#E8421A}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--paper);color:var(--ink);font:17px/1.6 "Avenir Next","Segoe UI","Helvetica Neue",Arial,"PingFang SC",sans-serif}
+main{max-width:48ch;margin:0 auto;padding:56px 20px 80px}
+h1{font-size:30px;line-height:1.15;margin:0 0 10px;font-weight:600}
+p{margin:0 0 12px}
+.top{font-size:15px;color:var(--mut);margin-bottom:30px}
+.btn{display:inline-block;margin-top:10px;padding:12px 20px;border-radius:12px;background:var(--ink);color:var(--paper);text-decoration:none;font-weight:600}
+[data-s]{display:none}
+</style>
+</head>
+<body>
+<main>
+<p class="top">kewai 课外</p>
+<section data-s="ok"><h1>Thank you!</h1><p>Your payment went through. A receipt is on its way to your email.</p><p>There's nothing else to do.</p></section>
+<section data-s="done"><h1>Already paid</h1><p>This class has already been paid. Thank you!</p></section>
+<section data-s="back"><h1>Not paid yet</h1><p>Nothing was charged. You can pay whenever suits you, with the same link.</p><a class="btn" id="again" href="#">Pay now</a></section>
+<section data-s="gone"><h1>This link has changed</h1><p>The payment link for this class has been replaced or is no longer in use. Nothing was charged. Please reply to your tutor's email and ask for the new one.</p></section>
+<section data-s="error"><h1>Something went wrong</h1><p>Nothing was charged. Please try the link again in a minute. If it still doesn't work, reply to your tutor's email.</p></section>
+</main>
+<script src="paid.js"></script>
+</body>
+</html>

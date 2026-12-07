@@ -3,6 +3,7 @@ const { seedDemo } = require("./_demo");
 const { isDemo, setSpace, demoOn, db, who, setCookie, whichStudent, send, same, ownRequest, isSetUp, ipOf, attempt, live, round, nextRound } = require("./_lib");
 
 module.exports = async (req, res) => {
+  if (req.query && req.query.route === "push") return require("./_tell")(req, res);      // /api/push arrives here (vercel.json): the plan allows twelve functions
   if (!ownRequest(req)) return send(res, 403, { error: "forbidden" });
   if (req.method === "GET") {
     let signedIn = !!who(req);

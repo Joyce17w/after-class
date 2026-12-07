@@ -1,0 +1,115 @@
+// The Money page: one tap asks for payment, what is owed waits in its own list, and what is paid lands in History with the right totals.
+const { chromium } = require(process.env.PLAYWRIGHT || "/Users/joyce17w/Development/fusial-signer-reminders/node_modules/playwright-core");
+const { execSync } = require("child_process"), path = require("path"), os = require("os");
+const B = "http://localhost:4199", ROOT = path.join(__dirname, "../.."), H = { Origin: B };
+const shot = (name) => path.join(os.tmpdir(), "money-" + name + ".png");
+let pass = 0, fail = 0; const ok = (name, cond, extra) => { if (cond) pass++; else { fail++; console.log("  FAIL " + name + (extra !== undefined ? " -> " + JSON.stringify(extra) : "")); } };
+(async () => {
+  execSync(`python3 ${ROOT}/tools/monkey-seed.py | psql "${process.env.DATABASE_URL}" -q`, { stdio: "ignore" });
+  const br = await chromium.launch(), ctx = await br.newContext({ viewport: { width: 1100, height: 900 } }), errs = [];
+  await ctx.request.post(B + "/api/session", { data: { password: process.env.TUTOR_PASSWORD }, headers: H });
+  const all = async () => (await (await ctx.request.get(B + "/api/docs")).json()).docs, doc = async (id) => ((await all()).find((d) => d.id === id) || {}).data;
+  const put = async (id, data) => { const r = await ctx.request.put(B + "/api/docs?id=" + id, { data: { data }, headers: H }); if (r.status() >= 300) throw new Error("put " + id + " " + r.status()); };
+  // Three pays by PayPal with an email on file; Rich pays cash. Both have had classes in the last weeks.
+  const day = (n) => { const d = new Date(Date.now() - n * 864e5); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+  await put("mc", Object.assign(await doc("mc"), { slots: [], skips: [], extras: [{ id: "xa", date: day(3), time: "10:00", mins: 50 }, { id: "xb", date: day(10), time: "10:00", mins: 50 }], bill: { rate: "50", per: "class", how: "paypal", email: "three@example.com", since: day(40) } }));
+  await put("md", Object.assign(await doc("md"), { extras: [{ id: "xc", date: day(2), time: "09:00", mins: 60 }], bill: { rate: "40", per: "class", how: "cash", since: day(40) } }));
+  await put("settings", Object.assign((await doc("settings")) || { kind: "settings" }, { replyTo: "tutor@example.com", paypal: "testname", rate: "60", how: "paypal" }));
+
+  const p = await ctx.newPage(); p.on("pageerror", (e) => errs.push(e.message));
+  await p.goto(B + "/#money"); await p.waitForSelector("#m-ask"); await p.waitForTimeout(1200);
+  const text = async (sel) => p.evaluate((s) => { const e = document.querySelector(s); return e ? e.innerText : ""; }, sel);
+  const asks = await p.$$eval('#m-ask [data-act="money-ask"]', (b) => b.map((x) => x.textContent));
+  ok("every finished class with a rate is listed to request", asks.length === 3, asks);
+  ok("the button says what one tap will do", asks.filter((t) => /^Email request for \$50\.00$/.test(t)).length === 2 && asks.some((t) => /^Got \$40\.00 in cash$/.test(t)), asks);
+  ok("the top line adds up what is still to request", /\$140\.00\s*to request/.test(await text(".stats")), await text(".stats"));
+  await p.screenshot({ path: shot("start"), fullPage: true });
+
+  // one tap emails the request, and the class moves to Waiting
+  await p.click('#m-ask [data-act="money-ask"]:has-text("Email request")'); await p.waitForSelector("#m-wait", { timeout: 8000 }).catch(() => {}); await p.waitForTimeout(800);
+  let mc = await doc("mc"), keys = Object.keys(mc.billed || {});
+  ok("one tap sends the request and marks the class", keys.length === 1 && mc.billed[keys[0]].mail === true && mc.billed[keys[0]].amt === 50, mc.billed);
+  ok("the class is now under Waiting, not To request", /Three/.test(await text("#m-wait")) && (await p.$$('#m-ask [data-act="money-ask"]')).length === 2, await text("#m-wait"));
+  ok("the top line shows it as waiting", /\$50\.00\s*waiting/.test(await text(".stats")), await text(".stats"));
+
+  // a reminder goes once a day
+  await p.click('#m-wait [data-act="money-remind"]'); await p.waitForTimeout(1500);
+  mc = await doc("mc");
+  ok("a reminder is sent and noted", mc.billed[keys[0]].reminded === new Date().toISOString().slice(0, 10) || mc.billed[keys[0]].reminded === day(0), mc.billed[keys[0]]);
+  ok("a second reminder the same day is not offered", await p.$eval('#m-wait [data-act="money-remind"]', (b) => b.disabled));
+  const again = await ctx.request.post(B + "/api/bill", { data: { student: "mc", date: keys[0].slice(0, 10), time: "10:00", xid: keys[0].split("|")[1], remind: true }, headers: H });
+  ok("the server refuses a second reminder the same day", again.status() === 409, again.status());
+  const twice = await ctx.request.post(B + "/api/bill", { data: { student: "mc", date: keys[0].slice(0, 10), time: "10:00", xid: keys[0].split("|")[1] }, headers: H });
+  ok("the server refuses to request the same class twice", twice.status() === 409, twice.status());
+
+  // Paid moves it to History, with the month's total
+  await p.click('#m-wait [data-act="money-paid"]'); await p.waitForTimeout(1500);
+  mc = await doc("mc");
+  ok("Paid is saved with today's date", mc.billed[keys[0]].paid === day(0), mc.billed[keys[0]]);
+  ok("it is listed under History with the month's total", /Three/.test(await text("#m-got")) && /\$50\.00/.test(await text("#m-got .mhead")) && !(await p.$("#m-wait")), await text("#m-got"));
+
+  // cash is paid the moment it is marked
+  await p.click('#m-ask [data-act="money-ask"]:has-text("in cash")'); await p.waitForTimeout(1500);
+  ok("cash goes straight to History", /Rich/.test(await text("#m-got")) && /\$90\.00/.test(await text("#m-got .mhead")) && !(await p.$("#m-wait")), await text("#m-got"));
+  ok("the top line shows this month's total", new RegExp("\\$90\\.00\\s*in ").test(await text(".stats")), await text(".stats"));
+  await p.screenshot({ path: shot("after"), fullPage: true });
+
+  // Not paid puts a request back under Waiting
+  await p.click('#m-got .need:has-text("Three") [data-act="money-unpaid"]'); await p.waitForTimeout(1200);
+  ok("Not paid puts it back under Waiting", /Three/.test(await text("#m-wait")) && !(await doc("mc")).billed[keys[0]].paid);
+
+  // setup lives on the same page, and saves
+  if (!(await p.$(".mset"))) { await p.click('[data-act="money-setup"]'); await p.waitForTimeout(300); }
+  await p.fill('.mrow input[data-bill="rate"][data-sid="mb"]', "35"); await p.waitForTimeout(1500);
+  ok("a rate typed on the Money page is saved for that student", ((await doc("mb")).bill || {}).rate === "35", (await doc("mb")).bill);
+
+  // a new student starts with the usual rate
+  await p.goto(B + "/?m=1#students"); await p.waitForSelector("#qa-name"); await p.fill("#qa-name", "Zed"); await p.click('[data-act="quick-add"]'); await p.waitForTimeout(3500);
+  const zed = (await all()).map((d) => d.data).find((d) => d && d.kind === "student" && d.name === "Zed");
+  ok("a new student starts with the usual rate and way of paying", !!zed && zed.bill && zed.bill.rate === "60" && zed.bill.how === "paypal", zed && zed.bill);
+
+  // the tutor's own wording is what goes out, the pay button is never lost, and the preview shows the same
+  await p.goto(B + "/?m=w#money"); await p.waitForSelector("#m-ask");
+  if (!(await p.$(".mset"))) { await p.click('[data-act="money-setup"]'); await p.waitForTimeout(300); }
+  await p.click('[data-act="money-words"]'); await p.waitForSelector(".mwords textarea");
+  ok("the message box starts with the usual wording", /For our class on \{date\}/.test(await p.inputValue('.mwords textarea[data-set="askMsg"]')));
+  await p.fill('.mwords textarea[data-set="askMsg"]', "Dear {name},\n\nThat was a lovely class on {date} <3\n\n{amount} when you can.\n{me}"); await p.fill('.mwords input[data-set="askSubj"]', "{amount} for {date}"); await p.waitForTimeout(1500);
+  const prev = await text("#mw-prev");
+  ok("the preview shows the tutor's words with the blanks filled in", /Dear \w+,/.test(prev) && /lovely class on \w+day \d+ \w+ <3/.test(prev) && !/\{/.test(prev) && /Pay \$[\d.]+ with PayPal/.test(prev), prev);
+  ok("the wording is saved", /lovely class/.test(((await doc("settings")) || {}).askMsg || ""));
+  const left = Object.keys((await doc("mc")).billed || {}).some((k) => /xb$/.test(k)) ? { date: day(3), xid: "xa" } : { date: day(10), xid: "xb" };
+  const own = await ctx.request.post(B + "/api/bill", { data: { student: "mc", date: left.date, time: "10:00", xid: left.xid }, headers: H }), oj = await own.json().catch(() => ({}));
+  ok("the email goes out in the tutor's words", own.status() === 200 && oj.sent && /^Dear Three,\n\nThat was a lovely class on \w+day \d+ \w+ <3\n\n\$50\.00 when you can\./.test(oj.sent.text) && /^\$50\.00 for \w+day \d+ \w+$/.test(oj.sent.subject), oj.sent || own.status());
+  ok("the pay button is added when the message leaves it out, and nothing typed becomes markup", oj.sent && /paypal\.me\/testname\/50/.test(oj.sent.html) && /&lt;3/.test(oj.sent.html) && !/<3/.test(oj.sent.html) && /paypal\.me\/testname\/50/.test(oj.sent.text), oj.sent && oj.sent.html);
+  await p.click('[data-act="money-words-reset"]'); await p.waitForTimeout(1500);
+  ok("Back to the usual wording clears it", !((await doc("settings")) || {}).askMsg && /For our class on/.test(await text("#mw-prev")), await text("#mw-prev"));
+
+  // a student who is invoiced gets a Mercury invoice in one tap, and it marks itself paid
+  await put("mb", Object.assign(await doc("mb"), { extras: [{ id: "xm", date: day(1), time: "11:00", mins: 50 }], bill: { rate: "35", per: "class", how: "invoice", email: "one@example.com", since: day(40) } }));
+  await p.goto(B + "/?m=2#money"); await p.waitForSelector("#m-ask"); await p.waitForTimeout(1200);
+  const inv = await p.$('#m-ask [data-act="money-ask"]:has-text("Send invoice for $35.00")');
+  ok("an invoiced student's button sends the invoice", !!inv, await p.$$eval('#m-ask [data-act="money-ask"]', (b) => b.map((x) => x.textContent)));
+  if (inv) { await inv.click(); await p.waitForTimeout(2000);
+    const mb = await doc("mb"), k = Object.keys(mb.billed || {})[0];
+    ok("the invoice is sent through Mercury and the class is marked", !!k && mb.billed[k].bank === true && mb.billed[k].amt === 35, mb.billed);
+    ok("it waits under Waiting as an invoice", /One[\s\S]*Invoice sent/.test(await text("#m-wait")), await text("#m-wait"));
+    const dup = await ctx.request.post(B + "/api/bill", { data: { student: "mb", date: day(1), time: "11:00", xid: "xm" }, headers: H });
+    ok("the same class can't be invoiced twice", dup.status() === 409, dup.status());
+    await p.goto(B + "/?m=3#money"); await p.waitForSelector("#m-got"); await p.waitForTimeout(2000);
+    ok("once Mercury says it's paid, it moves to History by itself", /One[\s\S]*by invoice/.test(await text("#m-got")) && !/One/.test(await text("#m-wait")), { got: await text("#m-got"), wait: await text("#m-wait") }); }
+
+  // on a phone: Money is in the bar, and Settings is reached from the top of Today
+  const ph = await br.newContext({ viewport: { width: 400, height: 780 }, deviceScaleFactor: 2 });
+  await ph.request.post(B + "/api/session", { data: { password: process.env.TUTOR_PASSWORD }, headers: H });
+  const q = await ph.newPage(); q.on("pageerror", (e) => errs.push(e.message));
+  await q.goto(B + "/"); await q.waitForTimeout(1500);
+  ok("on a phone Money is in the bottom bar", await q.isVisible('.navi[data-id="money"]'));
+  await q.click('.navi[data-id="money"]'); await q.waitForSelector("#m-ask"); await q.waitForTimeout(500);
+  await q.screenshot({ path: shot("phone"), fullPage: true });
+  const wide = await q.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
+  ok("the Money page fits a phone without sideways scrolling", !wide);
+  await q.click('.ph [data-act="nav"][data-id="style"]'); await q.waitForTimeout(500);
+  ok("Settings opens from the top of the page on a phone", /Settings/.test(await q.evaluate(() => document.querySelector("h1").textContent)));
+  ok("no page errors", errs.length === 0, errs);
+  await br.close(); console.log(pass + " passed, " + fail + " failed"); process.exit(fail ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });

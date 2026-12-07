@@ -358,6 +358,19 @@ function vToday() {
     C.word = `<div class="box"><p class="small mut">Word of the day</p><p class="zh" lang="zh" style="font-size:54px;line-height:1.15">${esc(w.h)}</p><p><span style="color:var(--red)">${esc(w.p)}</span> ${esc(w.m)}</p>${canSay ? `<div><button class="say" data-act="say-word" data-id="${esc(w.say || w.h)}">Listen</button></div>` : ""}</div>`; }
   const P = homePrefs(), nr = D.admin ? [] : newReplies();
   const said = nr.length ? `<div class="box said"><h2>Your tutor replied</h2>${nr.slice(0, 3).map((n) => `<div><p class="small mut">You wrote: ${esc(String(n.text).slice(0, 80))}${String(n.text).length > 80 ? "…" : ""}</p>${replyHtml(n)}</div>`).join("")}<div><button class="btn plain" data-act="replies-seen">OK</button></div></div>` : "";
+  // A first visit, before any sheet or word: a welcome that shows what this page will be, in place of a row of empty boxes.
+  if (!cs.length && !last && !S.custom) { const nz = noZh(), nums = D.student.pinyin === "numbers", py = nums ? kewaiTones("huānyíng") : "huānyíng", who = String(D.student.name || "").trim().split(/\s+/)[0];
+    const n = (zh, d) => `<i aria-hidden="true">${nz ? d : zh}</i>`;
+    return (said ? `<div class="stack">${said}</div>` : "") + `<div class="box due hello"><div class="hw" lang="zh">${nz ? `<b class="py">${esc(py)}</b>` : `<b class="zh">欢迎</b>`}</div>
+        <div class="ht"><p class="small mut">Your first word${nz ? "" : `: <span style="color:var(--red)">${esc(py)}</span>`}, welcome</p><h1>${who ? "Welcome, " + esc(who) : "Welcome"}</h1>
+          <p>This is your own page${D.tutor.brand ? " from " + esc(D.tutor.brand) : " for Mandarin"}. After each class, your sheet and new words land here, ready to pick up where we left off.</p>
+          ${canSay ? `<div><button class="say" data-act="say-word" data-id="欢迎">Listen</button></div>` : ""}</div></div>
+      <div class="stack${C.class ? " home first" : ""}">${C.class || ""}
+        <div class="box"><h2>How it works</h2>
+          <div class="step">${n("一", 1)}<div><b>After each class, a review sheet</b><p class="mut">The words, sentences and notes from that lesson, under Sheets.</p></div></div>
+          <div class="step">${n("二", 2)}<div><b>A few minutes of practice a day</b><p class="mut">Words from your sheets come back here just before you'd forget them.</p></div></div>
+          <div class="step">${n("三", 3)}<div><b>Your own words, too</b><p class="mut">Heard something outside class? Add it and it joins your practice.</p><div style="margin-top:8px"><button class="btn plain" data-act="tab" data-id="mine">Add a word</button></div></div></div></div></div>
+      ${dl ? "" : `<p class="small mut" style="margin-top:16px">Use Duolingo too? <button class="back" style="padding:0;min-height:0;text-decoration:underline;color:inherit" data-act="tab" data-id="mine">Connect it</button> and your streak shows here.</p>`}`; }
   if (S.custom) return head + `<p class="sub">Drag to put your Home in the order you like, and hide what you don't use. It's the same on your phone and your laptop.</p><div class="stack" id="hlist">${P.order.map((k) => { const off = P.hidden.indexOf(k) >= 0;
       return `<div class="box hrow" data-k="${k}" style="${off ? "opacity:.55" : ""}"><button class="grip" aria-label="Move ${HOME[k]}. Drag, or use the up and down arrow keys.">⠿</button><b class="grow">${HOME[k]}</b><button class="btn plain" data-act="home-hide" data-id="${k}" style="min-width:76px">${off ? "Show" : "Hide"}</button></div>`; }).join("")}</div>
     <div style="margin-top:16px"><button class="btn go" data-act="custom">Done</button></div>`;
@@ -456,7 +469,14 @@ function exampleFor(h) {
   const e = EX.find((x) => x.h !== h && x.h.indexOf(h) >= 0);
   return e ? `<span class="ex"><span class="zh" lang="zh">${e.h.split(h).map(esc).join(`<mark>${esc(h)}</mark>`)}</span>${e.m ? `<span>${esc(e.m)}</span>` : ""}</span>` : "";
 }
+let ORDERS = null;                                                             // answers about other word orders, this visit
 const after = (c, right, py) => `<div class="fb ${right ? "ok" : "no"}" role="status"><b>${right ? "Right" : "Not quite"}</b><span><span class="zh" lang="zh">${esc(c.h)}</span>${py !== false && c.p ? ` <span class="p">${esc(c.p)}</span>` : ""}</span><span>${esc(c.m)}</span>${c.tiles ? "" : exampleFor(c.h)}</div><button class="btn go next" id="next" data-act="next">Continue</button>`;
+// When a built sentence differs from the sheet: both orders side by side, and how they differ (or why theirs doesn't work).
+const afterOrder = (c, B) => { const ok = B.res === true, mine = B.picked.map((t) => c.tiles[t]).join(""), py = D.student.pinyin === "all" && c.p;
+  return `<div class="fb ${ok ? "ok" : "no"}" role="status"><b>${ok ? "Also right" : "Not quite"}</b>
+    <span class="mut small">${ok ? "Yours" : "You wrote"}</span><span class="zh" lang="zh">${esc(mine)}</span>
+    <span class="mut small" style="margin-top:6px">${ok ? "On the sheet" : "The sheet has"}</span><span><span class="zh" lang="zh">${esc(c.h)}</span>${py ? ` <span class="p">${esc(c.p)}</span>` : ""}</span><span>${esc(c.m)}</span>
+    ${B.alt.note ? `<span class="ex" style="display:block;margin-top:8px;padding-top:8px;border-top:1px solid rgba(0,0,0,.12)">${esc(B.alt.note)}</span>` : ""}</div><button class="btn go next" id="next" data-act="next">Continue</button>`; };
 // Today's session: a few words at a time, the shakiest first, each asked in the way that suits how well it is known.
 const TODAY = 12;
 function todaysWords() {
@@ -538,6 +558,8 @@ function vPractice() {
     <div class="line" role="group" aria-label="Your sentence">${B.picked.map((ti, k) => `<button class="chip" data-act="unpick" data-id="${k}" lang="zh">${esc(c.tiles[ti])}</button>`).join("")}</div>`;
   if (B.res == null) return h + `<div class="bank">${B.order.map((ti) => { const used = B.picked.indexOf(ti) >= 0; return `<button class="chip${used ? " used" : ""}" data-act="chip" data-id="${ti}" lang="zh"${used ? ' tabindex="-1" aria-hidden="true"' : ""}>${esc(c.tiles[ti])}</button>`; }).join("")}</div>
     <button class="btn go next" data-act="check-build"${B.picked.length < c.tiles.length ? " disabled" : ""}>Check</button>`;
+  if (B.res === "wait") return h + `<div class="fb" role="status"><b>Checking your order…</b><span class="mut small">It's different from the sheet, so kewai is seeing whether it works too.</span></div>`;
+  if (B.alt) return h + `<div class="row" style="margin-top:12px;justify-content:center">${listenBtn()}</div>` + afterOrder(c, B);
   return h + `<div class="row" style="margin-top:12px;justify-content:center">${listenBtn()}</div>` + after(c, B.res, D.student.pinyin === "all");
 }
 function vMine() {
@@ -930,8 +952,15 @@ const ACT = {
   unpick(id) { const B = S.P.b; if (B.res != null) return false; B.picked.splice(+id, 1); },
   "check-build"() {
     const P = S.P, B = P.b, c = P.queue[P.i].c; if (B.res != null || B.picked.length < c.tiles.length) return false;
-    B.res = B.picked.map((t) => c.tiles[t]).join("") === c.tiles.join("");
-    P.seen++; if (B.res) P.ok++; P.log[P.i] = B.res; bump(); keep("progress");
+    const done = (right, alt) => { if (S.P !== P || P.b !== B) return; B.res = right; B.alt = alt || null; P.seen++; if (right) P.ok++; P.log[P.i] = right; bump(); keep("progress"); };
+    const mine = B.picked.map((t) => c.tiles[t]);
+    if (mine.join("") === c.tiles.join("")) return done(true);
+    // A different order can be just as right (明年我们… or 我们明年…), so it is checked, and the difference explained.
+    const key = c.tiles.join("|") + ">" + mine.join("|"); ORDERS = ORDERS || {};
+    if (ORDERS[key]) return done(ORDERS[key].verdict === "ok", ORDERS[key]);
+    B.res = "wait";
+    call("POST", "api/order", { tiles: c.tiles, picked: mine, meaning: c.m }).then((r) => (r.ok ? r.json() : null)).catch(() => null)
+      .then((j) => { if (j && (j.verdict === "ok" || j.verdict === "no")) { ORDERS[key] = j; done(j.verdict === "ok", j); } else done(false); render(); });
   },
   next() {
     const P = S.P;

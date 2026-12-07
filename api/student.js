@@ -12,6 +12,7 @@ const { demoView, spaceOk, isDemo, setSpace, demoOn, feedKey, db, send, who, act
 const { SHAPE, LIMIT, KNOWN, mergeProgress } = require("./_shape");
 
 module.exports = async (req, res) => {
+  if (req.query && req.query.route === "order") return require("./_order")(req, res);      // /api/order arrives here (vercel.json): the plan allows twelve functions
   if (!ownRequest(req)) return send(res, 403, { error: "forbidden" });
   try {
     if (req.method === "POST") {

@@ -71,6 +71,12 @@ const S = { openRow: "", moveAt: "", inbox: {}, calKey: "", move: "", addClass: 
   tryIt: false, imp: { text: "", files: [], forId: null, busy: null, result: null, err: "" }, adding: false, justAdded: null, confirm: null, busy: null, err: "", revise: "", prepTopic: "", textOut: "", focusPath: "" };
 const settings = () => docs.settings || (docs.settings = { kind: "settings", tutorName: "", brand: "", signoff: "", voice: "", lang: "English", accent: "ink" });
 const students = () => Object.values(docs).filter(d => d.kind === "student").sort((a, b) => a.name.localeCompare(b.name));
+// The Sheets page remembers how it was left (whose sheets, grouped how) and which sheets were opened last.
+const SHEETS_KEY = "kewai-sheets";
+const sheetPrefs = () => { try { const o = JSON.parse(localStorage.getItem(SHEETS_KEY) || "{}"); return o && typeof o === "object" ? o : {}; } catch (e) { return {}; } };
+const keepSheetPrefs = patch => { try { localStorage.setItem(SHEETS_KEY, JSON.stringify(Object.assign(sheetPrefs(), patch))); } catch (e) {} };
+const sawSheet = id => { const r = (Array.isArray(sheetPrefs().recent) ? sheetPrefs().recent : []).filter(x => x !== id); r.unshift(id); keepSheetPrefs({ recent: r.slice(0, 8) }); };
+const showWho = () => requestAnimationFrame(() => { const el = document.querySelector('.whos [aria-pressed="true"]'); if (el) el.parentNode.scrollLeft = Math.max(0, el.offsetLeft - el.parentNode.offsetLeft - 60); });      // the chosen name is never off to the side
 const allLessons = () => Object.values(docs).filter(d => d.kind === "lesson").sort((a, b) => (b.date + b.id).localeCompare(a.date + a.id));
 const lessonsOf = sid => allLessons().filter(d => d.studentId === sid);
 const studentOf = l => docs[l.studentId] || { id: "", name: "", level: (l.guess && l.guess.level) || "hsk1", script: (l.guess && l.guess.script) || "simplified", pinyin: "all", lang: "", memory: [] };
@@ -168,7 +174,9 @@ async function load(){
   S.ready = true; render();
   if (portal()) {
     const get = u => net(u).then(r => (r.ok ? r.json() : null)).catch(() => null);
-    get("api/bill").then(b => { if (b && b.on) { S.mail = true; renderSoon(); } });
+    get("api/bill").then(b => { if (b && (b.on || b.mercury)) { S.mail = !!b.on; S.merc = !!b.mercury; renderSoon(); }
+      if (b && b.mercury) get("api/bill?paid=1").then(p => { if (p && p.paid) { S.bankPaid = p.paid; renderSoon(); } }); });
+    get("api/pay").then(p => { if (p && p.on) { S.card = true; S.paid = p.paid || {}; renderSoon(); } });
     Promise.all([get("api/invite?student=_all"), get("api/calendar?link=1")]).then(([a, c]) => { if (a && a.notes) S.inbox = a.notes; if (c && c.k) S.calKey = c.k; renderSoon(); });
   }
 }
@@ -214,7 +222,9 @@ function studentLine(s, words){
   const k = knownWords(s.id, null).slice(-words);
   return ["- " + s.name + " | level " + (s.levelUnset ? "not set yet" : s.level) + " | " + (s.script === "traditional" ? "traditional" : "simplified") + " characters | explain in " + (s.lang || settings().lang || "English")
     + (noZh(s) ? " | DOES NOT READ CHARACTERS: learns by sound from pinyin" + (s.pinyin === "numbers" ? " written with tone numbers (si1ji1, neutral tone 0)" : "") + ". Still fill in every hanzi field (they are kept for the audio and never shown), but anywhere else you write Chinese for this student to read (note, explanations, practice questions and answers, homework) write it in pinyin" + (s.pinyin === "numbers" ? " with a tone number after each syllable, 0 for neutral" : " with tone marks") + ", never in characters. No exercises about reading or writing characters." : ""),
-    s.about ? "  About: " + s.about : "", (s.memory && s.memory.length) ? "  Remembered from earlier classes: " + s.memory.join("; ") : "",
+    s.about ? "  About: " + s.about : "",
+    (s.likes && s.likes.length) ? "  Material this student asked for, from examples they sent. Include it on every sheet, made from this class's words, in whichever section fits (a sentence cut into labelled parts goes in builds, a kind of question goes in practice): " + s.likes.join(" | ") : "",
+    (s.memory && s.memory.length) ? "  Remembered from earlier classes: " + s.memory.join("; ") : "",
     "  Words already taught: " + (k.length ? k.join(" ") : "(none recorded)")].filter(Boolean).join("\n");
 }
 const SHAPE = `{"student":{"name":"","isNew":false,"level":"one of: new, hsk1, hsk2, hsk3, hsk4, hsk5, heritage","script":"simplified or traditional"},
@@ -451,7 +461,7 @@ async function make(){
     if (name && (isTutor(name) || !mentions(seen, name))) name = "";
     if (!s && name) s = students().find(x => !x.example && x.name.toLowerCase() === name.toLowerCase());
     if (!s && name) { dropExample(); isNew = true;
-      s = docs[newId("s")] = { kind: "student", name, level: guess.level, script: guess.script, pinyin: PY_DEFAULT[guess.level], lang: settings().lang || "English", about: "", memory: [] };
+      s = docs[newId("s")] = usualBill({ kind: "student", name, level: guess.level, script: guess.script, pinyin: PY_DEFAULT[guess.level], lang: settings().lang || "English", about: "", memory: [] });
       s.id = Object.keys(docs).find(k => docs[k] === s); save(s.id); }
     if (!s || !s.example) dropExample();
     if (s && s.levelUnset) { s.level = guess.level; if (!s.pinyinSet) s.pinyin = PY_DEFAULT[s.level]; delete s.levelUnset; save(s.id); }
@@ -463,7 +473,7 @@ async function make(){
     docs[l.id] = l; save(l.id);
     if (s) remember(s, out.learned);
     S.photos.forEach(p => URL.revokeObjectURL(p.url));
-    S.box = ""; S.photos = []; S.forId = null; S.forDate = ""; S.lessonId = l.id; S.view = "lesson"; S.tryIt = false;
+    sawSheet(l.id); S.box = ""; S.photos = []; S.forId = null; S.forDate = ""; S.lessonId = l.id; S.view = "lesson"; S.tryIt = false;
   } catch (e) { fail(e); }
   S.busy = null; render(); if (S.view === "lesson") window.scrollTo(0, 0);
 }
@@ -501,6 +511,25 @@ async function shrinkImg(f){
     blob = await new Promise(r => c.toBlob(r, "image/jpeg", 0.85)); } catch (e) {}
   if (!blob && /jpeg|png|webp/.test(f.type)) blob = f;
   return blob;
+}
+// A picture a student sent as "more like this": read once into a short description of the kind of material, which
+// is kept on their profile (the picture is not) and goes into every later draft for them.
+async function addLike(files){
+  const s = docs[S.studentId], f = files.find(x => /^image\//.test(x.type)); if (!s || !f || S.likeBusy) return;
+  if (!sample) { S.likeErr = NOAI; render(); return; }
+  S.likeErr = ""; S.likeBusy = true; render();
+  try {
+    const blob = await shrinkImg(f); if (!blob) throw { code: "image_rejected" };
+    const out = await sample.json(`A student of Mandarin sent their tutor this picture as an example of the kind of exercise or study material they would like on their review sheets.
+In one or two plain sentences, describe the kind of material and how it is laid out, so that more like it can be made from other words: what it shows, how it is arranged, what is labelled.
+Describe the format, not this example's own words or sentence. Write in English with no Chinese characters, no dashes, no semicolons.
+If the picture is not study material at all, leave kind empty.
+Reply with only JSON: {"kind":""}`, { images: [blob], cache: false }) || {};
+    const kind = scrub(out.kind).slice(0, 300);
+    if (!kind) S.likeErr = "Couldn't tell what kind of material that is. Type it in a few words instead.";
+    else { s.likes = (s.likes || []).concat(kind).slice(-8); save(s.id); }
+  } catch (e) { S.likeErr = e && e.code === "image_rejected" ? "Couldn't open that picture. Try a JPEG or PNG." : (e && ERR[e.code]) || "Couldn't read that example. Try again."; }
+  S.likeBusy = false; render();
 }
 async function addPhotos(files){
   for (const f of files) {
@@ -571,7 +600,7 @@ function convertPrompt(text, s){
 function makeStudent(name, level, script, about, extra){
   const id = newId("s"), known = !!LEVELS[level]; level = known ? level : "hsk1"; extra = extra || {};
   docs[id] = { id, kind: "student", name, level, script: script === "traditional" ? "traditional" : "simplified", pinyin: PINYIN[extra.pinyin] ? extra.pinyin : PY_DEFAULT[level],
-    lang: extra.lang || settings().lang || "English", about: about || "", memory: [] };
+    lang: extra.lang || settings().lang || "English", about: about || "", memory: [] }; usualBill(docs[id]);
   if (PINYIN[extra.pinyin]) docs[id].pinyinSet = true;
   if (extra.unsetOk && !known) docs[id].levelUnset = true;
   save(id); return docs[id];
@@ -875,6 +904,11 @@ const ICON = { clock: '<circle cx="8" cy="8" r="5.500"/><path d="M8 5v3l2 1.500"
 const ico = n => `<svg class="i" viewBox="0 0 16 16" aria-hidden="true">${ICON[n]}</svg>`;
 /* ---------- schedule: weekly class times and one-off classes, kept on each student ---------- */
 const pad2 = n => String(n).padStart(2, "0");
+// A time field as a plain list in quarter hours (a time already set to something else stays in the list), in place of the browser's own clock pop-up.
+const timeSel = (attrs, cur) => { const want = /^\d\d:\d\d$/.test(cur || "") ? cur : "", all = []; for (let m = 0; m < 1440; m += 15) all.push(pad2(Math.floor(m / 60)) + ":" + pad2(m % 60));
+  if (want && !all.includes(want)) { all.push(want); all.sort(); }
+  const say = t => { const h = +t.slice(0, 2); return ((h + 11) % 12 + 1) + ":" + t.slice(3) + (h < 12 ? " AM" : " PM"); };
+  return `<select ${attrs}>${want ? "" : `<option value="" selected>Choose</option>`}${all.map(t => `<option value="${t}"${t === want ? " selected" : ""}>${say(t)}</option>`).join("")}</select>`; };
 const isoDay = d => d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate());
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const LENGTHS = { 30: "30 min", 45: "45 min", 50: "50 min", 60: "1 hour", 90: "1½ hours", 120: "2 hours" };
@@ -941,11 +975,15 @@ const billLine = c => (String(settings().billWhat || "").trim() || "Mandarin cla
 const billable = sid => classes(-45, 0).filter(c => (!sid || c.s.id === sid) && !c.off && c.end < new Date() && rateOf(c.s) && billOf(c.s).since && c.date >= billOf(c.s).since);
 const toBill = () => billable().filter(c => !own(billedOf(c.s), bkey(c)));
 // How each student pays: an emailed invoice, PayPal, cash, or something else. It decides what the tutor is handed after a class.
-const HOWS = { invoice: "Invoice by email", paypal: "PayPal", cash: "Cash", other: "Another way" };
+const HOWS = { invoice: "Invoice I send (Mercury, etc.)", card: "Apple Pay or card", paypal: "PayPal", cash: "Cash", other: "Another way" };
 const howOf = s => (own(HOWS, billOf(s).how) ? billOf(s).how : "invoice");
-const HOW_DO = { invoice: "Invoice", paypal: "PayPal", cash: "Cash", other: "Payment" };
-const HOW_DONE = { invoice: "Invoiced", paypal: "Requested", cash: "Paid", other: "Paid" };
-const HOW_MARK = { invoice: "Mark as invoiced", paypal: "Mark as requested", cash: "Mark as paid", other: "Mark as paid" };
+const HOW_DO = { invoice: "Invoice", card: "Pay link", paypal: "PayPal", cash: "Cash", other: "Payment" };
+const HOW_DONE = { invoice: "Invoiced", card: "Pay link sent", paypal: "Requested", cash: "Paid", other: "Paid" };
+const HOW_MARK = { invoice: "Mark as invoiced", card: "Mark as sent", paypal: "Mark as requested", cash: "Mark as paid", other: "Mark as paid" };
+// Apple Pay and card: kewai's server makes a link to Stripe's payment page, and Stripe pays out to the bank set there (Mercury).
+// It is in dollars only. S.paid holds what Stripe has confirmed, by "<student>|<class>".
+const cardUsd = () => { const c = String(settings().cur || "").trim(); return !c || c === "$" || /^usd$/i.test(c); };
+const paidBy = (s, c) => (S.paid || {})[s.id + "|" + bkey(c)] || null;
 const paypalName = () => { const m = /^(?:(?:https?:\/\/)?(?:www\.)?paypal\.me\/)?@?([A-Za-z0-9]{1,20})\/?$/i.exec(String(settings().paypal || "").trim()); return m ? m[1] : ""; };
 // The message a student gets when the tutor asks for payment: short, with the PayPal link when there is one.
 const billNote = c => { const pp = paypalName(), amt = amountFor(c), first = String(c.s.name || "").trim().split(/\s+/)[0];
@@ -954,25 +992,96 @@ function billForm(c){
   const b = billOf(c.s), how = howOf(c.s), u = how === "invoice" ? invUrl() : "", email = String(b.email || "").trim(), amt = amountFor(c), pp = how === "paypal" ? paypalName() : "";
   const line = (label, val, can) => `<div class="bl"><span class="hint">${label}</span><b>${esc(val)}</b>${can ? `<button class="btn sm quiet" data-act="bill-copy" data-id="${esc(val)}">Copy</button>` : ""}</div>`;
   // kewai can email the request itself when the server is set up for it, the student has an email, and replies have somewhere to go.
-  const byMail = S.mail && (how === "paypal" || how === "other"), canMail = byMail && !!email && !!String(settings().replyTo || "").trim();
+  const card = how === "card", cardOk = card && S.card && cardUsd();
+  const byMail = S.mail && (how === "paypal" || how === "other" || cardOk), canMail = byMail && !!email && !!String(settings().replyTo || "").trim();
   return `<div class="addc">${how === "invoice" || ((how === "paypal" || byMail) && email) ? line("Send to", email || "No email yet", !!email) : ""}${line("Amount", money(amt), how !== "cash")}${how === "cash" ? "" : line("For", billLine(c), true)}${pp ? line("Link", "https://paypal.me/" + pp + "/" + amt, true) : ""}
     ${how === "invoice" && !email ? `<p class="hint">Add ${esc(c.s.name)}'s email on their page, under Getting paid.</p>` : ""}
     ${how === "invoice" && !u ? `<p class="hint">Add the address of your invoicing page in Settings, and a button here opens it.</p>` : ""}
     ${byMail && !canMail ? `<p class="hint">To have kewai email this for you: ${email ? "" : "add " + esc(c.s.name) + "'s email on their page"}${email || String(settings().replyTo || "").trim() ? "" : ", and "}${String(settings().replyTo || "").trim() ? "" : "add your own email in Settings, so replies reach you"}.</p>` : ""}
-    ${canMail ? `<p class="hint">Email it sends ${esc(c.s.name)} the amount${pp ? " and the PayPal link" : ""} from kewai, with replies going to you.</p>` : how === "paypal" ? `<p class="hint">${pp ? "Send writes the message with that link for you; you choose where it goes. The link opens PayPal with the amount filled in." : "Add your PayPal.me name in Settings and the message carries a ready-made payment link."}</p>` : ""}
-    <div class="actions">${u ? `<a class="btn sm primary" href="${esc(u)}" target="_blank" rel="noopener noreferrer">Open ${esc(invHost() || "invoicing")}</a>` : ""}${canMail ? `<button class="btn sm primary" data-act="bill-mail" data-id="${c.key}"${S.mailing === c.key ? " disabled" : ""}>${S.mailing === c.key ? "Sending…" : "Email it to " + esc(c.s.name)}</button>` : ""}${how === "paypal" ? `<button class="btn sm${canMail ? "" : " primary"}" data-act="bill-send" data-id="${c.key}">${canMail ? "Send another way" : "Send to " + esc(c.s.name)}</button>` : ""}<button class="btn sm${u || how === "paypal" || canMail ? "" : " primary"}" data-act="bill-done" data-id="${c.key}">${HOW_MARK[how]}</button><button class="btn sm quiet" data-act="bill-skip" data-id="${c.key}">No charge for this class</button><button class="btn sm quiet" data-act="bill-open" data-id="${c.key}">Close</button></div></div>`;
+    ${card && !S.card ? `<p class="hint">Apple Pay and card payments aren't switched on for kewai yet, so there's no link to send. Mark it by hand for now.</p>` : card && !cardUsd() ? `<p class="hint">Card links are in US dollars, and your currency in Settings isn't $.</p>` : ""}
+    ${canMail ? `<p class="hint">Email it sends ${esc(c.s.name)} the amount${pp ? " and the PayPal link" : cardOk ? " and a link to pay with Apple Pay or a card" : ""} from kewai, with replies going to you.${cardOk ? " When they pay, the class shows as paid here." : ""}</p>` : cardOk ? `<p class="hint">Send writes the message with a link to pay with Apple Pay or a card. When they pay, the class shows as paid here and the money goes to your bank.</p>` : how === "paypal" ? `<p class="hint">${pp ? "Send writes the message with that link for you; you choose where it goes. The link opens PayPal with the amount filled in." : "Add your PayPal.me name in Settings and the message carries a ready-made payment link."}</p>` : ""}
+    <div class="actions">${u ? `<a class="btn sm primary" href="${esc(u)}" target="_blank" rel="noopener noreferrer">Open ${esc(invHost() || "invoicing")}</a>` : ""}${canMail ? `<button class="btn sm primary" data-act="bill-mail" data-id="${c.key}"${S.mailing === c.key ? " disabled" : ""}>${S.mailing === c.key ? "Sending…" : "Email it to " + esc(c.s.name)}</button>` : ""}${how === "paypal" ? `<button class="btn sm${canMail ? "" : " primary"}" data-act="bill-send" data-id="${c.key}">${canMail ? "Send another way" : "Send to " + esc(c.s.name)}</button>` : ""}${cardOk ? `<button class="btn sm${canMail ? "" : " primary"}" data-act="card-send" data-id="${c.key}"${S.linking === c.key ? " disabled" : ""}>${S.linking === c.key ? "Making the link…" : canMail ? "Send another way" : "Send pay link to " + esc(c.s.name)}</button>` : ""}<button class="btn sm${u || how === "paypal" || canMail || cardOk ? "" : " primary"}" data-act="bill-done" data-id="${c.key}">${HOW_MARK[how]}</button><button class="btn sm quiet" data-act="bill-skip" data-id="${c.key}">No charge for this class</button><button class="btn sm quiet" data-act="bill-open" data-id="${c.key}">Close</button></div></div>`;
 }
 function billCard(s){
   const b = billOf(s), how = howOf(s), d = `data-sid="${s.id}"`, cs = billable(s.id).reverse();
   const state = c => { const r = billedOf(s)[bkey(c)]; return !r ? `<button class="btn sm${S.bill === c.key ? "" : " primary"}" data-act="bill-open" data-id="${c.key}">${S.bill === c.key ? "Close" : HOW_DO[how]}</button>`
+    : paidBy(s, c) && !r.skip ? `<span class="hint">Paid by card ${esc(fmtDate(paidBy(s, c).at))}</span>`
     : `<span class="hint">${r.skip ? "No charge" : (HOW_DONE[r.how] || "Invoiced") + " " + esc(fmtDate(r.on))}</span><button class="btn sm quiet" data-act="bill-undo" data-id="${c.key}">Undo</button>`; };
   return `<div class="card" id="billing"><h2>Getting paid</h2>
     <div class="row"><label class="f">How ${esc(s.name)} pays<select id="b-how" data-bill="how" ${d}>${opts(HOWS, how)}</select></label>
       <label class="f">Rate<input id="b-rate" data-bill="rate" ${d} inputmode="decimal" value="${esc(b.rate || "")}" placeholder="50" maxlength="10" autocomplete="off"></label>
       <label class="f">Charged<select id="b-per" data-bill="per" ${d}><option value="class"${b.per === "hour" ? "" : " selected"}>Per class</option><option value="hour"${b.per === "hour" ? " selected" : ""}>Per hour</option></select></label>
-      ${how === "invoice" || how === "paypal" || (how === "other" && S.mail) ? `<label class="f">${how === "invoice" ? "Email for invoices" : S.mail ? "Their email, for payment requests" : "Their PayPal email, if you want it handy"}<input type="email" id="b-email" data-bill="email" ${d} value="${esc(b.email || "")}" placeholder="name@example.com" maxlength="200" autocomplete="off"></label>` : ""}</div>
+      ${how === "invoice" || how === "paypal" || how === "card" || (how === "other" && S.mail) ? `<label class="f">${how === "invoice" ? "Email for invoices" : S.mail || how === "card" ? "Their email, for payment requests" : "Their PayPal email, if you want it handy"}<input type="email" id="b-email" data-bill="email" ${d} value="${esc(b.email || "")}" placeholder="name@example.com" maxlength="200" autocomplete="off"></label>` : ""}</div>
     ${cs.length ? `<div class="needs" style="margin-top:12px">${cs.map(c => `<div class="need"><span><b>${DAYS[c.d.getDay()]} ${c.d.getDate()} ${MONTHS[c.d.getMonth()]}</b>, ${LENGTHS[c.mins] || c.mins + " min"}${(billedOf(s)[bkey(c)] || {}).skip ? "" : ", " + money(+(billedOf(s)[bkey(c)] || {}).amt || amountFor(c))}</span><span class="acts">${state(c)}</span></div>${S.bill === c.key && !own(billedOf(s), bkey(c)) ? billForm(c) : ""}`).join("")}</div>` : ""}
-    <p class="hint">${rateOf(s) ? "" : "Leave the rate empty and kewai stays out of it for " + esc(s.name) + ". "}Only you see this. With a rate set, each class from today on is lined up here and on Today once it's over. kewai sends nothing itself and takes no payment.</p></div>`;
+    <p class="hint">${rateOf(s) ? "" : "Leave the rate empty and kewai stays out of it for " + esc(s.name) + ". "}Only you see this. With a rate set, each class from today on is lined up here and on Today once it's over. ${how === "card" ? "Card payments go through Stripe straight to your bank; kewai never holds the money." : "kewai takes no payment itself."}</p></div>`;
+}
+/* ---------- Money: what to ask for, what is still owed, and what has come in, all in one place ---------- */
+// A new student starts with the tutor's usual rate and way of being paid, when those are set.
+const usualBill = s => { const st = settings(), r = amountOf(st.rate); if (s && !s.bill && Number.isFinite(r) && r > 0) s.bill = { rate: String(st.rate).replace(/[^0-9.,]/g, "").slice(0, 10), per: "class", how: own(HOWS, st.how) ? st.how : "paypal", since: today() }; return s; };
+// Whether kewai's server can email this student's request itself.
+const bankFor = s => !!S.merc && howOf(s) === "invoice" && cardUsd() && !!String(billOf(s).email || "").trim();
+const canMailFor = s => { const how = howOf(s); if (bankFor(s)) return true; return !!S.mail && how !== "cash" && (how !== "card" || (S.card && cardUsd())) && !(how === "invoice" && invUrl()) && !!String(billOf(s).email || "").trim() && !!String(settings().replyTo || "").trim(); };
+// The day a billed class was paid, or "" while it is still owed. Cash counts as paid when it is marked; a card payment when Stripe says so.
+const paidOn = (s, k, r) => { if (!isObj(r) || r.skip) return ""; const card = (S.paid || {})[s.id + "|" + k] || (S.bankPaid || {})[s.id + "|" + k]; return card ? String(card.at || r.on || "") : r.paid ? String(r.paid) : r.how === "cash" || (r.how === "other" && !r.mail) ? String(r.on || "") : ""; };
+const ledger = () => { const out = []; students().filter(s => !s.example).forEach(s => Object.keys(billedOf(s)).forEach(k => { const r = s.billed[k]; if (!isObj(r) || r.skip) return; out.push({ s, k, r, id: s.id + " " + k, date: k.slice(0, 10), amt: +r.amt || 0, paid: paidOn(s, k, r) }); })); return out; };
+const askWord = c => { const s = c.s, how = howOf(s), a = money(amountFor(c)); return how === "cash" ? "Got " + a + " in cash" : bankFor(s) ? "Send invoice for " + a : canMailFor(s) ? "Email request for " + a : how === "card" && S.card && cardUsd() ? "Send pay link for " + a : how === "paypal" ? "Send request for " + a : how === "invoice" ? (invUrl() ? "Invoice " + a + " in " + (invHost() || "your invoicing page") : "Invoice " + a) : "Mark " + a + " paid"; };
+const daysAgo = iso => { const n = Math.round((Date.parse(today() + "T00:00:00Z") - Date.parse(iso + "T00:00:00Z")) / 864e5); return !(n >= 0) ? "" : n === 0 ? "today" : n === 1 ? "yesterday" : n + " days ago"; };
+const shortDay = iso => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || ""); return m ? DAYS[new Date(+m[1], +m[2] - 1, +m[3]).getDay()].slice(0, 3) + " " + (+m[3]) + " " + MONTHS[+m[2] - 1].slice(0, 3) : ""; };
+function viewMoney(){
+  const ss = students().filter(s => !s.example), st = settings(), ask = toBill().sort((a, b) => a.start - b.start), all = ledger();
+  const waiting = all.filter(x => !x.paid).sort((a, b) => String(a.r.on).localeCompare(String(b.r.on))), got = all.filter(x => x.paid).sort((a, b) => b.paid.localeCompare(a.paid) || b.date.localeCompare(a.date));
+  const sum = xs => xs.reduce((n, x) => n + x.amt, 0), ym = today().slice(0, 7), anyRate = ss.some(rateOf);
+  const needMe = (S.mail && !String(st.replyTo || "").trim()) || (ss.some(s => rateOf(s) && howOf(s) === "paypal") && !paypalName());
+  const setOpen = S.mSetup === undefined ? !anyRate || needMe : S.mSetup;
+  const stat = (n, label, sub) => `<div class="stat"><b>${n}</b><span>${label}</span>${sub ? `<small>${sub}</small>` : ""}</div>`;
+  const lack = s => { const how = howOf(s); return how === "cash" || String(billOf(s).email || "").trim() || !(S.mail || how === "invoice") ? "" : "Add " + esc(s.name) + "'s email below and kewai emails this for you."; };
+  const askRow = c => { const busy = S.mailing === c.key || S.linking === c.key, open = S.bill === c.key;
+    return `<div class="need"><span><b>${esc(c.s.name)}</b><br><span class="hint">${shortDay(c.date)}, ${LENGTHS[c.mins] || c.mins + " min"}</span></span><span class="acts"><button class="btn sm primary" data-act="money-ask" data-id="${c.key}"${busy ? " disabled" : ""}>${busy ? "Sending…" : esc(askWord(c))}</button><button class="btn sm quiet" data-act="bill-open" data-id="${c.key}" aria-expanded="${open}">${open ? "Close" : "More"}</button></span></div>${!open && lack(c.s) ? `<p class="hint" style="margin:-4px 0 8px">${lack(c.s)}</p>` : ""}${open ? billForm(c) : ""}`; };
+  const waitRow = x => `<div class="need"><span><b>${esc(x.s.name)}</b>, ${money(x.amt)}<br><span class="hint">Class on ${shortDay(x.date)}. ${x.r.bank ? "Invoice sent" : x.r.mail ? "Emailed" : x.r.how === "invoice" ? "Invoiced" : x.r.how === "card" ? "Pay link sent" : "Requested"} ${daysAgo(String(x.r.on || ""))}${x.r.reminded ? ", reminded " + daysAgo(String(x.r.reminded)) : ""}.</span></span><span class="acts"><button class="btn sm primary" data-act="money-paid" data-id="${esc(x.id)}">Paid</button><button class="btn sm" data-act="money-remind" data-id="${esc(x.id)}"${S.reminding === x.id || x.r.reminded === today() ? " disabled" : ""}>${S.reminding === x.id ? "Sending…" : "Remind"}</button><button class="btn sm quiet" data-act="money-undo" data-id="${esc(x.id)}">Undo</button></span></div>`;
+  const who = S.mWho && docs[S.mWho] ? S.mWho : "", shown = got.filter(x => !who || x.s.id === who), months = [...new Set(shown.map(x => x.paid.slice(0, 7)))], cap = S.mAll ? months : months.slice(0, 3);
+  const HOW_BY = { invoice: "invoice", card: "card", paypal: "PayPal", cash: "cash", other: "" };
+  const gotRow = x => `<div class="need"><span><b>${esc(x.s.name)}</b>, ${money(x.amt)}<br><span class="hint">Paid ${shortDay(x.paid)}${HOW_BY[x.r.how] ? " by " + HOW_BY[x.r.how] : ""}, for the class on ${shortDay(x.date)}.</span></span>${(S.paid || {})[x.s.id + "|" + x.k] || (S.bankPaid || {})[x.s.id + "|" + x.k] ? "" : `<span class="acts"><button class="btn sm quiet" data-act="money-unpaid" data-id="${esc(x.id)}">Not paid</button></span>`}</div>`;
+  const people = [...new Set(got.map(x => x.s.id))];
+  const setRowFor = s => { const b = billOf(s), how = howOf(s), d = `data-sid="${s.id}"`;
+    return `<div class="mrow"><b>${esc(s.name)}</b><select data-bill="how" ${d} aria-label="How ${esc(s.name)} pays">${opts(HOWS, how)}</select><input data-bill="rate" ${d} inputmode="decimal" value="${esc(b.rate || "")}" placeholder="${esc(String(st.rate || "Rate"))}" maxlength="10" autocomplete="off" aria-label="${esc(s.name)}'s rate"><input type="email" data-bill="email" ${d} value="${esc(b.email || "")}" placeholder="Their email" maxlength="200" autocomplete="off" aria-label="${esc(s.name)}'s email"></div>`; };
+  return `<div class="page narrow"><div class="ph"><div class="grow"><h1>Money</h1></div><button class="btn sm quiet show-m" data-act="nav" data-id="style" aria-label="Settings">${ico("style")}</button></div>
+    <div class="stats">${stat(money(sum(ask.map(c => ({ amt: amountFor(c) })))), "to request", ask.length ? ask.length + (ask.length === 1 ? " class" : " classes") : "")}${stat(money(sum(waiting)), "waiting", waiting.length ? waiting.length + (waiting.length === 1 ? " request" : " requests") : "")}${stat(money(sum(got.filter(x => x.paid.slice(0, 7) === ym))), "in " + MONTHS[+ym.slice(5) - 1], "")}</div>
+    <div class="card" id="m-ask"><h2>To request</h2>${ask.length ? `<div class="needs">${ask.map(askRow).join("")}</div>` : `<p class="hint">${anyRate ? "Nothing to ask for. A class shows up here as soon as it's over." : "Give a student a rate below, and each class shows up here as soon as it's over."}</p>`}</div>
+    ${waiting.length ? `<div class="card" id="m-wait"><div style="display:flex;align-items:center;gap:10px"><h2 class="grow">Waiting</h2>${waiting.length > 2 ? sureBtn("allpaid", "money-allpaid", "", "All paid", "Yes, mark all " + waiting.length + " paid") : ""}</div><div class="needs">${waiting.map(waitRow).join("")}</div><p class="hint">Tap Paid when the money arrives${S.card || S.merc ? "; " + (S.merc ? "Mercury invoices" : "card payments") + " mark themselves" : ""}.</p></div>` : ""}
+    <div class="card" id="m-got"><h2>History</h2>${people.length > 1 ? `<div class="whos" role="group" aria-label="Whose payments">${[["", "All"]].concat(people.map(id => [id, docs[id].name])).map(p => `<button class="pick" data-act="money-who" data-id="${p[0]}" aria-pressed="${who === p[0]}">${esc(p[1])}</button>`).join("")}</div>` : ""}
+      ${shown.length ? cap.map(m => { const xs = shown.filter(x => x.paid.slice(0, 7) === m); return `<div class="mhead"><b>${MONTHS[+m.slice(5) - 1]} ${m.slice(0, 4)}</b><span>${money(sum(xs))}</span></div><div class="needs">${xs.map(gotRow).join("")}</div>`; }).join("") + (months.length > cap.length ? `<div class="actions"><button class="btn sm quiet" data-act="money-all">Show ${months.length - cap.length} earlier ${months.length - cap.length === 1 ? "month" : "months"}</button></div>` : "") : `<p class="hint">Nothing paid yet. Payments are listed here by month once they're marked paid.</p>`}</div>
+    <div class="card" id="m-set"><button class="arh" data-act="money-setup" data-id="${setOpen ? 1 : 0}" aria-expanded="${setOpen}" style="padding:0"><span class="m"><b>Rates and how they pay</b><span>${anyRate ? ss.filter(rateOf).length + " of " + ss.length + " students have a rate" : "Set this once"}</span></span>${ico("chev")}</button>
+      ${setOpen ? `<div class="row">${S.mail ? `<label class="f">Your email, for their replies<input type="email" data-set="replyTo" value="${esc(st.replyTo || "")}" placeholder="you@example.com" maxlength="200" autocomplete="email"></label>` : ""}<label class="f">Your PayPal.me name<input data-set="paypal" value="${esc(st.paypal || "")}" placeholder="paypal.me/yourname" maxlength="60" autocomplete="off"></label><label class="f">Your usual rate<input data-set="rate" inputmode="decimal" value="${esc(st.rate || "")}" placeholder="50" maxlength="10" autocomplete="off"></label><label class="f">Usually paid by<select data-set="how">${opts(HOWS, own(HOWS, st.how) ? st.how : "paypal")}</select></label>${S.merc ? `<label class="f">Invoices due after<select data-set="invDays">${opts({ 0: "On receipt", 7: "7 days", 14: "14 days", 30: "30 days" }, String(st.invDays == null || st.invDays === "" ? 7 : st.invDays))}</select></label>` : ss.some(s => howOf(s) === "invoice" && rateOf(s)) || st.invUrl ? `<label class="f">Where you write invoices<input type="url" data-set="invUrl" value="${esc(st.invUrl || "")}" placeholder="https://app.mercury.com/…" maxlength="500" autocomplete="off"></label>` : ""}</div>
+        ${ss.length ? `<div class="mset"><div class="mrow mh"><span>Student</span><span>Pays by</span><span>Rate</span><span>Their email</span></div>${ss.map(setRowFor).join("")}</div>` : `<p class="hint">Add a student first.</p>`}
+        ${S.mail ? `<button class="arh" data-act="money-words" data-id="${S.mWords ? 1 : 0}" aria-expanded="${!!S.mWords}" style="padding:0"><span class="m"><b>Wording of the emails</b><span class="hint">${settings().askMsg || settings().remindMsg || settings().askSubj ? "Your own words" : "The usual wording"}</span></span>${ico("chev")}</button>${S.mWords ? mailWords() : ""}` : ""}
+        <p class="hint">A new student starts with your usual rate and way of being paid. Leave a rate empty and kewai stays out of it for that student. Changes save as you type; only you see this.</p>` : ""}</div></div>`;
+}
+// The words of a payment email, as the student will get them. api/_words.js has the same few lines for the real thing: change both together.
+const MAILW = { ask: "Hi {name},\n\nFor our class on {date} ({minutes} minutes): {amount}.\n\n{button}\n\nThank you!\n{me}",
+  remind: "Hi {name},\n\nA quick reminder about our class on {date} ({minutes} minutes): {amount}.\n\n{button}\n\nThank you!\n{me}", subj: "{class}, {date}: {amount}" };
+function mailPreview(remind){
+  const st = settings(), s = students().find(x => rateOf(x) && /^(paypal|card)$/.test(howOf(x))) || students().find(x => rateOf(x)) || students()[0], d = new Date(Date.now() - 864e5);
+  const me = String(st.tutorName || "").trim() || "Your tutor", how = s ? howOf(s) : "paypal", amt = money(s && +rateOf(s) ? +rateOf(s) : 50);
+  const v = { name: s ? String(s.name || "").trim().split(" ")[0] : "Sam", date: ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][d.getDay()] + " " + d.getDate() + " " + ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"][d.getMonth()],
+    minutes: 50, amount: amt, class: String(st.billWhat || "").trim() || "Mandarin class", me };
+  const fill = t => (v.name ? t : t.replace(/[ \t]*\{name\}/g, "")).replace(/\{(name|date|minutes|amount|class|me)\}/g, (m, k) => v[k]);
+  const word = how === "card" ? "Pay " + amt + " with Apple Pay or a card" : how === "invoice" ? (remind && S.merc ? "Open the invoice for " + amt : "") : how === "cash" || how === "other" ? "" : "Pay " + amt + " with PayPal";
+  const tpl = String((remind ? st.remindMsg : st.askMsg) || "").replace(/\r\n?/g, "\n").trim() || (remind ? MAILW.remind : MAILW.ask);
+  let parts = tpl.split(/\n[ \t]*\n+/).map(p => p.trim()).filter(Boolean);
+  if (word && !parts.some(p => p.indexOf("{button}") >= 0)) parts.push("{button}");
+  const body = parts.map(p => { const b = p.indexOf("{button}") >= 0, rest = p.replace(/\{button\}/g, "").trim();
+    return (rest ? `<p>${esc(fill(rest)).replace(/\n/g, "<br>")}</p>` : "") + (b && word ? `<p><span class="mwbtn">${esc(word)}</span></p>` : ""); }).join("");
+  const subj = (remind ? "Reminder: " : "") + fill(String(st.askSubj || "").replace(/\s+/g, " ").trim() || MAILW.subj);
+  return `<div class="mwsub"><span class="hint">Subject</span> ${esc(subj)}</div>${body}<p class="mwfoot">Sent for ${esc(me)} by kewai. Reply to this email and it goes straight to ${esc(me)}.</p>`;
+}
+function mailWords(){
+  const st = settings(), r = S.mWordsFor === "remind", key = r ? "remindMsg" : "askMsg";
+  return `<div class="mwords"><div class="whos"><button class="pick" data-act="money-words-for" data-id="ask" aria-pressed="${!r}">The request</button><button class="pick" data-act="money-words-for" data-id="remind" aria-pressed="${r}">The reminder</button></div>
+    <div class="mwgrid"><div><label class="f">Subject<input data-set="askSubj" value="${esc(st.askSubj || "")}" placeholder="${esc(MAILW.subj)}" maxlength="150" autocomplete="off"></label>
+      <label class="f">${r ? "Reminder message" : "Message"}<textarea data-set="${key}" rows="9" maxlength="1500">${esc(String(st[key] || "").trim() ? st[key] : r ? MAILW.remind : MAILW.ask)}</textarea></label>
+      <p class="hint">kewai fills these in for each class: <code>{name}</code> <code>{date}</code> <code>{minutes}</code> <code>{amount}</code> <code>{class}</code> <code>{me}</code>. Put <code>{button}</code> on its own line where the pay button should go.</p><p><button class="btn sm quiet" data-act="money-words-reset">Back to the usual wording</button></p></div>
+    <div><span class="hint">What they'll get</span><div class="mwprev" id="mw-prev" data-for="${r ? "remind" : "ask"}">${mailPreview(r)}</div></div></div>
+    <p class="hint">A Mercury invoice is written and emailed by Mercury in its own words; this wording is for emails kewai sends, and for reminders.</p></div>`;
 }
 function inWords(ms){ const m = Math.round(ms / 60000), h = Math.round(m / 60); return m < 1 ? "now" : m < 60 ? "in " + m + " min" : h < 24 ? "in " + h + (h === 1 ? " hour" : " hours") : ""; }
 function icsText(){
@@ -1022,7 +1131,7 @@ function shell(main){
   const nav = (k, label, icon, n, dot) => `<button class="navi" data-act="nav" data-id="${k}"${cur(k) ? ' aria-current="page"' : ""}>${ico(icon)}<span>${label}</span>${dot ? `<span class="dot" role="img" aria-label="${dot} new from students"></span>` : ""}${n ? `<span class="n">${n}</span>` : ""}</button>`;
   return `<div class="app"><aside class="side"><button class="brand" data-act="nav" data-id="today" aria-label="kewai, go to Today"><img class="logo-img" data-logo src="${window.kewaiAccent ? kewaiAccent.icon(192) : "icons/icon-192.png?v=4"}" alt="" width="28" height="28"><div><b>kewai</b><small>课外 · review sheets</small></div></button>
       <button class="newbtn" data-act="nav" data-id="new">${ico("plus")}<span>New sheet</span><kbd>N</kbd></button>
-      <nav class="nav" aria-label="Main">${nav("today", "Today", "today", due, unreadAll())}${nav("sheets", "Sheets", "sheets", allLessons().filter(l => !l.example).length)}${nav("students", "Students", "students", students().filter(s => !s.example).length, unreadAll())}${nav("import", "Import", "import")}</nav>
+      <nav class="nav" aria-label="Main">${nav("today", "Today", "today", due, unreadAll())}${nav("sheets", "Sheets", "sheets", allLessons().filter(l => !l.example).length)}${nav("students", "Students", "students", students().filter(s => !s.example).length, unreadAll())}${nav("money", "Money", "pay", S.ready ? toBill().length : 0)}${nav("import", "Import", "import")}</nav>
       <div class="foot">${nav("style", "Settings", "style")}<span id="inst" class="inst"></span><span class="saved" id="saved">${esc(savedText)}</span></div></aside>
     <main class="main">${main}</main></div>`;
 }
@@ -1039,28 +1148,36 @@ function viewNew(){
     ${recent.length ? `<div class="sec"><div class="sh"><h2>Recent sheets</h2><span class="grow"></span><button class="btn sm quiet" data-act="nav" data-id="sheets">All sheets</button></div>${sheetTable(recent, "")}</div>` : ""}</div>`;
 }
 function sheetRows(){
-  const q = S.q.trim().toLowerCase(), all = allLessons(), by = S.sheetBy || (students().filter(s => !s.example).length > 1 ? "student" : "date");
-  const ls = all.filter(l => (S.fKind === "plans" ? l.prep : S.fKind === "sheets" ? !l.prep : true) && (!q || (l.review.title + " " + studentOf(l).name + " " + l.review.vocab.map(v => v.hanzi + " " + v.meaning).join(" ")).toLowerCase().includes(q)));
+  const q = S.q.trim().toLowerCase(), all = allLessons(), by = S.fStudent ? "date" : S.sheetBy || (students().filter(s => !s.example).length > 1 ? "student" : "date");
+  const ls = all.filter(l => (!S.fStudent || l.studentId === S.fStudent) && (S.fKind === "plans" ? l.prep : S.fKind === "sheets" ? !l.prep : true) && (!q || (l.review.title + " " + studentOf(l).name + " " + l.review.vocab.map(v => v.hanzi + " " + v.meaning).join(" ")).toLowerCase().includes(q)));
   if (!ls.length) return `<div class="tbl"><div class="empty">${all.length ? `<p>Nothing matches that.</p>` : `<p>No sheets yet. Put in your notes from a class and the first one appears here.</p><button class="btn primary" data-act="nav" data-id="new">Make your first sheet</button>`}</div></div>`;
   const WD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], yr = new Date().getFullYear();
   const D = l => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(l.date || ""); return m ? { y: +m[1], mo: +m[2] - 1, d: +m[3] } : null; };
-  const row = l => { const x = D(l), n = l.review.vocab.length, name = studentOf(l).name;
-    const when = !x ? "No date" : by === "date" ? WD[new Date(x.y, x.mo, x.d).getDay()] + " " + x.d : x.d + " " + MONTHS[x.mo] + (x.y !== yr ? " " + String(x.y).slice(2) : "");
-    const sub = [by === "date" ? esc(name || "No student yet") : "", n ? n + (n === 1 ? " word" : " words") : ""].filter(Boolean).join(", ");
+  const row = (l, recent) => { const x = D(l), n = l.review.vocab.length, name = studentOf(l).name;
+    const when = !x ? "No date" : by === "date" && recent !== true ? WD[new Date(x.y, x.mo, x.d).getDay()] + " " + x.d : x.d + " " + MONTHS[x.mo] + (x.y !== yr ? " " + String(x.y).slice(2) : "");
+    const sub = [(by === "date" && !S.fStudent) || recent === true ? esc(name || "No student yet") : "", n ? n + (n === 1 ? " word" : " words") : ""].filter(Boolean).join(", ");
     return `<button class="srow" data-act="lesson" data-id="${l.id}"><span class="d">${when}</span><span class="m"><b>${esc(bare(l.review.title) || "Untitled")}</b><span>${sub}${l.prep ? `<span class="tag">Class plan</span>` : ""}${l.example ? `<span class="tag pen">Sample</span>` : ""}${l.imported ? `<span class="tag">Imported</span>` : ""}</span></span></button>`; };
+  // the sheets opened or made last, so the one wanted is usually at the top without scrolling
+  const rec = S.fStudent || q || S.fKind || all.length < 7 ? [] : (Array.isArray(sheetPrefs().recent) ? sheetPrefs().recent : []).map(id => docs[id]).filter(l => l && l.kind === "lesson").slice(0, 3);
+  const recent = rec.length ? `<section class="grp"><div class="gh"><h2>Recent</h2></div><div class="tbl">${rec.map(l => row(l, true)).join("")}</div></section>` : "";
   const groups = new Map(), put = (k, l) => { if (!groups.has(k)) groups.set(k, []); groups.get(k).push(l); };
   if (by === "date") { ls.forEach(l => { const x = D(l); put(x ? MONTHS_LONG[x.mo] + " " + x.y : "No date", l); });
-    return [...groups].map(([k, g]) => `<section class="grp"><div class="gh"><h2>${k}</h2><span class="gmeta">${g.length}</span></div><div class="tbl">${g.map(row).join("")}</div></section>`).join(""); }
+    return recent + [...groups].map(([k, g]) => `<section class="grp"><div class="gh"><h2>${k}</h2><span class="gmeta">${g.length}</span></div><div class="tbl">${g.map(l => row(l)).join("")}</div></section>`).join(""); }
   ls.forEach(l => put(docs[l.studentId] ? l.studentId : "", l));
-  return [...groups].map(([k, g]) => { const s = docs[k], open = q || S.open[k] || g.length <= 4, shown = open ? g : g.slice(0, 3);
+  return recent + [...groups].map(([k, g]) => { const s = docs[k], open = q || S.open[k] || g.length <= 4, shown = open ? g : g.slice(0, 3);
     return `<section class="grp"><div class="gh">${s ? `<button class="gname" data-act="student" data-id="${k}">${ini(s)}<span>${esc(s.name)}</span></button>` : `<h2>No student yet</h2>`}<span class="gmeta">${g.length} ${g.length === 1 ? "sheet" : "sheets"}</span></div>
-      <div class="tbl">${shown.map(row).join("")}${q || g.length <= 4 ? "" : `<button class="srow more" data-act="grp" data-id="${k}">${open ? "Show fewer" : "Show all " + g.length}</button>`}</div></section>`; }).join("");
+      <div class="tbl">${shown.map(l => row(l)).join("")}${q || g.length <= 4 ? "" : `<button class="srow more" data-act="grp" data-id="${k}">${open ? "Show fewer" : "Show all " + g.length}</button>`}</div></section>`; }).join("");
 }
 function viewSheets(){
-  const by = S.sheetBy || (students().filter(s => !s.example).length > 1 ? "student" : "date"), plans = allLessons().some(l => l.prep);
+  if (!S.sheetsLoaded) { S.sheetsLoaded = true; const p = sheetPrefs(); if (p.by === "student" || p.by === "date") S.sheetBy = p.by; if (typeof p.who === "string") S.fStudent = p.who; }
+  const all = allLessons(), plans = all.some(l => l.prep), seen = {}, who = [];
+  all.forEach(l => { const s = docs[l.studentId]; if (s && !seen[s.id]) { seen[s.id] = 1; who.push(s); } });      // whoever had a sheet most recently comes first
+  if (S.fStudent && !seen[S.fStudent]) S.fStudent = "";
+  const by = S.fStudent ? "date" : S.sheetBy || (students().filter(s => !s.example).length > 1 ? "student" : "date");
   return `<div class="page narrow"><div class="ph"><div class="grow"><h1>Sheets</h1></div><button class="btn primary" data-act="nav" data-id="new">${ico("plus")}New sheet</button></div>
     <input id="q" data-q type="search" placeholder="Search a title, student or word" aria-label="Search sheets" value="${esc(S.q)}">
-    <div class="sfilter"><div class="seg"><button data-act="sheet-by" data-id="student" aria-pressed="${by === "student"}">By student</button><button data-act="sheet-by" data-id="date" aria-pressed="${by === "date"}">By date</button></div><span class="grow"></span>
+    ${who.length > 1 ? `<div class="whos" role="group" aria-label="Whose sheets"><button class="pick" data-act="sheet-who" data-id="" aria-pressed="${!S.fStudent}">All</button>${who.map(s => `<button class="pick" data-act="sheet-who" data-id="${s.id}" aria-pressed="${S.fStudent === s.id}">${esc(s.name)}</button>`).join("")}</div>` : ""}
+    <div class="sfilter">${S.fStudent ? "" : `<div class="seg"><button data-act="sheet-by" data-id="student" aria-pressed="${by === "student"}">By student</button><button data-act="sheet-by" data-id="date" aria-pressed="${by === "date"}">By date</button></div>`}<span class="grow"></span>
       ${plans ? `<select id="fs" data-fs aria-label="Show"><option value="">Everything</option><option value="sheets"${S.fKind === "sheets" ? " selected" : ""}>Review sheets</option><option value="plans"${S.fKind === "plans" ? " selected" : ""}>Class plans</option></select>` : ""}</div>
     <div id="sheetrows">${sheetRows()}</div></div>`;
 }
@@ -1127,7 +1244,7 @@ function slotEdit(s, x, list, i){
   const d = f => `data-slot="${list}" data-i="${i}" data-f="${f}"`, P = x.where === "person", weekly = list === "slots";
   return `<div class="addc"><div class="g">
       ${weekly ? `<label class="f">Day<select ${d("day")}>${DAYS.map((n, k) => `<option value="${k}"${+x.day === k ? " selected" : ""}>${n}</option>`).join("")}</select></label>` : `<label class="f">Day<input type="date" ${d("date")} value="${esc(x.date)}"></label>`}
-      <label class="f">Time<input type="time" ${d("time")} value="${esc(x.time)}"></label>
+      <label class="f">Time${timeSel(d("time"), x.time)}</label>
       <label class="f">Length<select ${d("mins")}>${opts(LENGTHS, String(x.mins))}</select></label>
       <label class="f">How<select ${d("where")}><option value="online"${P ? "" : " selected"}>Online</option><option value="person"${P ? " selected" : ""}>In person</option></select></label>
       ${weekly ? `<label class="f">Repeats<select ${d("every")}>${opts({ 1: "Every week", 2: "Every 2 weeks", 4: "Every 4 weeks" }, String(everyOf(x)))}</select></label><label class="f">Ends<input type="date" ${d("until")} value="${esc(x.until || "")}"></label>` : ""}</div>
@@ -1140,7 +1257,7 @@ function classForm(ss, lock){
   const ac = S.ac || (S.ac = { who: lock || (ss[0] ? ss[0].id : ""), mins: "50", where: "online", date: today(), time: "16:00", place: ss[0] ? lastLink(ss[0]) : "", usual: false, rep: lock ? "1" : "0", until: "" });
   if (lock) ac.who = lock;
   const acS = docs[ac.who] || ss[0] || {}, acP = ac.where === "person";
-  return `<div class="addc"><div class="g">${lock ? `<input type="hidden" id="ac-who" value="${esc(lock)}">` : `<label class="f">Student<select id="ac-who" data-ac="who">${ss.map(s => `<option value="${s.id}"${s.id === ac.who ? " selected" : ""}>${esc(s.name)}</option>`).join("")}</select></label>`}<label class="f">Length<select id="ac-mins" data-ac="mins">${opts(LENGTHS, String(ac.mins))}</select></label><label class="f">How<select id="ac-where" data-ac="where"><option value="online"${acP ? "" : " selected"}>Online</option><option value="person"${acP ? " selected" : ""}>In person</option></select></label><label class="f">${+ac.rep ? "First class" : "Day"}<input type="date" id="ac-date" data-ac="date" min="${today()}" value="${esc(ac.date)}"></label><label class="f">Time<input type="time" id="ac-time" data-ac="time" value="${esc(ac.time)}"></label><label class="f">Repeats<select id="ac-rep" data-ac="rep">${opts(REPEATS, String(ac.rep || "0"))}</select></label>${+ac.rep ? `<label class="f">Ends<input type="date" id="ac-until" data-ac="until" min="${esc(ac.date)}" value="${esc(ac.until || "")}"></label>` : ""}</div>
+  return `<div class="addc"><div class="g">${lock ? `<input type="hidden" id="ac-who" value="${esc(lock)}">` : `<label class="f">Student<select id="ac-who" data-ac="who">${ss.map(s => `<option value="${s.id}"${s.id === ac.who ? " selected" : ""}>${esc(s.name)}</option>`).join("")}</select></label>`}<label class="f">Length<select id="ac-mins" data-ac="mins">${opts(LENGTHS, String(ac.mins))}</select></label><label class="f">How<select id="ac-where" data-ac="where"><option value="online"${acP ? "" : " selected"}>Online</option><option value="person"${acP ? " selected" : ""}>In person</option></select></label><label class="f">${+ac.rep ? "First class" : "Day"}<input type="date" id="ac-date" data-ac="date" min="${today()}" value="${esc(ac.date)}"></label><label class="f">Time${timeSel('id="ac-time" data-ac="time"', ac.time)}</label><label class="f">Repeats<select id="ac-rep" data-ac="rep">${opts(REPEATS, String(ac.rep || "0"))}</select></label>${+ac.rep ? `<label class="f">Ends<input type="date" id="ac-until" data-ac="until" min="${esc(ac.date)}" value="${esc(ac.until || "")}"></label>` : ""}</div>
     ${+ac.rep ? `<p class="hint">Leave Ends empty and it keeps repeating until you remove it.</p>` : ""}
     <label class="f">${acP ? "Where" : "Meeting link"}<input id="ac-place" data-ac="place"${acP ? " data-addr" : ""} value="${esc(ac.place || "")}" placeholder="${acP ? (acS.usual ? "Usual place: " + esc(acS.usual) : "Address or name of the place") : "Paste the link, or type FaceTime"}" maxlength="300" autocomplete="off"></label>
     ${acP ? placeChips(acS, "ac-place", ac.place || "") : ""}
@@ -1151,14 +1268,14 @@ function viewToday(){
   const now = new Date(), ss = students().filter(s => !s.example),
     // a weekly class that was moved shows once, at its new time, not also as a cancelled row at the old one
     all = classes(0, 7).filter(c => !(c.off && (c.s.extras || []).some(x => x.from === c.date))), due = toWrite().filter(c => c.n < 0);
-  const head = `<div class="ph"><div class="grow"><h1>${DAYS[now.getDay()]}, ${now.getDate()} ${MONTHS[now.getMonth()]}</h1></div>${portal() && ss.length ? `<button class="btn" data-act="send-pick">Send something</button>` : ""}<button class="btn primary hide-m" data-act="nav" data-id="new">${ico("plus")}New sheet</button></div>`;
+  const head = `<div class="ph"><div class="grow"><h1>${DAYS[now.getDay()]}, ${now.getDate()} ${MONTHS[now.getMonth()]}</h1></div><button class="btn sm quiet show-m" data-act="nav" data-id="style" aria-label="Settings">${ico("style")}</button>${portal() && ss.length ? `<button class="btn" data-act="send-pick">Send something</button>` : ""}<button class="btn primary hide-m" data-act="nav" data-id="new">${ico("plus")}New sheet</button></div>`;
   if (!ss.length) return `<div class="page narrow">${head}<div class="card"><h2>Three steps to get going</h2>
       <ol class="steps3"><li><span>Add your students. A name is enough.</span></li><li><span>Give each one their class time, and this page shows your week.</span></li><li><span>After a class, put in your notes and the review sheet is written for you to check.</span></li></ol>
       <div class="actions"><button class="btn primary" data-act="nav" data-id="students">Add a student</button><button class="btn" data-act="nav" data-id="import">Bring in a list</button></div></div></div>`;
   const who = c => `<button class="w" data-act="student" data-id="${c.s.id}">${ini(c.s)}<span><b>${esc(c.s.name)}</b><span>${LENGTHS[c.mins] || c.mins + " min"}${c.xid ? ", one-off" : ""}</span></span></button>`;
   const planned = {}; all.filter(c => !c.off && c.end > now).forEach(c => { if (!(c.s.id in planned)) planned[c.s.id] = c.key; });
-  const moveForm = (c, inline) => inline ? `<div class="mv"><label class="f">Day<input type="date" id="mvi-date" min="${today()}" value="${c.date >= today() ? c.date : today()}"></label><label class="f">Time<input type="time" id="mvi-time" value="${pad2(c.start.getHours())}:${pad2(c.start.getMinutes())}"></label>
-    <button class="btn sm" data-act="class-move-row" data-id="${c.key}">Save new time</button></div>` : `<div class="mv"><label class="f">New day<input type="date" id="mv-date" min="${today()}" value="${c.end > now && c.date >= today() ? c.date : isoDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1))}"></label><label class="f">Time<input type="time" id="mv-time" value="${pad2(c.start.getHours())}:${pad2(c.start.getMinutes())}"></label>
+  const moveForm = (c, inline) => inline ? `<div class="mv"><label class="f">Day<input type="date" id="mvi-date" min="${today()}" value="${c.date >= today() ? c.date : today()}"></label><label class="f">Time${timeSel('id="mvi-time"', `${pad2(c.start.getHours())}:${pad2(c.start.getMinutes())}`)}</label>
+    <button class="btn sm" data-act="class-move-row" data-id="${c.key}">Save new time</button></div>` : `<div class="mv"><label class="f">New day<input type="date" id="mv-date" min="${today()}" value="${c.end > now && c.date >= today() ? c.date : isoDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1))}"></label><label class="f">Time${timeSel('id="mv-time"', `${pad2(c.start.getHours())}:${pad2(c.start.getMinutes())}`)}</label>
     <button class="btn sm primary" data-act="class-move-save" data-id="${c.key}">Move it</button><button class="btn sm quiet" data-act="class-move" data-id="">Never mind</button></div>`;
   const placeForm = c => { const person = c.where === "person";
     return `<div class="addc"><label class="f">${person ? "Where you're meeting " + esc(c.s.name) + " this time" : "Meeting link for this class"}<input id="pl-in" data-pl${person ? " data-addr" : ""} value="${esc(S.placeVal || "")}" placeholder="${person ? (c.s.usual ? "Usual place: " + esc(c.s.usual) : "Address or name of the place") : "Paste the link, or type FaceTime"}" maxlength="300" autocomplete="off"></label>
@@ -1175,10 +1292,10 @@ function viewToday(){
     const live = c.start <= now && c.end > now, over = c.end <= now, mine = planned[c.s.id] === c.key, done = sheetFor(c), placing = S.placeFor === c.key && S.placeAt !== "hero", open = S.openRow === c.key || placing || (S.move === c.key && !(nx && nx.key === c.key && S.moveAt === "hero"));
     const state = c.off ? "Cancelled" : live ? "On now" : over ? (done ? "Sheet written" : "To write up") : mine && openPlan(c.s) ? "Plan ready" : "";
     const same = i > 0 && list[i - 1].date === c.date;
-    return `<div class="ar${live ? " now" : ""}${c.off ? " off" : ""}${open ? " open" : ""}"><button class="arh" data-act="class-open" data-id="${c.key}" aria-expanded="${open}">
+    return `<div class="ar${live ? " now" : ""}${c.off ? " off" : ""}${open ? " open" : ""}"><div class="art"><button class="arh" data-act="class-open" data-id="${c.key}" aria-expanded="${open}">
         <span class="chip${c.n === 0 ? " today" : ""}${same ? " same" : ""}" aria-hidden="${same}"><small>${DAYS[c.d.getDay()].slice(0, 3)}</small><b>${c.d.getDate()}</b></span>
         <span class="m"><b>${esc(c.s.name)}</b><span>${c.n === 0 ? "Today, " : c.n === 1 ? "Tomorrow, " : c.n > 7 ? MONTHS[c.d.getMonth()] + ", " : ""}${fmtTime(c.start)}, ${LENGTHS[c.mins] || c.mins + " min"}${c.where === "person" ? (c.place ? ", at " + esc(cut(c.place.split(",")[0], 28)) : ", in person") : ""}${c.xid ? ", one-off" : ""}</span></span>
-        ${state ? `<span class="tag${state === "To write up" || state === "On now" ? " pen" : ""}">${state}</span>` : ""}${ico("chev")}</button>
+        ${state ? `<span class="tag${state === "To write up" || state === "On now" ? " pen" : ""}">${state}</span>` : ""}${ico("chev")}</button>${c.off || live || over ? "" : `<button class="ard" data-act="class-skip" data-id="${c.key}" title="${c.xid ? "Remove this class" : "Cancel this class"}" aria-label="${c.xid ? "Remove" : "Cancel"} ${esc(c.s.name)}'s class on ${DAYS[c.d.getDay()]} ${c.d.getDate()} ${MONTHS[c.d.getMonth()]}"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.500h10M6.500 4.500V3h3v1.500M4.500 4.500l.500 8.500h6l.500-8.500M6.700 7.200v3.300M9.300 7.200v3.300"/></svg></button>`}</div>
       ${open && !c.off && (!over || c.place) ? `<p class="hint" style="padding:0 0 8px 56px">${c.where === "person" ? "In person" + (c.place ? " at " + esc(c.place) : ", no place yet") : (ftOf(c.place) ? "On FaceTime" : "Online" + (c.place ? "" : ", no link yet"))}</p>` : ""}
       ${open && !c.off && !over && !live ? moveForm(c, true) : ""}
       ${open ? `<div class="ara">${acts(c)}<button class="btn sm quiet" data-act="student" data-id="${c.s.id}">${esc(c.s.name)}'s page</button></div>${S.move === c.key && !c.off && !(over && done) ? moveForm(c) : ""}${placing && !c.off && !over ? placeForm(c) : ""}` : ""}</div>`;
@@ -1364,6 +1481,9 @@ function viewStudent(){
         <label class="f">Explain in<input ${b("lang")} value="${esc(s.lang)}" placeholder="English"></label></div>
       <label class="f">Notes about them<textarea ${b("about")} rows="2" placeholder="Why they're learning, what they like to talk about.">${esc(s.about)}</textarea></label>
       ${s.memory.length ? `<div class="f">Picked up from your class notes<ul class="mem">${s.memory.map((m, i) => `<li><span>${esc(m)}</span><button class="x" data-act="forget" data-id="${i}" aria-label="Forget this">×</button></li>`).join("")}</ul></div>` : ""}
+      <div class="f">Material they've asked for${(s.likes || []).length ? `<ul class="mem">${s.likes.map((m, i) => `<li><span>${esc(m)}</span><button class="x" data-act="unlike" data-id="${i}" aria-label="Remove this">×</button></li>`).join("")}</ul>` : ""}
+        ${S.likeBusy ? working("Reading the example…") : `<div class="likeadd"><input id="like-new" maxlength="300" placeholder="Such as: sentences broken into labelled parts" aria-label="A kind of material they asked for"><button class="btn primary" data-act="like-add">Add</button></div>${canPhoto ? `<label class="btn sm quiet likeph" for="lk">${ico("photo")}Or add a photo of an example</label><input id="lk" type="file" accept="image/*" hidden>` : ""}`}
+        ${S.likeErr ? `<p class="err">${esc(S.likeErr)}</p>` : ""}<p class="hint">Every new sheet for ${esc(s.name)} makes room for these. Only you see this.</p></div>
       <p class="hint">Changes save as you type.</p></div>`}
     ${s.example ? "" : scheduleCard(s)}
     ${s.example ? "" : billCard(s)}
@@ -1421,6 +1541,7 @@ function viewStyle(){
       + cal + (window.kewaiMaps ? setRow("Open addresses in", "", picks("app-maps", kewaiMaps.list, v => kewaiMaps.get() === v)) : "")],
     ["pay", "Getting paid", "pay", 150,
       setRow("Invoices", "For students you invoice: the page where you write a new invoice. A button after class opens it.", `<input id="st-invUrl" data-set="invUrl" type="url" aria-label="Your invoicing page" value="${esc(st.invUrl || "")}" placeholder="https://…" maxlength="500" autocomplete="off">${st.invUrl && !invUrl() ? `<p class="err">That address needs to start with https://</p>` : ""}`)
+      + setRow("Apple Pay and cards", S.card ? "On. For students set to Apple Pay or card, requests carry a link to a secure Stripe payment page. Stripe pays out to your bank, after its fee." : "Off. It's switched on from the server (a Stripe key), not here.", "")
       + setRow("PayPal", "For students who pay by PayPal: your PayPal.me name, so requests carry a ready-made link.", `<input id="st-paypal" data-set="paypal" aria-label="Your PayPal.me name" value="${esc(st.paypal || "")}" placeholder="paypal.me/yourname" maxlength="60" autocomplete="off">${st.paypal && !paypalName() ? `<p class="err">That should look like paypal.me/yourname</p>` : ""}`)
       + (S.mail ? setRow("Your email", "So a student's reply to a payment request reaches you.", `<input id="st-replyTo" data-set="replyTo" type="email" aria-label="Your email" value="${esc(st.replyTo || "")}" placeholder="you@example.com" maxlength="200" autocomplete="off">`) : "")
       + setRow("Wording", "Each student's rate, and how they pay, are set on that student's page.", `<div class="row"><label class="f">What the charge is for<input id="st-billWhat" data-set="billWhat" value="${esc(st.billWhat || "")}" placeholder="Mandarin class" maxlength="80"></label><label class="f">Currency symbol, if not $<input id="st-cur" data-set="cur" value="${esc(st.cur || "")}" placeholder="$" maxlength="4"></label></div>`)],
@@ -1438,7 +1559,7 @@ function viewStyle(){
   return `<div class="page narrow"><div class="ph"><div><h1>Settings</h1></div></div>
     <div class="card set">${main.map(line).join("")}</div>${dev.length ? `<div class="card set">${dev.map(line).join("")}</div>` : ""}</div>`;
 }
-const VIEWS = { today: viewToday, new: viewNew, sheets: viewSheets, students: viewStudents, student: viewStudent, lesson: viewLesson, import: viewImport, style: viewStyle };
+const VIEWS = { today: viewToday, new: viewNew, sheets: viewSheets, students: viewStudents, student: viewStudent, money: viewMoney, lesson: viewLesson, import: viewImport, style: viewStyle };
 // Drawing is guarded: if one view ever fails, the tutor is taken back to Today, never left on a blank page.
 // On the phone app, a reminder before each class in the next two weeks. Follows the class times as they change.
 function syncReminders(){
@@ -1502,7 +1623,10 @@ use("desktop").then(async d => {
 
 /* ---------- actions ---------- */
 const ACT = {
-  nav(id){ S.fileReady = null; S.undo = null; S.setOpen = ""; S.view = VIEWS[id] ? id : "new"; S.forDate = ""; S.err = ""; S.textOut = ""; S.justAdded = null; try { history.replaceState(null, "", "#" + S.view); } catch (e) {} window.scrollTo(0, 0); },
+  nav(id){ S.fileReady = null; S.undo = null; S.setOpen = ""; S.view = VIEWS[id] ? id : "new"; S.forDate = ""; S.err = ""; S.textOut = ""; S.justAdded = null; try { history.replaceState(null, "", "#" + S.view); } catch (e) {}
+    // back from a sheet to the list: to the place it was left, not the top
+    if (S.view === "sheets") showWho();
+    if (S.view === "sheets" && S.sheetBack) { const y = S.sheetY || 0; S.sheetBack = false; window.scrollTo(0, 0); requestAnimationFrame(() => window.scrollTo(0, y)); } else { S.sheetBack = false; window.scrollTo(0, 0); } },
   install(){ if (desktop) desktop.install.request().then(r => { if (r === "installed") { canInstall = false; paintInstall(); } }, () => {}); return "norender"; },
   print(){ S.tryIt = true; render(); desktop.window.print().catch(() => toast("Couldn't open the print dialog. Click the window and try again.")); return "norender"; },
   "run-import"(){ runImport(); return "norender"; },
@@ -1539,7 +1663,8 @@ const ACT = {
     (navigator.clipboard ? navigator.clipboard.writeText(el.value) : Promise.reject()).then(() => toast("Link copied."), () => { el.focus(); el.select(); toast("Select the link and copy it."); }); return "norender"; },
   "portal-share-all"(){ lessonsOf(S.studentId).forEach(l => { if (!l.prep && !l.shared && !l.example) { l.shared = true; save(l.id); } }); toast("All of their sheets are on their side."); },
   "del-lesson"(id){ remove(id); if (S.view === "lesson" && S.lessonId === id) S.view = "sheets"; },
-  "sheet-by"(id){ S.sheetBy = id; },
+  "sheet-by"(id){ S.sheetBy = id; keepSheetPrefs({ by: id }); },
+  "sheet-who"(id){ S.fStudent = docs[id] ? id : ""; keepSheetPrefs({ who: S.fStudent }); window.scrollTo(0, 0); showWho(); },
   grp(id){ S.open[id] = !S.open[id]; },
   "student-times"(id){ S.studentId = id; S.view = "student"; const s = docs[id]; if (s && !(s.slots || []).length) { S.addClass = true; S.ac = null; } setTimeout(() => { const el = $("#times"); if (el) el.scrollIntoView({ block: "start" }); }, 0); },
   "slot-open"(id){ S.slotOpen = id || ""; },
@@ -1596,6 +1721,42 @@ const ACT = {
   "cal-reset"(){ net("api/calendar", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).then(r => (r.ok ? r.json() : Promise.reject())).then(j => { S.calKey = j.k; toast("New address made. The old one has stopped working, so subscribe again on your phone."); render(); }, () => toast("Couldn't reset it. Check your connection.")); return "norender"; },
   "cal-copy"(){ const t = "webcal://" + location.host + "/api/calendar?k=" + S.calKey;
     (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => toast("Address copied."), () => toast("Couldn't copy. Use the Subscribe button instead.")); return "norender"; },
+  // ---- Money
+  "money-ask"(key){ const c = toBill().find(c => c.key === key); if (!c) return; const s = c.s, how = howOf(s);
+    if (how === "cash") return ACT["bill-done"](key);
+    if (canMailFor(s)) return ACT["bill-mail"](key);
+    if (how === "card" && S.card && cardUsd()) return ACT["card-send"](key);
+    if (how === "paypal") return ACT["bill-send"](key);
+    if (how === "other") return ACT["bill-done"](key);
+    if (how === "invoice" && invUrl()) { try { window.open(invUrl(), "_blank", "noopener"); } catch (e) {} }      // their invoicing page opens; the details to paste are shown here
+    S.bill = key; },
+  "money-paid"(id){ const i = id.indexOf(" "), s = docs[id.slice(0, i)], k = id.slice(i + 1), r = s && billedOf(s)[k]; if (!isObj(r) || r.skip) return; const m = Object.assign({}, s.billed); m[k] = Object.assign({}, r, { paid: today() }); s.billed = m; save(s.id); toast("Paid. It's under History."); },
+  "money-unpaid"(id){ const i = id.indexOf(" "), s = docs[id.slice(0, i)], k = id.slice(i + 1), r = s && billedOf(s)[k]; if (!isObj(r)) return; const m = Object.assign({}, s.billed);
+    if (r.paid) { const o = Object.assign({}, r); delete o.paid; m[k] = o; toast("Back under Waiting."); } else { delete m[k]; toast("Taken off. If the class was in the last six weeks it's back under To request."); } s.billed = m; save(s.id); },
+  "money-undo"(id){ const i = id.indexOf(" "), s = docs[id.slice(0, i)], k = id.slice(i + 1); if (!s || !own(billedOf(s), k)) return; const m = Object.assign({}, s.billed); delete m[k]; s.billed = m; save(s.id); toast("Taken off the waiting list."); },
+  "money-allpaid"(){ S.confirm = null; let n = 0; ledger().filter(x => !x.paid).forEach(x => { const m = Object.assign({}, x.s.billed); m[x.k] = Object.assign({}, x.r, { paid: today() }); x.s.billed = m; n++; }); students().forEach(s => { if (!s.example && isObj(s.billed)) save(s.id); }); toast(n + " marked paid."); },
+  "money-who"(id){ S.mWho = id || ""; },
+  "money-all"(){ S.mAll = true; },
+  "money-setup"(was){ S.mSetup = was !== "1"; },
+  "money-words"(was){ S.mWords = was !== "1"; },
+  "money-words-for"(id){ S.mWordsFor = id; },
+  "money-words-reset"(){ const st = settings(); delete st.askMsg; delete st.remindMsg; delete st.askSubj; save("settings"); toast("Back to the usual wording."); },
+  // A reminder goes by email from kewai when it can; otherwise the message is handed over ready to send.
+  "money-remind"(id){ const i = id.indexOf(" "), s = docs[id.slice(0, i)], k = id.slice(i + 1), r = s && billedOf(s)[k]; if (!isObj(r) || S.reminding) return "norender";
+    const c = billable(s.id).find(c => bkey(c) === k), amt = +r.amt || 0, first = String(s.name || "").trim().split(/\s+/)[0], pp = r.how === "paypal" ? paypalName() : "";
+    const keep = () => { const m = Object.assign({}, s.billed); m[k] = Object.assign({}, m[k], { reminded: today() }); s.billed = m; save(s.id); };
+    const byHand = () => { const text = "Hi" + (first ? " " + first : "") + ", a quick reminder about our class on " + shortDay(k.slice(0, 10)) + ": " + money(amt) + "." + (pp ? " You can pay here: https://paypal.me/" + pp + "/" + amt : "") + " Thank you!", email = String(billOf(s).email || "").trim();
+      if (navigator.share) { navigator.share({ text }).then(() => { keep(); render(); }, () => {}); return; }
+      if (/^[^\s@<>"'?&]+@[^\s@<>"'?&]+$/.test(email)) { location.href = "mailto:" + email + "?subject=" + encodeURIComponent("Reminder: " + (String(settings().billWhat || "").trim() || "Mandarin class") + ", " + money(amt)) + "&body=" + encodeURIComponent(text); return; }
+      (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(() => toast("Reminder copied. Paste it wherever you text them."), () => toast("Couldn't copy the reminder.")); };
+    if (!c || !S.mail || howOf(s) === "cash" || !String(billOf(s).email || "").trim() || !String(settings().replyTo || "").trim()) { byHand(); return "norender"; }
+    S.reminding = id; render();
+    const fin = msg => { S.reminding = ""; toast(msg); render(); };
+    net("api/bill", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ student: s.id, date: c.date, time: pad2(c.start.getHours()) + ":" + pad2(c.start.getMinutes()), second: !!c.at2, xid: c.xid || "", remind: true }) })
+      .then(r => r.json().then(j => ({ r, j }), () => ({ r, j: {} })))
+      .then(({ r, j }) => { if (r.ok && j.ok) { keep(); fin("Reminder emailed to " + j.to + "."); } else if (j.error === "reminded") { keep(); fin("A reminder already went today."); } else fin(j.error === "too_many" ? "That's the daily limit for emails. Try again tomorrow." : "The reminder didn't go. Try again."); },
+        () => fin("Couldn't reach kewai. Nothing was sent; try again."));
+    return "norender"; },
   "bill-open"(key){ S.bill = S.bill === key ? "" : key; },
   "bill-copy"(v){ (navigator.clipboard ? navigator.clipboard.writeText(String(v || "")) : Promise.reject()).then(() => toast("Copied."), () => toast("Couldn't copy. Select it and copy by hand.")); return "norender"; },
   "bill-done"(key, skip){ const c = billable().find(c => c.key === key); if (!c) return; const s = c.s, old = isoDay(new Date(Date.now() - 400 * 864e5)), m = {};
@@ -1611,13 +1772,29 @@ const ACT = {
     (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(() => toast("Message copied. Paste it wherever you text them."), () => toast("Couldn't copy the message.")); return "norender"; },
   // kewai's server sends the email. It decides the recipient and the amount from what is saved, and refuses a class already sent.
   "bill-mail"(key){ const c = billable().find(c => c.key === key); if (!c || S.mailing) return "norender"; S.mailing = key; render();
-    const WHY = { no_email: "Add their email first.", no_reply: "Add your own email in Settings first.", too_many: "That's the daily limit for emails. Try again tomorrow.", not_sent: "The email didn't go. Nothing was marked; try again.", no_class: "Save the class first, then try again.", no_rate: "Set their rate first.", signed_out: "You've been signed out. Sign in and try again." };
+    const WHY = { paid: "That class is already paid by card.", no_card: "Card payments aren't switched on for kewai.", not_usd: "Card links are in US dollars only.", no_email: "Add their email first.", no_reply: "Add your own email in Settings first.", too_many: "That's the daily limit for emails. Try again tomorrow.", not_sent: "The email didn't go. Nothing was marked; try again.", no_class: "Save the class first, then try again.", no_rate: "Set their rate first.", signed_out: "You've been signed out. Sign in and try again." };
     const fin = (msg, mark) => { S.mailing = ""; if (mark) { const m = Object.assign({}, billedOf(c.s)); m[bkey(c)] = mark; c.s.billed = m; save(c.s.id); S.bill = ""; } toast(msg); render(); };
     net("api/bill", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ student: c.s.id, date: c.date, time: pad2(c.start.getHours()) + ":" + pad2(c.start.getMinutes()), second: !!c.at2, xid: c.xid || "" }) })
       .then(r => r.json().then(j => ({ r, j }), () => ({ r, j: {} })))
-      .then(({ r, j }) => r.ok && j.ok ? fin("Emailed to " + j.to + ".", j.mark ? Object.assign({}, j.mark, { on: today() }) : { on: today(), amt: amountFor(c), how: howOf(c.s), mail: true })
-        : r.status === 409 ? fin("That one was already sent.", { on: today(), amt: amountFor(c), how: howOf(c.s), mail: true }) : fin(WHY[j.error] || "Couldn't send it. Nothing was marked; try again."),
+      .then(({ r, j }) => r.ok && j.ok ? fin(j.via === "mercury" ? "Invoice sent to " + j.to + " from Mercury." : "Emailed to " + j.to + ".", j.mark ? Object.assign({}, j.mark, { on: today() }) : { on: today(), amt: amountFor(c), how: howOf(c.s), mail: true })
+        : r.status === 409 ? fin("That one was already sent.", { on: today(), amt: amountFor(c), how: howOf(c.s), mail: true }) : fin(j.error === "mercury" ? "Mercury didn't take the invoice" + (j.why ? ": " + j.why : "") + ". Nothing was marked." : WHY[j.error] || "Couldn't send it. Nothing was marked; try again."),
         () => fin("Couldn't reach kewai. Nothing was sent; try again."));
+    return "norender"; },
+  // Asks kewai's server for the Apple Pay / card link for this class, then hands a ready-written message to the phone's share sheet.
+  "card-send"(key){ const c = billable().find(c => c.key === key); if (!c || S.linking) return "norender"; S.linking = key; render();
+    const WHY = { paid: "That class is already paid by card.", not_card: "Set how they pay to Apple Pay or card first.", not_usd: "Card links are in US dollars only.", no_class: "Save the class first, then try again.", no_rate: "Set their rate first.", not_set_up: "Card payments aren't switched on for kewai.", signed_out: "You've been signed out. Sign in and try again." };
+    const stop = msg => { S.linking = ""; if (msg) toast(msg); render(); };
+    net("api/pay", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ student: c.s.id, date: c.date, time: pad2(c.start.getHours()) + ":" + pad2(c.start.getMinutes()), second: !!c.at2, xid: c.xid || "" }) })
+      .then(r => r.json().then(j => ({ r, j }), () => ({ r, j: {} })))
+      .then(({ r, j }) => {
+        if (!r.ok || !j.url) return stop(WHY[j.error] || "Couldn't make the link. Try again.");
+        stop();
+        const first = String(c.s.name || "").trim().split(/\s+/)[0];
+        const text = "Hi" + (first ? " " + first : "") + ", for our class on " + DAYS[c.d.getDay()] + " " + c.d.getDate() + " " + MONTHS[c.d.getMonth()] + ": " + money(amountFor(c)) + ". You can pay here with Apple Pay or a card: " + j.url + " Thank you!";
+        const done = () => { ACT["bill-done"](key); render(); };
+        if (navigator.share) { navigator.share({ text }).then(done, e => { if (!e || e.name !== "AbortError") toast("Couldn't open sharing. Try again."); }); return; }
+        (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(() => { toast("Message with the link copied. Paste it wherever you text them, then mark it as sent."); }, () => toast("Couldn't copy the message."));
+      }, () => stop("Couldn't reach kewai. Try again."));
     return "norender"; },
   "bill-skip"(key){ return ACT["bill-done"](key, true); },
   "bill-undo"(key){ const c = billable().find(c => c.key === key); if (!c || !own(billedOf(c.s), bkey(c))) return; const m = Object.assign({}, c.s.billed); delete m[bkey(c)]; c.s.billed = m; save(c.s.id); toast("Back on the list."); },
@@ -1691,14 +1868,14 @@ const ACT = {
     if (!downloads) { toast("Saving files isn't available here."); return "norender"; }
     downloads.save({ filename: "My classes.ics", data: t }).then(() => toast("Open the file and choose Add All."), e => { if (!e || e.code !== "declined") toast("Couldn't hand the file to your phone."); }); return "norender"; },
   "del-sample"(){ dropExample(); settings().noSample = true; save("settings"); if (S.view === "student" && !docs[S.studentId]) S.view = "students"; if (S.view === "lesson" && !docs[S.lessonId]) S.view = "sheets"; },
-  lesson(id){ S.fileReady = null; S.lessonId = id; S.view = "lesson"; S.tryIt = false; S.err = ""; S.textOut = ""; S.revise = ""; window.scrollTo(0, 0); },
+  lesson(id){ S.sheetBack = S.view === "sheets"; S.sheetY = window.scrollY; sawSheet(id); S.fileReady = null; S.lessonId = id; S.view = "lesson"; S.tryIt = false; S.err = ""; S.textOut = ""; S.revise = ""; window.scrollTo(0, 0); },
   try(id){ S.tryIt = id === "view"; },
   assign(id){ const l = docs[S.lessonId]; l.studentId = id; save(l.id); },
   unassign(){ const l = docs[S.lessonId]; l.studentId = ""; l.isNew = false; save(l.id); },
   "assign-new"(){
     const l = docs[S.lessonId], name = ($("#newname").value || "").trim(); if (!name) return "norender";
     const id = newId("s"), g = l.guess || { level: "hsk1", script: "simplified" };
-    docs[id] = { id, kind: "student", name, level: g.level, script: g.script, pinyin: PY_DEFAULT[g.level], lang: settings().lang || "English", about: "", memory: [] };
+    docs[id] = usualBill({ id, kind: "student", name, level: g.level, script: g.script, pinyin: PY_DEFAULT[g.level], lang: settings().lang || "English", about: "", memory: [] });
     save(id); l.studentId = id; l.isNew = true; save(l.id);
   },
   quick(k){ redo(docs[S.lessonId], QUICK[k]); return "norender"; },
@@ -1716,6 +1893,8 @@ const ACT = {
   },
   "del-row"(id){ const l = docs[S.lessonId], p = id.split("."), i = +p.pop(); p.reduce((t, x) => t[x], l.review).splice(i, 1); save(l.id); mountSheet(); return "norender"; },
   "clear-check"(){ const l = docs[S.lessonId]; l.check = []; save(l.id); },
+  unlike(i){ const s = docs[S.studentId]; (s.likes || []).splice(+i, 1); save(s.id); },
+  "like-add"(){ const s = docs[S.studentId], el = document.getElementById("like-new"), v = scrub(el && el.value).slice(0, 300); if (!v) return "norender"; s.likes = (s.likes || []).concat(v).slice(-8); S.likeErr = ""; save(s.id); },
   forget(i){ const s = docs[S.studentId]; s.memory.splice(+i, 1); save(s.id); },
   accent(id){ settings().accent = id; save("settings"); },
   "close-text"(){ S.textOut = ""; },
@@ -1753,7 +1932,7 @@ document.addEventListener("click", ev => {
   if (res !== "norender") render();
 });
 document.addEventListener("focusin", ev => { if (ev.target && ev.target.id === "plink") { try { ev.target.select(); } catch (e) {} } });   // the link is selected ready to copy
-document.addEventListener("change", ev => { if (ev.target.id === "ph") addPhotos([...ev.target.files]); if (ev.target.id === "iph") addImportFiles([...ev.target.files]); });
+document.addEventListener("change", ev => { if (ev.target.id === "ph") addPhotos([...ev.target.files]); if (ev.target.id === "lk") addLike([...ev.target.files]); if (ev.target.id === "iph") addImportFiles([...ev.target.files]); });
 document.addEventListener("paste", ev => {
   const t = tgt(ev), files = ev.clipboardData ? [...ev.clipboardData.files].filter(f => /^image\//.test(f.type)) : [];
   if (t.id === "box" && files.length) { ev.preventDefault(); addPhotos(files); return; }
@@ -1765,6 +1944,7 @@ document.addEventListener("keydown", ev => {
   if (ev.isComposing || ev.keyCode === 229) return;      // Return that only confirms characters from a Chinese keyboard is not "send"
   if ((ev.key === "n" || ev.key === "N") && !ev.metaKey && !ev.ctrlKey && !ev.altKey && !/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || "") && !t.isContentEditable) { ev.preventDefault(); ACT.nav("new"); S.focusBox = true; render(); return; }
   if (ev.key === "Enter" && t.hasAttribute && t.hasAttribute("data-e") && !t.hasAttribute("data-multi")) { ev.preventDefault(); t.blur(); }
+  if (ev.key === "Enter" && t.id === "like-new") { ev.preventDefault(); ACT["like-add"](); render(); return; }
   if (ev.key === "Enter" && !ev.shiftKey && t.id === "rv") { ev.preventDefault(); if (S.busy) return; S.revise = t.value; if ((document.querySelector('[data-act="replan"]') ? ACT.replan : ACT.revise)() !== "norender") render(); return; }
   if (ev.key === "Enter" && /^rp-[bl]-\d+$/.test(t.id || "")) { ev.preventDefault(); if (ACT["note-reply"](t.id.slice(3)) !== "norender") render(); }
   if (ev.key === "Enter" && t.id === "qa-name") addStudent();
@@ -1819,7 +1999,8 @@ document.addEventListener("input", ev => {
     if (f === "email") b.email = el.value.trim().slice(0, 200); else if (f === "rate") b.rate = el.value.replace(/[^0-9.,]/g, "").slice(0, 10); else if (f === "per") b.per = el.value === "hour" ? "hour" : "class"; else if (f === "how") b.how = own(HOWS, el.value) ? el.value : "invoice";
     if (!b.since && rateOf(s)) b.since = today();
     save(s.id); if (f === "per" || f === "how") render(); return; }
-  if (el.hasAttribute("data-set")) { settings()[el.getAttribute("data-set")] = el.value; save("settings"); return; }
+  if (el.hasAttribute("data-set")) { settings()[el.getAttribute("data-set")] = el.value; save("settings");
+    const pv = document.getElementById("mw-prev"); if (pv && /^(askMsg|remindMsg|askSubj)$/.test(el.getAttribute("data-set"))) pv.innerHTML = mailPreview(pv.dataset.for === "remind"); return; }
   if (el.hasAttribute("data-sbind")) {
     const s = docs[el.getAttribute("data-sid")]; if (!s) return;
     const f = el.getAttribute("data-sbind");
@@ -1837,8 +2018,8 @@ document.addEventListener("input", ev => {
   }
 });
 
-const h0 = (location.hash || "").slice(1); if (["new", "sheets", "students", "import", "style"].includes(h0)) S.view = h0;
-window.addEventListener("hashchange", () => { const h = (location.hash || "").slice(1); if (["today", "new", "sheets", "students", "import", "style"].includes(h) && h !== S.view) { S.view = h; render(); } });
+const h0 = (location.hash || "").slice(1); if (["new", "sheets", "students", "money", "import", "style"].includes(h0)) S.view = h0;
+window.addEventListener("hashchange", () => { const h = (location.hash || "").slice(1); if (["today", "new", "sheets", "students", "money", "import", "style"].includes(h) && h !== S.view) { S.view = h; render(); } });
 render();
 load();
 })();

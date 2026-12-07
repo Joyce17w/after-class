@@ -1,0 +1,72 @@
+// Mercury invoices, run against a small stand-in for Mercury's API on this machine, so the real requests, answers and failures are exercised.
+const http = require("http"), path = require("path"), ROOT = path.join(__dirname, "../..");
+let pass = 0, fail = 0; const ok = (name, cond, extra) => { if (cond) pass++; else { fail++; console.log("  FAIL " + name + (extra !== undefined ? " -> " + JSON.stringify(extra) : "")); } };
+const bank = { calls: [], invoices: [], customers: 0, mode: "ok", accounts: [{ id: "sav", kind: "savings", status: "active" }, { id: "old", kind: "checking", status: "closed" }, { id: "chk", kind: "checking", status: "active" }] };
+const srv = http.createServer((req, res) => { let raw = ""; req.on("data", (d) => raw += d); req.on("end", () => {
+  const body = raw ? JSON.parse(raw) : null, url = req.url.replace(/^\/api\/v1/, ""); bank.calls.push({ m: req.method, url, body, auth: req.headers.authorization });
+  const out = (code, j) => { res.writeHead(code, { "Content-Type": "application/json" }); res.end(typeof j === "string" ? j : JSON.stringify(j)); };
+  if (bank.mode === "down") return out(500, "<html>oops</html>");
+  if (bank.mode === "hang") return;                                           // never answers
+  if (req.headers.authorization !== "Bearer secret-token:" + "k".repeat(30)) return out(401, { message: "No matching token found" });
+  if (req.method === "GET" && url === "/accounts") return out(200, { accounts: bank.accounts });
+  if (req.method === "POST" && url === "/ar/customers") return bank.mode === "nocust" ? out(403, { errors: { message: "scope" } }) : out(200, { id: "c" + (++bank.customers), name: body.name, email: body.email });
+  if (req.method === "POST" && url === "/ar/invoices") { if (bank.invoices.some((i) => i.invoiceNumber === body.invoiceNumber)) return out(400, { errors: { message: "Invoice number already exists" } });
+    const inv = { id: "i" + (bank.invoices.length + 1), slug: "slug" + (bank.invoices.length + 1), status: "Unpaid", invoiceNumber: body.invoiceNumber }; bank.invoices.push(inv); return out(200, inv); }
+  if (req.method === "GET" && url.indexOf("/ar/invoices") === 0) return out(200, { invoices: bank.invoices, page: {} });
+  out(404, { message: "nope" }); }); });
+// a pool that keeps rows in memory and understands the three statements _mercury.js uses
+const rows = new Map(), pool = { query: async (sql, a) => {
+  if (/^select data from docs/.test(sql)) { const r = rows.get(a[0] + "\n" + a[1]); return { rows: r ? [{ data: r.data }] : [] }; }
+  if (/^insert into docs/.test(sql)) { rows.set(a[0] + "\n" + a[1], { data: JSON.parse(a[2]), at: Date.now() }); return { rows: [] }; }
+  if (/^select id, data from docs/.test(sql)) return { rows: [...rows].filter(([k]) => k.indexOf(a[0] + "\n") === 0 && k.indexOf("|") > 0).map(([k, r]) => ({ id: k.split("\n")[1], data: r.data })) };
+  throw new Error("pool: " + sql); } };
+(async () => {
+  await new Promise((r) => srv.listen(0, "127.0.0.1", r));
+  process.env.MERCURY_API = "http://127.0.0.1:" + srv.address().port + "/api/v1/"; process.env.MERCURY_KEY = "k".repeat(30); delete process.env.MERCURY_FAKE; delete process.env.FIXIE_URL; delete process.env.MERCURY_ACCOUNT;
+  const M = require(ROOT + "/api/_mercury.js"), me = "tutor1";
+  const c = (over) => Object.assign({ sid: "s1", key: "2026-12-04|x1", amount: 37.5, mins: 50, what: "Mandarin class", when: "Friday 4 December", s: { name: "  Ana   Lee " }, st: {} }, over);
+  ok("Mercury counts as connected when a key is set, not when it is missing", M.mercuryOn() === true && (() => { const k = process.env.MERCURY_KEY; process.env.MERCURY_KEY = ""; const off = M.mercuryOn(); process.env.MERCURY_KEY = k; return off === false; })());
+
+  const one = await M.invoice(pool, me, c(), "ana@example.com", "2026-12-06"), sent = bank.calls.filter((x) => x.url === "/ar/invoices" && x.m === "POST")[0].body;
+  ok("the invoice pays into the open checking account, not savings or a closed one", sent.destinationAccountId === "chk", sent.destinationAccountId);
+  ok("it carries the class, the amount, and a due date a week on", sent.lineItems.length === 1 && sent.lineItems[0].unitPrice === 37.5 && sent.lineItems[0].quantity === 1 && /Mandarin class, Friday 4 December \(50 minutes\)/.test(sent.lineItems[0].name) && sent.invoiceDate === "2026-12-06" && sent.dueDate === "2026-12-13" && sent.sendEmailOption === "SendNow", sent);
+  ok("the customer is the student, with a tidy name", bank.calls.find((x) => x.url === "/ar/customers").body.name === "Ana Lee" && bank.calls.find((x) => x.url === "/ar/customers").body.email === "ana@example.com");
+  ok("what Mercury gave back is kept, for the link and the paid check", one.slug === "slug1" && (await M.payPage(pool, me, "s1", "2026-12-04|x1")) === "https://app.mercury.com/pay/slug1", one);
+  const n = bank.calls.length; await M.invoice(pool, me, c({ key: "2026-12-05|x2" }), "ana@example.com", "2026-12-06");
+  ok("a second invoice reuses the account and the customer", bank.calls.length === n + 1 && bank.customers === 1, bank.calls.slice(n).map((x) => x.m + " " + x.url));
+  await M.invoice(pool, me, c({ key: "2026-12-06|x3" }), "new@example.com", "2026-12-06");
+  ok("a changed email makes a new customer", bank.customers === 2);
+  const days = async (v) => { await M.invoice(pool, me, c({ key: "d" + Math.random() + "|x", st: { invDays: v } }), "new@example.com", "2026-12-06"); return bank.calls[bank.calls.length - 1].body.dueDate; };
+  ok("the due date follows the setting, and odd settings fall back to a week", (await days("0")) === "2026-12-06" && (await days(30)) === "2027-01-05" && (await days("")) === "2026-12-13" && (await days("abc")) === "2026-12-13" && (await days(-5)) === "2026-12-13" && (await days(9999)) === "2027-03-06", [await days("abc")]);
+
+  let e = null; try { await M.invoice(pool, me, c(), "ana@example.com", "2026-12-06"); } catch (x) { e = x; }
+  ok("sending the very same invoice again is refused by number, and says so", e && e.mercury && e.status === 400 && /number/i.test(e.why), e && e.why);
+  const other = await M.invoice(pool, me, c({ amount: 40 }), "ana@example.com", "2026-12-06").catch((x) => x);
+  ok("the same class at a different amount is a different invoice", other && other.number && other.number !== one.number, other);
+  ok("another tutor's invoice for the same class has its own number", (await M.invoice(pool, "tutor2", c(), "ana@example.com", "2026-12-06")).number !== one.number);
+
+  ok("nothing is paid yet", JSON.stringify(await M.paid(pool, me)) === "{}");
+  bank.invoices.find((i) => i.invoiceNumber === other.number).status = "Paid"; bank.invoices[1].status = "Cancelled"; const before = bank.calls.length;
+  ok("Mercury is not asked again within twenty minutes", JSON.stringify(await M.paid(pool, me)) === "{}" && bank.calls.length === before);
+  rows.delete("merc:" + me + "\nchecked");
+  const p = await M.paid(pool, me);
+  ok("a paid invoice is reported for its class, with the amount, and only that one", Object.keys(p).length === 1 && p["s1|2026-12-04|x1"] && p["s1|2026-12-04|x1"].amt === 40 && /^\d{4}-\d\d-\d\d$/.test(p["s1|2026-12-04|x1"].at), p);
+  ok("another tutor never sees it", JSON.stringify(await M.paid(pool, "tutor2")) === "{}");
+  bank.mode = "down"; rows.delete("merc:" + me + "\nchecked");
+  ok("when Mercury is down, what was already paid is still reported", Object.keys(await M.paid(pool, me)).length === 1);
+  e = null; try { await M.invoice(pool, me, c({ key: "z|1" }), "ana@example.com", "2026-12-06"); } catch (x) { e = x; }
+  ok("when Mercury is down, sending fails as a Mercury error and keeps nothing", e && e.mercury && e.status === 500 && !(await M.payPage(pool, me, "s1", "z|1")), e && e.message);
+  bank.mode = "nocust"; e = null; try { await M.invoice(pool, me, c({ sid: "s9", key: "z|2" }), "x@example.com", "2026-12-06"); } catch (x) { e = x; }
+  ok("a refusal carries Mercury's reason", e && e.mercury && e.status === 403 && e.why === "scope", e && e.why);
+  bank.mode = "ok"; process.env.MERCURY_KEY = "w".repeat(30); e = null; try { await M.invoice(pool, me, c({ key: "z|3" }), "ana@example.com", "2026-12-06"); } catch (x) { e = x; }
+  ok("a wrong key is reported as Mercury's refusal", e && e.mercury && e.status === 401 && /No matching token/.test(e.why), e && e.why);
+  const chk = await M.check();
+  ok("the connection check tells of the key only its shape", chk.key.length === 30 && chk.accounts.ok === false && JSON.stringify(chk).indexOf("w".repeat(30)) < 0, chk);
+  ok("the key never appears in an error", !bank.calls.some(() => false) && !(e.message + e.why).includes("w".repeat(30)));
+  process.env.MERCURY_KEY = "k".repeat(30); await new Promise((r) => { srv.closeAllConnections && srv.closeAllConnections(); srv.close(r); });
+  e = null; try { await M.invoice(pool, me, c({ key: "z|4" }), "ana@example.com", "2026-12-06"); } catch (x) { e = x; }
+  ok("no answer at all is a Mercury failure too, not a crash", e && e.mercury && e.status === 0, e && e.message);
+  rows.delete("merc:" + me + "\nchecked");
+  ok("and the paid check still answers with what it knows", Object.keys(await M.paid(pool, me)).length === 1);
+  console.log(pass + " passed, " + fail + " failed"); process.exit(fail ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });

@@ -10,9 +10,10 @@ case "$DATABASE_URL" in *localhost*stress*|*localhost*test*|*127.0.0.1*stress*|*
 for f in app.js student.js sheet.js platform.js native.js api/*.js; do node --check "$f" || exit 1; done
 lsof -ti tcp:4199 | xargs kill 2>/dev/null; sleep 1
 LOG=$(mktemp)
-FAKE_SHEET='{"student":{"name":"Rich"},"title":"Away test sheet","note":"","vocab":[{"hanzi":"司机","pinyin":"sījī","meaning":"driver","note":""}],"sentences":[],"grammar":[],"practice":[],"homework":""}'
+FAKE_SHEET='{"student":{"name":"Rich"},"kind":"A sentence cut into labelled parts, each with its role.","title":"Away test sheet","note":"","vocab":[{"hanzi":"司机","pinyin":"sījī","meaning":"driver","note":""}],"sentences":[],"grammar":[],"practice":[],"homework":""}'
 export DRAFT_FAKE="6|$FAKE_SHEET"
-TIDY_FAKE=1 PORT=4199 node tools/dev.js > "$LOG" 2>&1 & SERVER=$!
+export ORDER_FAKE="VERDICT: OK NOTE: Both orders work here."   # no AI key on this Mac: a stand-in answer for the build-the-sentence check
+MAIL_FAKE=1 MERCURY_FAKE=1 TIDY_FAKE=1 PORT=4199 node tools/dev.js > "$LOG" 2>&1 & SERVER=$!
 trap 'kill $SERVER 2>/dev/null' EXIT
 sleep 2; curl -sf -o /dev/null http://localhost:4199/ || { echo "The test server did not start:"; cat "$LOG"; exit 1; }
 clear() { psql "$DATABASE_URL" -qc "delete from login_fails; delete from demo_login_fails" 2>/dev/null; }
@@ -24,6 +25,10 @@ run "accounts, saving, billing"            node tools/tests/battery.js
 run "the demo space"                       node tools/tests/demo-test.js
 run "saving and loading in the browser"    node tools/tests/ui-test.js
 run "confirm steps and class times"        node tools/tests/new-test.js
+run "the Sheets page"                      node tools/tests/sheets-test.js
+run "the Money page"                       node tools/tests/money-test.js
+run "the words of a payment email"         node tools/tests/words-test.js
+run "Mercury, answered by a stand-in bank" node tools/tests/mercury-test.js
 run "files on a phone"                     node tools/tests/share-test.js
 run "leaving the app while a sheet is written" node tools/tests/away-test.js
 for who in tutor md mc; do run "random tapping as $who" node tools/tests/monkey-run.js $who 600 71 72; done

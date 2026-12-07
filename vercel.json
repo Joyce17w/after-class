@@ -9,6 +9,18 @@
   },
   "rewrites": [
     {
+      "source": "/api/order",
+      "destination": "/api/student?route=order"
+    },
+    {
+      "source": "/api/stripe",
+      "destination": "/api/pay?route=stripe"
+    },
+    {
+      "source": "/api/push",
+      "destination": "/api/session?route=push"
+    },
+    {
       "source": "/s",
       "destination": "/student.html"
     },
@@ -19,6 +31,10 @@
     {
       "source": "/support",
       "destination": "/support.html"
+    },
+    {
+      "source": "/paid",
+      "destination": "/paid.html"
     },
     {
       "source": "/:slug([a-z0-9][a-z0-9-]+)",
