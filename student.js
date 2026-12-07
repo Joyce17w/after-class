@@ -148,10 +148,26 @@ function gate(msg) {
   S.P = null; S.imp = null; S.custom = false;
   $("#tabs").hidden = true; $("#admin").hidden = true;
   if (AS) { location.replace("./"); return; }
-  $("#app").innerHTML = `<h1><span class="zh">你好</span></h1><p class="sub">Type the code your tutor gave you, or open the link they sent.</p>
-    <div class="stack"><label class="f" style="flex:none">Your code<input id="code" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" style="font-size:22px;letter-spacing:.12em;text-transform:uppercase" maxlength="12"></label>
-    <div><button class="btn go" data-act="code">Open my side</button></div><p class="mut small" role="alert">${esc(msg || "")}</p>
-    <p class="small"><a href="./?tutor" style="color:var(--mut)">I'm the tutor</a></p></div>`;
+  let nat = false; try { nat = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()); } catch (e) {}
+  const chev = `<svg viewBox="0 0 16 16" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3L5 8l5 5"/></svg>`;
+  $("#app").innerHTML = `<style>.gate{max-width:420px;margin:0 auto;display:grid;gap:16px;padding:0 6px}.gate .top{display:flex;align-items:center;gap:10px;font-weight:600;font-size:17px;margin-bottom:max(12px,5vh)}.gate .top img{border-radius:8px}
+    .gate .back{justify-self:start;display:inline-flex;align-items:center;gap:4px;margin:-6px 0 2px -4px;padding:6px 8px 6px 4px;font-weight:600;font-size:15px;color:var(--mut);text-decoration:none}
+    .gate .hz{font-size:64px;line-height:1;color:var(--red)}.gate .py{font-size:15px;font-weight:600;color:var(--red);margin-top:6px}.gate .py i{font-style:normal;font-weight:500;color:var(--mut);margin-left:8px}
+    .gate h1{font-size:28px;margin-top:6px;letter-spacing:-.01em}.gate .sub{margin:0}
+    .gate #code{height:68px;width:100%;margin-top:4px;padding:0 12px;text-align:center;font-size:30px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;font-variant-numeric:tabular-nums;border:1.5px solid var(--ink);border-radius:14px;background:var(--surface);color:var(--ink);caret-color:var(--red);box-shadow:4px 4px 0 var(--ink)}
+    .gate #code::placeholder{color:#D8CFBC;font-weight:500}.gate .btn.go{width:100%;min-height:56px;font-size:17px;border-radius:12px;margin-top:6px}
+    .gate .err{color:#B3261E;margin:0}.gate .err:empty{display:none}.gate .help{margin:0;font-size:15px;color:var(--mut)}.gate .foot{border-top:1px solid var(--line);padding-top:16px;font-size:15px;color:var(--mut)}.gate .foot a{color:var(--ink);font-weight:600}</style>
+    <div class="gate"><div class="top"><img src="${window.kewaiAccent ? kewaiAccent.icon(192) : "icons/icon-192.png?v=4"}" alt="" width="30" height="30">kewai</div>
+    ${nat ? `<a class="back" href="./">${chev}Back</a>` : ""}
+    <div><div class="zh hz" lang="zh" aria-hidden="true">你好</div><div class="py" aria-hidden="true">nǐ hǎo<i>hello</i></div></div>
+    <h1>Enter your code</h1><p class="sub">Your tutor gave you eight letters and numbers. You only type them once on this ${nat ? "phone" : "device"}.</p>
+    <input id="code" aria-label="Your code" placeholder="XXXX-XXXX" inputmode="text" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" maxlength="12">
+    <button class="btn go" data-act="code">Open my side</button><p class="err" role="alert">${esc(msg || "")}</p>
+    <p class="help">No code yet? Ask your tutor, or open the link they sent you.</p>
+    <p class="foot">Are you the tutor? <a href="./?tutor">Sign in here</a></p></div>`;
+  const box = $("#code");
+  // Shown as two groups of four, the way the tutor sees it; the dash is added while typing and ignored by the server.
+  box.addEventListener("input", () => { const v = box.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8); box.value = v.length > 4 ? v.slice(0, 4) + "-" + v.slice(4) : v; });
 }
 async function useCode() {
   const code = ($("#code").value || "").trim(); if (!code) return gate("Type your code first.");

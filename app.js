@@ -1457,7 +1457,9 @@ function portalCardInner(s, ls){
       ${S.slugEdit === s.id ? `<div class="slot"><label class="f">Address: ${esc(location.host)}/<input id="slug-in" value="${esc(st.slug)}" autocapitalize="off" autocomplete="off" spellcheck="false" style="width:12em"></label><button class="btn sm primary" data-act="slug-save">Save</button><button class="btn sm quiet" data-act="slug-edit">Never mind</button></div><span class="hint">Small letters, numbers and dashes, at least two characters.</span>`
       : `<p class="kv"><span>Address</span><b>${esc(portal().address(st.slug))}</b></p><p class="kv"><span>Code</span><b style="letter-spacing:.08em">${codeTxt}</b></p>
         <div class="actions"><button class="btn sm" data-act="slug-copy">Copy address</button><button class="btn sm quiet" data-act="slug-edit">Change address</button></div>`}</div>` : ""}
-    <p class="hint">Both open the same page. Anyone who has the link, or the address and code, can open ${name}'s side, so send them only to ${name}.</p>
+    ${st.code ? `<div class="way"><b>Or they use the iPhone app</b><span class="hint">A link opens in the browser, not in the app. In the app they tap “I’m a student” and type the code once.</span>
+      <div class="actions"><button class="btn sm" data-act="app-copy">Copy a message for ${name}</button></div></div>` : ""}
+    <p class="hint">All of these open the same page. Anyone who has the link or the code can open ${name}'s side, so send them only to ${name}.</p>
     <div class="actions">${sureBtn("portal-make", "portal-make", "", "Replace the link and code", "Yes, the old link stops working")}${sureBtn("portal-off", "portal-off", "", `Turn off ${name}'s side`, "Yes, turn it off")}</div>
     <p class="hint">Replacing stops the old link and code working, on every device.</p>
     <p>${sheets.length ? `${on} of ${sheets.length} ${on === 1 ? "is" : "are"} on their side.` : "No sheets yet."} ${on < sheets.length ? `<button class="btn sm" data-act="portal-share-all">Share all ${sheets.length}</button>` : ""}</p>
@@ -1623,6 +1625,7 @@ function mountSheet(){
 }
 
 /* ---------- running as an installed desktop app ---------- */
+const APP_STORE = "https://apps.apple.com/app/id6842789892";
 let desktop = null, canInstall = false, inApp = false;
 function drawIcon(){
   const c = document.createElement("canvas"); c.width = c.height = 256; const x = c.getContext("2d");
@@ -1831,6 +1834,9 @@ const ACT = {
   "slug-edit"(){ S.slugEdit = S.slugEdit === S.studentId ? "" : S.studentId; },
   "slug-copy"(){ const st = S.portal[S.studentId] || {}; if (!st.slug) return "norender";
     (navigator.clipboard ? navigator.clipboard.writeText("https://" + portal().address(st.slug)) : Promise.reject()).then(() => toast("Address copied."), () => toast("Couldn't copy the address.")); return "norender"; },
+  "app-copy"(){ const st = S.portal[S.studentId] || {}; if (!st.code) return "norender";
+    const c = String(st.code), msg = "Download kewai 课外 from the App Store: " + APP_STORE + "\nOpen it, tap “I’m a student”, and type this code: " + c.slice(0, 4) + "-" + c.slice(4);
+    (navigator.clipboard ? navigator.clipboard.writeText(msg) : Promise.reject()).then(() => toast("Message copied. Paste it wherever you message them."), () => toast("Couldn't copy the message.")); return "norender"; },
   "slug-save"(){ const sid = S.studentId, P = portal(), v = ($("#slug-in").value || "").trim().toLowerCase(); if (!P) return "norender";
     P.rename(sid, v).then(r => { S.portal[sid].slug = r.slug; S.slugEdit = ""; toast("Address changed. The old one no longer works."); },
       e => toast(e && e.code === "taken" ? "Another student already has that address." : e && e.code === "bad_slug" ? "Use small letters, numbers and dashes, at least two characters." : "Couldn't change it. Check your connection.")).then(render); return "norender"; },

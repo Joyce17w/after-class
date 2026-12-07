@@ -82,19 +82,60 @@
       function show() {
         var box = document.createElement("div");
         box.id = "signin";
-        box.innerHTML = '<style>#signin{position:fixed;inset:0;z-index:1000;background:#FBF7EE;display:grid;place-items:start center;padding:24px;padding-top:calc(max(40px, 10vh) + env(safe-area-inset-top,0px));padding-bottom:calc(24px + env(safe-area-inset-bottom,0px));overflow:auto;font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#1A1915}' +
-          '#signin form{width:100%;max-width:340px;display:grid;gap:14px}#signin h1{font-size:26px;margin:0;font-weight:650}#signin p{margin:0;color:#5E5A50}' +
-          '#signin input{font:inherit;padding:12px 14px;border:1.5px solid #CFC8B8;border-radius:10px;background:#fff;width:100%;box-sizing:border-box;color:#1A1915;-webkit-text-fill-color:#1A1915;caret-color:#1A1915;opacity:1;color-scheme:light;margin-top:6px}#signin label{font-weight:600;font-size:14px}#signin input[type=password]{font-size:22px;letter-spacing:3px;padding:8px 14px}' +
-          '#signin button{font:inherit;font-weight:600;padding:12px 14px;border:0;border-radius:10px;background:#DC4733;color:#fff;cursor:pointer}' +
-          '#signin button:disabled{opacity:.6}#signin input:focus-visible,#signin button:focus-visible{outline:3px solid #1B7560;outline-offset:2px}#signin .err{color:#B3261E;min-height:1.5em}</style>' +
-          '<form><img data-logo src="' + (window.kewaiAccent ? window.kewaiAccent.icon(192) : "icons/icon-192.png?v=4") + '" alt="" width="56" height="56" style="border-radius:13px"><h1>kewai 课外</h1><p>Sign in to open your students and sheets.</p>' +
+        var KAI = '"Kaiti SC","Kaiti TC","STKaiti","KaiTi","BiauKai","DFKai-SB","Songti SC","SimSun",serif';
+        var logo = window.kewaiAccent ? window.kewaiAccent.icon(192) : "icons/icon-192.png?v=4";
+        var chev = '<svg viewBox="0 0 16 16" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3l5 5-5 5"/></svg>';
+        box.innerHTML = '<style>#signin{position:fixed;inset:0;z-index:1000;background:#FBF7EE;overflow:auto;font:16px/1.5 "Avenir Next","Segoe UI","Helvetica Neue",Arial,"PingFang SC",sans-serif;color:#1A1915;-webkit-font-smoothing:antialiased}' +
+          '#signin .fd{min-height:100%;max-width:420px;margin:0 auto;display:flex;flex-direction:column;box-sizing:border-box;padding:calc(18px + env(safe-area-inset-top,0px)) 24px calc(28px + env(safe-area-inset-bottom,0px))}' +
+          '#signin .top{display:flex;align-items:center;gap:10px;font-weight:600;font-size:17px;letter-spacing:-.01em}#signin .top img{border-radius:8px}' +
+          '#signin .zh{font-family:' + KAI + ';font-weight:400}' +
+          '#signin .hero{flex:1 1 auto;display:flex;flex-direction:column;justify-content:center;padding:28px 0 36px}' +
+          '#signin .hero .zh{font-size:clamp(96px,31vw,132px);line-height:1;color:var(--acc,#DC4733);margin-left:-4px}' +
+          '#signin .hero .py{margin-top:14px;font-size:22px;font-weight:600;color:var(--acc,#DC4733);letter-spacing:.02em}#signin .hero .py i{font-style:normal;font-weight:500;color:#6B665B;margin-left:10px}' +
+          '#signin .hero p{margin:18px 0 0;font-size:19px;line-height:1.4;max-width:17em}' +
+          '#signin .ask{margin:0 0 12px;font-size:13px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:#6B665B}' +
+          '#signin .acts{display:grid;gap:14px}' +
+          '#signin .door{display:grid;grid-template-columns:52px 1fr 18px;gap:14px;align-items:center;width:100%;box-sizing:border-box;text-align:left;font:inherit;padding:14px 16px 14px 14px;border-radius:16px;background:#FFFDF8;color:#1A1915;text-decoration:none;border:1.5px solid #E4DCCB;cursor:pointer;-webkit-tap-highlight-color:transparent;transition:transform .08s,box-shadow .08s}' +
+          '#signin .door .gl{width:52px;height:52px;border-radius:12px;display:grid;place-items:center;font-size:32px;line-height:1;background:#F3EDDF}' +
+          '#signin .door b{display:block;font-size:18px;font-weight:600;line-height:1.25}#signin .door small{display:block;font-size:14px;color:#6B665B;line-height:1.35;margin-top:1px}' +
+          '#signin .door svg{color:#6B665B}' +
+          '#signin .door.main{border-color:#1A1915;box-shadow:4px 4px 0 #1A1915}#signin .door.main .gl{background:var(--acc,#DC4733);color:#fff}#signin .door.main svg{color:#1A1915}' +
+          '#signin .door:active{transform:translate(2px,2px)}#signin .door.main:active{box-shadow:2px 2px 0 #1A1915}' +
+          '#signin form{display:grid;gap:16px;padding-top:max(28px,7vh)}#signin form[hidden],#signin .gate0[hidden]{display:none}' +
+          '#signin .back{justify-self:start;display:inline-flex;align-items:center;gap:4px;margin:-6px 0 2px -4px;padding:6px 8px 6px 4px;font-weight:600;font-size:15px;color:#6B665B;text-decoration:none}#signin .back svg{transform:rotate(180deg)}' +
+          '#signin form .zh{font-size:64px;line-height:1;color:var(--acc,#DC4733)}#signin form .py{font-size:15px;font-weight:600;color:var(--acc,#DC4733);margin-top:6px}#signin form .py i{font-style:normal;font-weight:500;color:#6B665B;margin-left:8px}' +
+          '#signin h1{font-size:28px;line-height:1.15;margin:6px 0 0;font-weight:600;letter-spacing:-.01em}#signin form p{margin:0;color:#6B665B}' +
+          '#signin label{font-weight:600;font-size:14px;color:#6B665B}' +
+          '#signin input{font:inherit;height:56px;padding:0 16px;border:1.5px solid #1A1915;border-radius:12px;background:#FFFDF8;width:100%;box-sizing:border-box;color:#1A1915;-webkit-text-fill-color:#1A1915;caret-color:var(--acc,#DC4733);opacity:1;color-scheme:light;margin-top:6px}#signin input[type=password]{font-size:24px;letter-spacing:4px}' +
+          '#signin button[type=submit]{font:inherit;font-size:17px;font-weight:600;height:56px;border:1.5px solid var(--acc,#DC4733);border-radius:12px;background:var(--acc,#DC4733);color:#fff;cursor:pointer}' +
+          '#signin button:disabled{opacity:.6}#signin input:focus-visible,#signin button:focus-visible,#signin a:focus-visible{outline:3px solid #1B7560;outline-offset:2px}#signin .err{color:#B3261E;min-height:1.5em}' +
+          '#signin form .foot{display:block;border-top:1px solid #E4DCCB;padding-top:16px;font-size:15px}#signin form .foot a{display:inline;color:#1A1915;font-weight:600}</style>' +
+          '<div class="fd"><div class="top"><img data-logo src="' + logo + '" alt="" width="30" height="30">kewai</div>' +
+          '<form><a class="back" href="#" hidden>' + chev + 'Back</a>' +
+          '<div><div class="zh" lang="zh" aria-hidden="true">老师</div><div class="py" aria-hidden="true">lǎoshī<i>teacher</i></div></div>' +
+          '<h1>Tutor sign-in</h1><p>Open your students and sheets.</p>' +
           '<input type="text" name="username" value="tutor" autocomplete="username" hidden>' +
           '<label>Password<input type="password" name="password" autocomplete="current-password" required></label>' +
           '<button type="submit">Sign in</button><p class="err" role="alert"></p>' +
-          '<p style="border-top:1px solid #E4DCCB;padding-top:14px">Here for your own lessons? <a href="s" style="color:#1A1915;font-weight:600">Open the student side</a></p></form>';
+          '<p class="foot">Here for your own lessons? <a href="s">Open the student side</a></p></form></div>';
         document.body.appendChild(box);
-        var form = box.querySelector("form"), err = box.querySelector(".err"), btn = box.querySelector("button"), pw = form.password;
-        pw.focus();
+        var form = box.querySelector("form"), err = box.querySelector(".err"), btn = form.querySelector("button[type=submit]"), pw = form.password, back = form.querySelector(".back");
+        // In the iPhone app, a phone that has never been a tutor's is asked who is there first: most people who download it are students.
+        var nat = false, known = false;
+        try { nat = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()); } catch (e) {}
+        try { known = localStorage.getItem("kehou-tutor-device") === "1"; } catch (e) {}
+        if (nat && !known && !/[?&]tutor\b/.test(location.search)) {      // "I'm the tutor" on the student door comes straight to the password
+          var doors = document.createElement("div");
+          doors.className = "doors"; doors.style.cssText = "flex:1 1 auto;display:flex;flex-direction:column";
+          doors.innerHTML = '<div class="hero"><div class="zh" lang="zh" aria-hidden="true">课外</div><div class="py" aria-hidden="true">kèwài<i>after class</i></div>' +
+            '<p>Everything from your Chinese lessons, ready when class is over.</p></div>' +
+            '<p class="ask">Who is here?</p><div class="acts">' +
+            '<a class="door main" href="s"><span class="gl zh" lang="zh" aria-hidden="true">学</span><span><b>I’m a student</b><small>I have a code from my tutor</small></span>' + chev + '</a>' +
+            '<button type="button" class="door"><span class="gl zh" lang="zh" aria-hidden="true">教</span><span><b>I’m a tutor</b><small>Sign in to my students and sheets</small></span>' + chev + '</button></div>';
+          form.hidden = true; form.parentNode.insertBefore(doors, form);
+          doors.querySelector("button").addEventListener("click", function () { doors.hidden = true; doors.style.display = "none"; form.hidden = false; back.hidden = false; pw.focus(); });
+          back.addEventListener("click", function (ev) { ev.preventDefault(); form.hidden = true; doors.hidden = false; doors.style.display = "flex"; });
+        } else pw.focus();
         form.addEventListener("submit", function (ev) {
           ev.preventDefault(); btn.disabled = true; err.textContent = "";
           send("POST", "api/session", { password: pw.value }).then(function (r) {
