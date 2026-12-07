@@ -77,6 +77,17 @@ a.btn.go,a.btn.ok{color:#fff}
 .ans{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:18px}
 .ans .btn{min-height:56px;font-size:17px}
 .say{border:1px solid var(--line);background:var(--surface);border-radius:99px;padding:6px 14px;font-size:14px;min-height:36px}
+/* Settings rows: a name with a line of help, then one control. */
+.kset{display:flex;flex-direction:column}
+.krow{display:flex;flex-direction:column;gap:10px;padding:14px 0;border-top:1px solid var(--line)}.krow:first-child{border-top:0;padding-top:4px}.krow:last-child{padding-bottom:2px}
+.krow.kline{flex-direction:row;align-items:center;justify-content:space-between;gap:16px}
+.krow>span{font-weight:600;line-height:1.3}.krow>span small{display:block;font-size:14px;font-weight:400;color:var(--mut);margin-top:2px}
+.kpick{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:2px;padding:3px;border-radius:12px;background:var(--soft)}
+.kpick button{border:0;background:transparent;border-radius:9px;min-height:40px;padding:6px 4px;font-size:15px;font-weight:500;color:var(--mut);white-space:nowrap}
+.kpick button[aria-pressed="true"]{background:var(--surface);color:var(--ink);font-weight:600;box-shadow:0 1px 2px rgba(26,25,21,.14),0 0 0 1px var(--line)}
+.kswitch{flex:none;width:52px;height:32px;border-radius:99px;border:0;padding:0;background:var(--line);position:relative;transition:background .15s}
+.kswitch::after{content:"";position:absolute;top:3px;left:3px;width:26px;height:26px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(26,25,21,.3);transition:transform .15s}
+.kswitch[aria-checked="true"]{background:var(--green)}.kswitch[aria-checked="true"]::after{transform:translateX(20px)}
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
 .seg button{border:0;background:var(--surface);padding:8px 12px;font-size:14px;min-height:40px}
 .seg button[aria-pressed="true"]{background:var(--ink);color:#fff}
