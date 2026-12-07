@@ -40,13 +40,14 @@ function ssml(text, lang, pinyin) {
 
 async function azure(xmlBody) {
   if (process.env.SAY_FAKE) return { audio: Buffer.from("ID3-fake-audio:" + xmlBody.length) };      // tools/check.sh: no call leaves the Mac
-  const r = await fetch(`https://${process.env.AZURE_SPEECH_REGION}.tts.speech.microsoft.com/cognitiveservices/v1`, {
+  const region = String(process.env.AZURE_SPEECH_REGION || "").trim().toLowerCase().replace(/[^a-z0-9]/g, "");   // a pasted value can carry a space or a line end
+  const r = await fetch(`https://${region}.tts.speech.microsoft.com/cognitiveservices/v1`, {
     method: "POST", signal: AbortSignal.timeout(8000),
-    headers: { "Ocp-Apim-Subscription-Key": process.env.AZURE_SPEECH_KEY, "Content-Type": "application/ssml+xml",
+    headers: { "Ocp-Apim-Subscription-Key": String(process.env.AZURE_SPEECH_KEY || "").trim(), "Content-Type": "application/ssml+xml",
       "X-Microsoft-OutputFormat": "audio-24khz-48kbitrate-mono-mp3", "User-Agent": "kewai" },
     body: xmlBody
   });
-  if (!r.ok) return { status: r.status };
+  if (!r.ok) { console.error("say: Azure answered", r.status); return { status: r.status }; }
   return { audio: Buffer.from(await r.arrayBuffer()) };
 }
 
@@ -79,5 +80,8 @@ module.exports = async (req, res) => {
     res.setHeader("Content-Length", audio.length);
     res.setHeader("Cache-Control", "private, max-age=31536000, immutable");
     return res.end(audio);
-  } catch (e) { return send(res, 500, { error: "failed" }); }
+  } catch (e) {
+    console.error("say failed:", e && e.name, e && e.code, e && e.cause && e.cause.code);   // the kind of failure only: a message could quote the key
+    return send(res, 500, { error: "failed" });
+  }
 };

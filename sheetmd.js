@@ -18,7 +18,7 @@
   }
   // What an AI is asked to do with a sheet. Without this it tends to summarise the sheet or praise it.
   function rules(a) {
-    return ["- Quiz me one question at a time, using only the words and grammar on this sheet, and wait for my answer before going on.",
+    return ["- Quiz me one question at a time, using only the words and grammar on this sheet, and wait for my answer before going on. I'll type my answers in characters or pinyin.",
       "- Correct my mistakes and say briefly why." + " Keep to " + a.script + " characters" + (a.level ? " and to my level." : "."),
       "- Don't show anything from the answer key until I've answered that question.",
       "- Don't write my homework for me. Check what I write."];
@@ -32,14 +32,14 @@
     }
     add("# " + (bare(r.title) || "Class review"));
     if (sh && sh.date) add("Class date: " + s(sh.date));
-    if (s(r.note)) { add(""); add(s(r.note)); }
+    if (s(r.note)) { add(""); add((me ? "My tutor's note to me: " : "The tutor's note to the student: ") + s(r.note)); }      // the note says "you", so say who that is
     var words = list(r.vocab).filter(function (v) { return s(v.hanzi) || s(v.meaning); });
     if (words.length) { add(""); add("## Words"); words.forEach(function (v) { add("- " + line(v)); }); }
     var sents = list(r.sentences).filter(function (v) { return s(v.hanzi) || s(v.meaning); });
     if (sents.length) { add(""); add("## Sentences"); sents.forEach(function (v) { add("- " + line(v)); }); }
     var builds = list(r.builds).filter(function (b) { return list(b.parts).some(function (p) { return s(p.hanzi) || s(p.pinyin); }); });
     if (builds.length) {
-      add(""); add("## Sentences in parts"); add("Each sentence split into chunks, with the job each chunk does, for word-order practice.");
+      add(""); add("## Sentences in parts"); add("Each sentence split into chunks, with the job each chunk does, for word-order practice." + (me ? " You can give me the chunks out of order to put back together." : ""));
       builds.forEach(function (b, i) {
         var parts = list(b.parts).filter(function (p) { return s(p.hanzi) || s(p.pinyin); });
         add((i + 1) + ". " + parts.map(function (p) { return s(p.hanzi) || s(p.pinyin); }).join(" ") + (s(b.meaning) ? ": " + s(b.meaning) : ""));

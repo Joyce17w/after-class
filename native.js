@@ -2,6 +2,12 @@
 // Reminders are scheduled on the phone itself: nothing is sent to a server, and they are remembered per device.
 (function () {
   const C = window.Capacitor, on = !!(C && C.isNativePlatform && C.isNativePlatform());
+  // In the app the page never zooms: not on a double tap, not on a pinch, not when a small text box takes focus. The website keeps pinching.
+  if (on) {
+    const v = document.querySelector('meta[name="viewport"]');
+    if (v) v.setAttribute("content", "width=device-width,initial-scale=1,minimum-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover");
+    ["gesturestart", "gesturechange", "gestureend"].forEach((n) => document.addEventListener(n, (e) => e.preventDefault(), { passive: false }));
+  }
   const L = on && C.Plugins ? C.Plugins.LocalNotifications : null;
   const P = on && C.Plugins ? C.Plugins.PushNotifications : null, TOK = "kewai-push";
   const KEY = "kewai-remind", PRACTICE = 1, CLASS0 = 100, CLASSN = 30;
