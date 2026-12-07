@@ -26,6 +26,12 @@ Other subtitles that fit, if the first doesn't sit right:
 
 If "kewai 课外" is taken as a name, `kewai: after Chinese class` (26) keeps the same idea.
 
+## What's New in 1.1 (draft, 7 Dec 2026)
+
+• Use it with your own AI. Let Claude, ChatGPT or another assistant read your class sheets, read-only, so it can quiz you on what you covered. You approve each app and can disconnect it any time.
+• Flashcards on a sheet now show the pinyin and have a listen button.
+• For tutors: one searchable list of every sheet (pinyin works without tones), a page for planning the next class, and Today is now Home.
+
 ## Promotional text (170)
 
 Shown above the description. Can be changed any time without a new review.
@@ -56,6 +62,7 @@ FOR STUDENTS
 • A reminder before class and a nudge to practise, if you want them
 • Simplified or traditional characters, and as much or as little pinyin as you like
 • Connect Duolingo by username and your streak shows up beside your class work
+• Use it with your own AI: let Claude, ChatGPT or another assistant read your class sheets (read-only) so it can quiz you on exactly what you covered
 
 Everything is optional. Use the parts that help and hide the rest; the Home page is yours to rearrange.
 
@@ -63,7 +70,8 @@ FOR TUTORS
 
 • Type or photograph your class notes and get a draft review sheet to edit in your own voice
 • A plan for the next class that remembers what each student keeps getting wrong
-• Today: who you are teaching, when, and where
+• Home: who you are teaching, when, and where, with what still needs a sheet or a payment request
+• Every sheet in one list. Search by title, student or word, typing pinyin without tones
 • See what each student practised and what they asked, and reply from your phone
 • A notification when a student sends you something
 
@@ -150,6 +158,9 @@ STUDENT SIDE
 On the first screen, tap "Open the student side" and type this code: ________
 You will see Ana's page: her review sheets, Today's session (practice), her next class, her own word list, and the note she sent her tutor with the reply.
 
+AI ASSISTANTS (new in 1.1)
+A student can let an AI assistant of their own choosing read their review sheets. It is off until the student turns it on, under 自学 On my own > Use with your AI. Two ways: an AI app sends the student to kewai to sign in and approve it (the approval page lists exactly what the app can read), or the student makes an access key there. Access is read-only and covers only that student's shared sheets, their own word list and their first name. Each sheet also has a "Copy for AI" button, which copies the sheet as text. kewai sends nothing to any AI service on its own for this feature.
+
 NOTIFICATIONS
 Reminders before class and a practice nudge are scheduled on the device (自学 On my own > Reminders on the student side, Settings > Classes on the tutor side). Push notifications are sent when a tutor shares a new sheet or replies, and when a student sends a note. To see one, sign in as the tutor on one device with notifications on, and send a note from the student side on another.
 
@@ -179,7 +190,15 @@ To remake them: run the app locally (`PORT=4188 node tools/dev.js`), then `node 
 
 Remade and uploaded again on 6 Dec 2026, after the tutor's bar gained Money and Settings moved to a button at the top (only the sixth image changed to the eye).
 
+Remade on 7 Dec 2026 for version 1.1, not yet uploaded: all six again (the tutor's first tab is now Home, sheets have "Copy for AI"), plus two new ones. `capture.js` and `compose.js` now make all eight.
+
+7. Use with your AI: "Your class sheets, in the AI you already use"
+8. The tutor's Sheets list: "Every sheet you've written, one search away"
+
 ## App preview (the clip)
+
+Re-recorded on 7 Dec 2026 for version 1.1, not yet uploaded. In the second clip the last scene is now "Bring your own AI" (it replaced asking the tutor, which the first and third clips already show). In the third clip a search scene ("Search in plain pinyin") replaced the student's page, and the first tab reads Home.
+
 
 Uploaded 6 Dec 2026: three clips (the most the store takes), each just under 30 seconds, 886 x 1920 at 30 frames a second, recorded in the demo space with the app running locally on port 4188 by `node store/preview/clip.js <folder> student|own|tutor`. (One clip covering everything was tried first and was too hurried: the user wanted the energy of a games-console advert, no zooming, pages that stay long enough to read, and taps that land visibly on what they press.) The script resets the demo space first, so every take starts the same. The app runs inside a drawn phone on flat colour blocks (red, ink, green, mustard, cream) with a shape turning behind it; captions are sticker-style labels; scenes change with a slanted mustard block carrying the scene's characters; a sticker-style pointing hand travels to each thing tapped; rings and small stickers point things out. 1, in class (`kewai-preview-1-in-class.mp4`): title, Home, a class sheet, a flashcard and two quiz answers. 2, on your own (`kewai-preview-2-on-your-own.mp4`): adding a word of your own, connecting Duolingo, a question typed and sent. Nothing is sent to Duolingo in the recording: the profile shown (ana_learns, 42-day streak) is made up by the script. 3, the tutor (`kewai-preview-3-tutor.mp4`): that question on Today, a sheet and its Export menu, a student's page, Money, both phones side by side under "Two sides. One class.". All three end on the kewai card. The files are in `store/preview/`.
 

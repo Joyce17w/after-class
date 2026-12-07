@@ -154,7 +154,8 @@ const DOT = `(() => { if (window.__dot) return; window.__dot = 1; const st = doc
   // a ring drawn round something on the phone, with a sticker saying what it is
   const ring = async (loc, label) => { await loc.evaluate((el) => el.scrollIntoView({ block: "center", behavior: "smooth" })).catch(() => {}); await hold(330); const b = await loc.boundingBox(); if (b) await put("ring", b.x / 2, b.y / 2, b.width / 2, b.height / 2, label || ""); };
   // a cut: the block crosses, and whatever `go` taps happens while the phone is covered
-  const cut = async (o, go, at) => { if (at) await point(at); await put("cut", o); await hold(420); if (go) await go(); await hold(700); };
+  const cut = async (o, go, at) => { if (at) { const p = await point(at); await page.mouse.click(p[0], p[1]); await hold(260); }      // the tap lands, and the page answers it before the block comes across
+    await put("cut", o); await hold(420); if (go) await go(); await hold(700); };
 
   // ---- before the camera rolls: the student is signed in and waiting behind the title card
   f = await frameOf("a", B + "/s"); await f.waitForSelector("input"); await f.fill("input", code); await f.press("input", "Enter"); await f.waitForSelector("nav [data-act=tab]"); await f.evaluate(DOT); await hold(300);
@@ -196,7 +197,7 @@ const DOT = `(() => { if (window.__dot) return; window.__dot = 1; const st = doc
   if (PART === "student") {
     // 1. Home
     scene("home"); await put("set", { i: 0, role: "Student", zh: "首页", en: "Your tutor's page.", bg: RED, shape: "burst" }); await put("cardOut", "up"); await hold(120); await put("enter"); await hold(1300);
-    await ring(f.locator(".box").first(), "Your tutor's reply"); await hold(2000);
+    await ring(f.locator(".box").first(), "Your tutor's reply"); await hold(1400);
     // 2. a class sheet
     scene("sheet"); await cut({ i: 1, role: "Student", zh: "讲义", en: "Every class, written up.", bg: INK, shape: "dots" }, async () => { await tap('nav [data-act=tab][data-id="sheets"]', 110, true); await tap('[data-act="sheet"][data-id="demo-l1"]', 0, true); }, 'nav [data-act=tab][data-id="sheets"]');
     await hold(500); await glide(300, 900); await chip("New words", -10, 440, 4, "生词"); await hold(380); await chip("Sentences", 10, 590, -4, "句子"); await hold(380); await chip("Grammar", -10, 730, 3, "语法"); await hold(600); await glide(760, 1400); await hold(500);
@@ -220,25 +221,25 @@ const DOT = `(() => { if (window.__dot) return; window.__dot = 1; const st = doc
     scene("duo"); await cut({ i: 1, role: "Student", zh: "连接", en: "Connect your Duolingo.", bg: YELLOW, shape: "rings" }, async () => { const y = await topOf("Duolingo"); await f.evaluate((y) => scrollTo(0, y), y); });
     await hold(500); await type("#du", "ana_learns", 60); await hold(350); await tap('[data-act="duo-connect"]', 1000);
     await ring(f.locator('.box:has(h2:text-is("Duolingo"))').first(), "Your tutor sees it too"); await hold(2200);
-    // 3. a question for the tutor, typed and sent
-    scene("ask"); await cut({ i: 2, role: "Student", zh: "问老师", en: "Stuck? Just ask.", bg: RED, shape: "stripes" }, async () => { const y = await topOf("For class"); await f.evaluate((y) => scrollTo(0, y), y); });
-    await hold(500); await type("#n-q", QUESTION, 45); await hold(450); await tap('[data-act="note"][data-id="q:"]', 700);
-    await ring(f.locator('.note:has-text("' + QUESTION + '")').first(), "Sent to your tutor"); await hold(1900);
+    // 3. their sheets for their own AI assistant
+    scene("ai"); await cut({ i: 2, role: "Student", zh: "智能", en: "Bring your own AI.", bg: RED, shape: "stripes" }, async () => { const y = await topOf("Use with your AI"); await f.evaluate((y) => scrollTo(0, y), y);
+      await f.evaluate(() => { const a = document.querySelector("#ai .addr"); if (a) a.textContent = "https://kewai.app/mcp"; }); });      // the address as it is on the real site, not this Mac's
+    await hold(1100); await ring(f.locator("#ai .addr").first(), "Add it in your AI app"); await hold(2300); await put("say", "It reads your sheets. Nothing else."); await hold(2100);
   } else {
     // 1. Today, with a student's question waiting
-    scene("today"); await put("set", { i: 0, role: "Tutor", zh: "今天", en: "Questions land on your phone.", bg: CREAM, shape: "rings" }); await put("cardOut", "left"); await hold(100); await put("enter"); await hold(1400);
+    scene("today"); await put("set", { i: 0, role: "Tutor", zh: "首页", en: "Questions land on your phone.", bg: CREAM, shape: "rings" }); await put("cardOut", "left"); await hold(100); await put("enter"); await hold(1400);
     const more = f.locator("text=/^Show \\d+ more$/").first(); if (await more.count()) await tap(more, 500);
     const q = f.locator('.need:has-text("' + QUESTION.slice(0, 18) + '")').first(); if (await q.count()) { await ring(q, "From Ana"); await hold(1700); } else await hold(1200);
-    // 2. a sheet, from notes, and out to a file
-    scene("tsheet"); await cut({ i: 1, role: "Tutor", zh: "讲义", en: "Notes in. Review sheet out.", bg: INK, shape: "dots" }, async () => { await tap('.navi[data-id="sheets"]', 130, true); await tap('#sheetrows [data-act="lesson"]', 0, true); }, '.navi[data-id="sheets"]');
+    // 2. finding a sheet: the word typed as plain pinyin
+    scene("find"); await cut({ i: 1, role: "Tutor", zh: "查找", en: "Search in plain pinyin.", bg: RED, shape: "burst" }, () => tap('.navi[data-id="sheets"]', 0, true), '.navi[data-id="sheets"]');
+    await hold(600); await type("#q", "kafei", 170); await hold(500); await ring(f.locator("#sheetrows .hit").first(), "No tones needed"); await hold(1300); await clear();
+    // 3. the sheet, from notes, and out to a file
+    scene("tsheet"); await cut({ i: 2, role: "Tutor", zh: "讲义", en: "Notes in. Review sheet out.", bg: INK, shape: "dots" }, null, '#sheetrows [data-act="lesson"]');
     await hold(500); await chip("Written from your notes", 10, 238, -4); await hold(700); await glide(520, 1100); await hold(450); await clear(); await glide(0, 500); await hold(150);
     await put("say", "Export to PDF, Word or Excel."); await tap("details.menu > summary", 550); await ring(f.locator("details.menu .pop").first(), ""); await hold(2000);
-    // 3. a student's page
-    scene("student"); await cut({ i: 2, role: "Tutor", zh: "学生", en: "Every student, one page.", bg: RED, shape: "burst" }, async () => { await f.evaluate(() => { const d = document.querySelector("details.menu[open]"); if (d) d.open = false; }); await tap('.navi[data-id="students"]', 130, true); await tap('[data-act="student"]', 0, true); }, '.navi[data-id="students"]');
-    await hold(800); await glide(360, 1400); await hold(800);
     // 4. Money
-    scene("money"); await cut({ i: 3, role: "Tutor", zh: "收款", en: "Ask for payment in one tap.", bg: GREEN, shape: "stripes" }, () => tap('.navi[data-id="money"]', 0, true), '.navi[data-id="money"]');
-    await hold(600); await ring(f.locator('[data-act="money-ask"]').first(), "One tap"); await hold(1900);
+    scene("money"); await cut({ i: 3, role: "Tutor", zh: "收款", en: "Ask for payment in one tap.", bg: GREEN, shape: "stripes" }, async () => { await f.evaluate(() => { const d = document.querySelector("details.menu[open]"); if (d) d.open = false; }); await tap('.navi[data-id="money"]', 0, true); }, '.navi[data-id="money"]');
+    await hold(600); await ring(f.locator('[data-act="money-ask"]').first(), "One tap"); await hold(1500);
     // both sides together
     scene("duo"); await put("duo"); await hold(2400);
   }

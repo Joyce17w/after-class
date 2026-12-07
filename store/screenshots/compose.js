@@ -1,4 +1,4 @@
-// Build the six framed App Store screenshots (1320 x 2868) from the raw captures made by capture.js.
+// Build the eight framed App Store screenshots (1320 x 2868) from the raw captures made by capture.js.
 //   RAW=<folder of captures> node compose.js <output folder>
 // Each panel has its own background, a large brush character behind the phone, and (on some) a card lifted out of the screen.
 const { chromium } = require("/Users/joyce17w/Development/fusial-signer-reminders/node_modules/playwright-core");
@@ -7,7 +7,7 @@ const RAW = process.env.RAW || path.join(__dirname, "raw"), OUT = process.argv[2
 fs.mkdirSync(OUT, { recursive: true });
 const info = JSON.parse(fs.readFileSync(path.join(RAW, "info.json"), "utf8"));
 const W = 1320, H = 2868, SCREEN = 992, BEZEL = 26, PH = 956 * (SCREEN / 440) + 2 * BEZEL;
-const RED = "#DC4733", INK = "#1A1915", CREAM = "#F3EDDF", PAPER = "#FBF7EE", GREEN = "#1B7560";
+const RED = "#DC4733", INK = "#1A1915", CREAM = "#F3EDDF", PAPER = "#FBF7EE", GREEN = "#1B7560", YELLOW = "#F2B233";
 
 // the app's own card look, for the pieces lifted out of the screen
 const quote = `<div class="card" style="width:900px"><p class="small">You wrote: When do I say 两 and when 二?</p>
@@ -15,6 +15,10 @@ const quote = `<div class="card" style="width:900px"><p class="small">You wrote:
 const word = (zh, py, en) => `<div class="card word"><span class="kai">${zh}</span><span class="py">${py}</span><span>${en}</span></div>`;
 const mode = (t) => `<div class="card mode">${t}</div>`;
 const hw = `<div class="card" style="width:860px"><p class="small">Before next class</p><p class="big">Write directions from your home to the nearest station in three sentences.</p></div>`;
+
+// what a student might say to their AI once it can read the sheets, and what it is allowed to do
+const said = (t) => `<div class="card say">${t}</div>`;
+const found = `<div class="card" style="width:820px"><p class="small">Search: kafei</p><p class="hit"><span class="kai">咖啡</span><span class="py">kāfēi</span><span>coffee</span></p><p class="small" style="margin:18px 0 0">in Ordering drinks, Ana</p></div>`;
 
 const SHOTS = [
   { id: "1-home", bg: RED, fg: "#fff", tagc: "#FFE3D6", mark: "课外", markc: "#C93C29", vertical: true,
@@ -37,6 +41,13 @@ const SHOTS = [
     extra: `<div class="float" style="left:230px;top:2030px;transform:rotate(2deg)">${hw}</div>` },
   { id: "6-both", pair: [["1-home", "Student’s page"], ["6-tutor", "Tutor’s desk"]], bg: `linear-gradient(90deg, ${CREAM} 50%, #FFFFFF 50%)`, fg: INK, tagc: RED,
     zh: "师生", en: "Student and tutor", head: "The same class,<br>seen from both sides", foot: "The question Ana sent and tomorrow’s class<br>show up on both phones." },
+  { id: "7-ai", bg: YELLOW, fg: INK, tagc: "#7A4A00", mark: "智", markc: "#E9A520",
+    zh: "智能", en: "Works with your AI", head: "Your class sheets, in<br>the AI you already use",
+    extra: `<div class="float" style="right:36px;top:1870px;transform:rotate(2.5deg)">${said("“Quiz me on Tuesday’s class.”")}</div>
+            <div class="float" style="left:44px;top:2230px;transform:rotate(-3deg)">${mode("Read-only. You stay in control.")}</div>` },
+  { id: "8-sheets", bg: CREAM, fg: INK, tagc: RED, mark: "师", markc: "#E6DCC6", flip: true,
+    zh: "老师", en: "For tutors", head: "Every sheet you’ve written,<br>one search away",
+    extra: `<div class="float" style="left:250px;top:1180px;transform:rotate(-2.5deg)">${found}</div>` },
 ];
 
 const ICONS = `<svg width="18" height="12" viewBox="0 0 18 12"><rect x="0" y="8" width="3" height="4" rx=".8"/><rect x="5" y="5.5" width="3" height="6.5" rx=".8"/><rect x="10" y="3" width="3" height="9" rx=".8"/><rect x="15" y="0" width="3" height="12" rx=".8"/></svg>
@@ -100,6 +111,10 @@ h1{font-size:104px;line-height:1.1;font-weight:600;letter-spacing:-.022em}
 .card.word .kai{font-family:"Kaiti SC","STKaiti",serif;font-size:110px;line-height:1}
 .card.word .py{color:#2F5D8A;font-weight:500}
 .card.mode{padding:30px 46px;font-size:54px;font-weight:600;border-radius:30px}
+.card.say{padding:34px 46px;font-size:58px;font-weight:600;border-radius:44px 44px 10px 44px}
+.card .hit{display:flex;align-items:baseline;gap:28px;font-size:50px}
+.card .hit .kai{font-family:"Kaiti SC","STKaiti",serif;font-size:104px;line-height:1}
+.card .hit .py{color:#2F5D8A;font-weight:500}
 </style>
 ${mark}
 <div class="top"><div class="tag"><span class="zh">${s.zh}</span><span class="en">${s.en}</span></div><h1>${s.head}</h1></div>
