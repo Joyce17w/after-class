@@ -26,11 +26,12 @@ Other subtitles that fit, if the first doesn't sit right:
 
 If "kewai 课外" is taken as a name, `kewai: after Chinese class` (26) keeps the same idea.
 
-## What's New in 1.1 (draft, 7 Dec 2026)
+## What's New in 1.2 (submitted 7 Dec 2026; replaced 1.1, which was withdrawn from review)
 
 • Use it with your own AI. Let Claude, ChatGPT or another assistant read your class sheets, read-only, so it can quiz you on what you covered. You approve each app and can disconnect it any time.
 • Flashcards on a sheet now show the pinyin and have a listen button.
 • For tutors: one searchable list of every sheet (pinyin works without tones), a page for planning the next class, and Today is now Home.
+• A link from your tutor now opens straight in the app, and the first screen asks whether you’re a student or a tutor.
 
 ## Promotional text (170)
 
