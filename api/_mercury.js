@@ -17,6 +17,7 @@ const FAKE = { n: 0, inv: [] };
 function pretend(method, path, body) {
   if (method === "GET" && path === "/accounts") return { accounts: [{ id: "acc-fake", kind: "checking", status: "active" }] };
   if (method === "POST" && path === "/ar/customers") return { id: "cust-fake-" + (++FAKE.n), name: body.name, email: body.email };
+  if (method === "POST" && path.indexOf("/ar/customers/") === 0) return { id: path.split("/")[3], name: body.name, email: body.email };
   if (method === "POST" && path === "/ar/invoices") {
     if (FAKE.inv.some((i) => i.invoiceNumber === body.invoiceNumber)) throw Object.assign(new Error("mercury 400: invoice number already used"), { mercury: true, status: 400 });
     const inv = { id: "inv-fake-" + (++FAKE.n), slug: "slug" + FAKE.n, status: "Unpaid", invoiceNumber: body.invoiceNumber, amount: body.lineItems[0].unitPrice, sent: body }; FAKE.inv.push(inv); return inv; }
@@ -59,22 +60,52 @@ async function account(pool, me) {
   await keep(pool, me, "account", { id: a.id }); return a.id;
 }
 // Each student is a customer in Mercury, made the first time they are invoiced and again if their email changes.
-async function customer(pool, me, sid, name, email) {
-  const had = await row(pool, me, "cust:" + sid); if (had && had.id && had.email === email) return had.id;
-  const c = await mercury("POST", "/ar/customers", { name: name || email, email });
+// The customer's name is what the invoice is made out to: the name the tutor gave for invoices, or else the student's name.
+// When that name changes, the customer Mercury already has is renamed (invoices already sent stay as they were); if
+// Mercury won't rename it, which it refuses while a payment is on its way, a new customer is made under the new name.
+async function customer(pool, me, sid, name, email, usual) {
+  name = name || email;
+  const had = await row(pool, me, "cust:" + sid), was = had && (had.name == null ? usual || email : had.name);      // customers made before names were kept were made with the student's name
+  if (had && had.id && had.email === email) {
+    if (was === name) return had.id;
+    try { await mercury("POST", "/ar/customers/" + encodeURIComponent(had.id), { name, email, resendOpenInvoices: false });
+      await keep(pool, me, "cust:" + sid, { id: had.id, email, name }); return had.id; }
+    catch (e) { if (!e.mercury || !e.status || e.status === 401 || e.status === 403 || e.status >= 500) throw e; }
+  }
+  const c = await mercury("POST", "/ar/customers", { name, email });
   if (!c || !c.id) throw Object.assign(new Error("no customer"), { mercury: true, why: "Mercury didn't make the customer." });
-  await keep(pool, me, "cust:" + sid, { id: c.id, email }); return c.id;
+  await keep(pool, me, "cust:" + sid, { id: c.id, email, name }); return c.id;
 }
+const tidy = (v) => String(v == null ? "" : v).replace(/[\u0000-\u001f\u007f<>"]/g, " ").replace(/\s+/g, " ").trim().slice(0, 200);
 const plus = (day, n) => new Date(Date.parse(day + "T00:00:00Z") + n * 864e5).toISOString().slice(0, 10);
 
 // Writes and sends the invoice for one class (c is what findCharge returned). Returns { id, slug, number }.
 async function invoice(pool, me, c, email, day) {
-  const acct = await account(pool, me), cust = await customer(pool, me, c.sid, String(c.s.name || "").replace(/\s+/g, " ").trim().slice(0, 200), email);
+  const acct = await account(pool, me), usual = tidy(c.s.name), cust = await customer(pool, me, c.sid, tidy((c.bill || c.s.bill || {}).name) || usual, email, usual);
   const days = Math.min(90, Math.max(0, Math.round(+c.st.invDays >= 0 && c.st.invDays !== "" && c.st.invDays != null ? +c.st.invDays : 7)));
-  const number = "K" + crypto.createHash("sha256").update(me + "|" + c.sid + "|" + c.key + "|" + Math.round(c.amount * 100)).digest("hex").slice(0, 10).toUpperCase();
-  const inv = await mercury("POST", "/ar/invoices", { customerId: cust, destinationAccountId: acct, invoiceDate: day, dueDate: plus(day, days),
+  const base = "K" + crypto.createHash("sha256").update(me + "|" + c.sid + "|" + c.key + "|" + Math.round(c.amount * 100)).digest("hex").slice(0, 10).toUpperCase();
+  const body = (n, card) => ({ customerId: cust, destinationAccountId: acct, invoiceDate: day, dueDate: plus(day, days),
     lineItems: [{ name: (c.what + ", " + c.when + " (" + c.mins + " minutes)").slice(0, 290), quantity: 1, unitPrice: c.amount }],
-    ccEmails: [], creditCardEnabled: false, achDebitEnabled: true, useRealAccountNumber: false, invoiceNumber: number, sendEmailOption: "SendNow" });
+    ccEmails: [], creditCardEnabled: card, achDebitEnabled: true, useRealAccountNumber: false, invoiceNumber: n, sendEmailOption: "SendNow" });
+  // The number is the same for the same class and amount, so a second try can never make a second invoice. When Mercury
+  // says the number is taken, the invoice that has it is looked up: if it is live, an earlier try got through and that
+  // invoice is the one; if it was cancelled, nothing is owed on it, so a fresh invoice goes out under the next number.
+  // The invoice can be paid by card as well as from a bank account, like a payment link made in Mercury by hand. Cards need
+  // Stripe connected to the Mercury account; if Mercury refuses the invoice with cards on, it goes out for bank payment only.
+  let inv = null, number = base, list = null, card = true;
+  const all = async () => (await mercury("GET", "/ar/invoices?limit=200&order=desc")).invoices || [];
+  // A class invoiced before is looked up first, so a resend after a cancelled invoice asks Mercury twice, not once per old number.
+  if ((await row(pool, me, c.sid + "|" + c.key) || {}).number) list = await all();
+  for (let n = 1; !inv; n++) {
+    number = n === 1 ? base : base + "-" + n;
+    const had = list && list.find((i) => i.invoiceNumber === number);
+    if (had) { if (!/cancel/i.test(String(had.status || ""))) inv = had; else if (n >= 20) throw Object.assign(new Error("too many"), { mercury: true, status: 400, why: "This class has been invoiced and cancelled too many times." }); continue; }
+    try { inv = await mercury("POST", "/ar/invoices", body(number, card)); }
+    catch (e) { const taken = e.mercury && e.status === 400 && /number/i.test(e.why || e.message);
+      if (card && e.mercury && e.status === 400 && !taken) { card = false; n--; continue; }
+      if (!taken || list) throw e;                              // taken, but not by anything in sight: say so rather than guess
+      list = await all(); n--; }
+  }
   await keep(pool, me, c.sid + "|" + c.key, { inv: String(inv.id || ""), slug: String(inv.slug || ""), number, cents: Math.round(c.amount * 100), made: new Date().toISOString() });
   return { id: String(inv.id || ""), slug: String(inv.slug || ""), number };
 }

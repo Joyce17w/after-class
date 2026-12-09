@@ -10,7 +10,9 @@ const srv = http.createServer((req, res) => { let raw = ""; req.on("data", (d) =
   if (req.headers.authorization !== "Bearer secret-token:" + "k".repeat(30)) return out(401, { message: "No matching token found" });
   if (req.method === "GET" && url === "/accounts") return out(200, { accounts: bank.accounts });
   if (req.method === "POST" && url === "/ar/customers") return bank.mode === "nocust" ? out(403, { errors: { message: "scope" } }) : out(200, { id: "c" + (++bank.customers), name: body.name, email: body.email });
-  if (req.method === "POST" && url === "/ar/invoices") { if (bank.invoices.some((i) => i.invoiceNumber === body.invoiceNumber)) return out(400, { errors: { message: "Invoice number already exists" } });
+  if (req.method === "POST" && url.indexOf("/ar/customers/") === 0) return bank.mode === "pending" ? out(400, { errors: { message: "Customer has invoices with pending payments" } }) : out(200, { id: url.split("/")[3], name: body.name, email: body.email });
+  if (req.method === "POST" && url === "/ar/invoices") { if (bank.mode === "nocard" && body.creditCardEnabled) return out(400, { errors: { message: "Stripe account is not connected" } });
+    if (bank.invoices.some((i) => i.invoiceNumber === body.invoiceNumber)) return out(400, { errors: { message: "Invoice number already exists" } });
     const inv = { id: "i" + (bank.invoices.length + 1), slug: "slug" + (bank.invoices.length + 1), status: "Unpaid", invoiceNumber: body.invoiceNumber }; bank.invoices.push(inv); return out(200, inv); }
   if (req.method === "GET" && url.indexOf("/ar/invoices") === 0) return out(200, { invoices: bank.invoices, page: {} });
   out(404, { message: "nope" }); }); });
@@ -36,11 +38,31 @@ const rows = new Map(), pool = { query: async (sql, a) => {
   ok("a second invoice reuses the account and the customer", bank.calls.length === n + 1 && bank.customers === 1, bank.calls.slice(n).map((x) => x.m + " " + x.url));
   await M.invoice(pool, me, c({ key: "2026-12-06|x3" }), "new@example.com", "2026-12-06");
   ok("a changed email makes a new customer", bank.customers === 2);
+  const custs = () => bank.calls.filter((x) => x.m === "POST" && x.url.indexOf("/ar/customers") === 0), last = () => custs()[custs().length - 1];
+  let cn = custs().length; await M.invoice(pool, me, c({ key: "n|1", bill: { name: "  Ana Maria  Lee Ltd " } }), "new@example.com", "2026-12-06");
+  ok("a name given for invoices renames the customer Mercury has, without resending old invoices", custs().length === cn + 1 && bank.customers === 2 && last().url === "/ar/customers/c2" && last().body.name === "Ana Maria Lee Ltd" && last().body.email === "new@example.com" && last().body.resendOpenInvoices === false, last());
+  cn = custs().length; await M.invoice(pool, me, c({ key: "n|2", bill: { name: "Ana Maria Lee Ltd" } }), "new@example.com", "2026-12-06");
+  ok("the same name again asks nothing of Mercury about the customer", custs().length === cn);
+  bank.mode = "pending"; await M.invoice(pool, me, c({ key: "n|3", bill: { name: "Lee Holdings" } }), "new@example.com", "2026-12-06"); bank.mode = "ok";
+  ok("when Mercury won't rename (a payment is on its way), a new customer carries the new name", bank.customers === 3 && last().url === "/ar/customers" && last().body.name === "Lee Holdings", last());
+  cn = custs().length; await M.invoice(pool, me, c({ key: "n|4", bill: { name: "" } }), "new@example.com", "2026-12-06");
+  ok("clearing the name goes back to the student's own", custs().length === cn + 1 && last().body.name === "Ana Lee", last());
+  await M.invoice(pool, me, c({ sid: "s7", key: "n|5", bill: { name: "Bo Chen" } }), "bo@example.com", "2026-12-06");
+  ok("a new student's first invoice is made out to the name for invoices", last().url === "/ar/customers" && last().body.name === "Bo Chen", last());
+  ok("an invoice can be paid by card or from a bank account", sent.creditCardEnabled === true && sent.achDebitEnabled === true, sent);
+  bank.mode = "nocard"; const plain = await M.invoice(pool, me, c({ key: "card|1" }), "new@example.com", "2026-12-06"); bank.mode = "ok";
+  ok("when Mercury won't take cards, the invoice still goes out, for bank payment", !!plain.id && bank.calls[bank.calls.length - 1].body.creditCardEnabled === false && bank.calls[bank.calls.length - 1].body.invoiceNumber === plain.number, plain);
   const days = async (v) => { await M.invoice(pool, me, c({ key: "d" + Math.random() + "|x", st: { invDays: v } }), "new@example.com", "2026-12-06"); return bank.calls[bank.calls.length - 1].body.dueDate; };
   ok("the due date follows the setting, and odd settings fall back to a week", (await days("0")) === "2026-12-06" && (await days(30)) === "2027-01-05" && (await days("")) === "2026-12-13" && (await days("abc")) === "2026-12-13" && (await days(-5)) === "2026-12-13" && (await days(9999)) === "2027-03-06", [await days("abc")]);
 
-  let e = null; try { await M.invoice(pool, me, c(), "ana@example.com", "2026-12-06"); } catch (x) { e = x; }
-  ok("sending the very same invoice again is refused by number, and says so", e && e.mercury && e.status === 400 && /number/i.test(e.why), e && e.why);
+  let e = null; const nInv = bank.invoices.length, again = await M.invoice(pool, me, c(), "ana@example.com", "2026-12-06");
+  ok("sending the very same invoice again makes no second one: the one Mercury has is it", bank.invoices.length === nInv && again.number === one.number && again.id === one.id && again.slug === one.slug, again);
+  bank.invoices.find((i) => i.invoiceNumber === one.number).status = "Cancelled";
+  const fresh = await M.invoice(pool, me, c(), "ana@example.com", "2026-12-06");
+  ok("after that invoice is cancelled in Mercury, sending again really sends a new one, under the next number", bank.invoices.length === nInv + 1 && fresh.number === one.number + "-2" && fresh.id !== one.id && (await M.payPage(pool, me, "s1", "2026-12-04|x1")) === "https://app.mercury.com/pay/" + fresh.slug, fresh);
+  bank.invoices.find((i) => i.invoiceNumber === fresh.number).status = "Cancelled";
+  ok("and again after a second cancelling", (await M.invoice(pool, me, c(), "ana@example.com", "2026-12-06")).number === one.number + "-3");
+  bank.invoices = bank.invoices.filter((i) => i.invoiceNumber.indexOf(one.number + "-") !== 0); bank.invoices.find((i) => i.invoiceNumber === one.number).status = "Unpaid";
   const other = await M.invoice(pool, me, c({ amount: 40 }), "ana@example.com", "2026-12-06").catch((x) => x);
   ok("the same class at a different amount is a different invoice", other && other.number && other.number !== one.number, other);
   ok("another tutor's invoice for the same class has its own number", (await M.invoice(pool, "tutor2", c(), "ana@example.com", "2026-12-06")).number !== one.number);

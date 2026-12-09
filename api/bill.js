@@ -60,8 +60,8 @@ module.exports = async (req, res) => {
 
     if (viaBank) {
       try { await merc.invoice(pool, me, c, to, day); }
-      catch (e) { if (e.mercury && e.status === 400 && /number/i.test(e.why || e.message)) return send(res, 200, { ok: true, to, amount, mark, via: "mercury" });      // Mercury already has this very invoice: an earlier try got through
-        await undo(); if (e.mercury) return send(res, 502, { error: "mercury", why: String(e.why || "").slice(0, 160) }); throw e; }
+      // An invoice an earlier try already got through is found by its number in _mercury.js and counts as sent.
+      catch (e) { await undo(); if (e.mercury) return send(res, 502, { error: "mercury", why: String(e.why || "").slice(0, 160) }); throw e; }
       return send(res, 200, { ok: true, to, amount, mark, via: "mercury" });
     }
     const bankUrl = remind && how === "invoice" && bank ? await merc.payPage(pool, me, sid, key).catch(() => "") : "";
