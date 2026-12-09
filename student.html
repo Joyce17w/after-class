@@ -132,7 +132,9 @@ a.btn.go,a.btn.ok{color:#fff}
 .pairs{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:16px}
 .pairs>div{display:flex;flex-direction:column;gap:10px}
 .pairs .opt{min-height:62px;display:flex;align-items:center;justify-content:center;text-align:center}
-.line{min-height:66px;border-bottom:2px solid var(--ink);display:flex;flex-wrap:wrap;gap:8px;padding:8px 0;margin-top:16px;align-items:center}
+.line{min-height:66px;border-bottom:2px solid var(--ink);display:grid;padding:8px 0;margin-top:16px}
+.line>*{grid-area:1/1;display:flex;flex-wrap:wrap;gap:8px;align-items:center;align-content:flex-start;min-width:0}.line .room{visibility:hidden;pointer-events:none}
+.next.flow{position:static}
 .bank{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
 .chip{border:1.5px solid var(--ink);background:var(--surface);border-radius:10px;padding:6px 12px;font:400 26px/1.3 var(--kai);min-height:48px;min-width:48px;color:var(--ink)}
 .chip.used{visibility:hidden}

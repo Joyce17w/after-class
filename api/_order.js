@@ -12,6 +12,7 @@ const Anthropic = mod.default || mod;
 
 const MODEL = "claude-opus-5-5", PER_DAY = 60, ALL_DAY = 600;
 const CJK = /[㐀-鿿豈-﫿]/;
+const LOOSE = "[\\s　，。、！？；：,.!?;:…—–'’‘“”\"《》（）()-]";      // spaces and punctuation, read the same way by JavaScript and by Postgres
 const clean = (v, max) => String(v == null ? "" : v).replace(/[\u0000-\u001f\u007f]+/g, " ").trim().slice(0, max);
 
 const ask = (lang, sheet, theirs, meaning) => `A learner of Mandarin is doing a "build the sentence" exercise: they see the meaning and tap Chinese words into order. Their order is different from the one on their tutor's sheet. Decide whether their order is also a correct, natural way to say the same thing.
@@ -53,8 +54,9 @@ module.exports = async (req, res) => {
 
     // The sentence has to be on one of this student's own sheets.
     const own = await pool.query(
-      "select 1 from docs where owner = 'tutor' and data->>'kind' = 'lesson' and data->>'studentId' = $1 and position($2 in regexp_replace(data::text, '[\\s　]', '', 'g')) > 0 limit 1",
-      [me.id, sheet.replace(/\s/g, "")]);
+      // Compared without spaces or punctuation: the tiles carry neither, and a sentence may have a comma in the middle.
+      "select 1 from docs where owner = 'tutor' and data->>'kind' = 'lesson' and data->>'studentId' = $1 and position($2 in regexp_replace(data::text, $3, '', 'g')) > 0 limit 1",
+      [me.id, sheet.replace(new RegExp(LOOSE, "g"), ""), LOOSE]);
     if (!own.rowCount || !CJK.test(sheet)) return send(res, 404, { error: "not_on_a_sheet" });
 
     const today = new Date().toISOString().slice(0, 10);

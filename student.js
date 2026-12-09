@@ -261,19 +261,28 @@ const MODES = [
 function tilesOf(h, words, py) {
   /* The tutor's pinyin already shows where the words are ("Wǒ yào yì bēi"), so follow its spacing; then join pieces back into
      any word the tutor taught whole (地铁 + 站, 在 + 哪儿). Only when the pinyin doesn't line up, ask the phone's own word-splitter. */
-  const chars = [...h].filter((ch) => /[\p{L}\p{N}]/u.test(ch)), known = new Set((words || []).filter((w) => [...w].length > 1));
+  // A name or number in Latin letters (H-E-B, iPhone, 15) is one piece, never a tile per letter.
+  const LAT = /[A-Za-z0-9]+(?:[-'’.&][A-Za-z0-9]+)*/, isLat = (u) => /^[A-Za-z0-9]/.test(u), bare = (u) => u.replace(/[^A-Za-z0-9]/g, "").toLowerCase();
+  const chars = h.match(new RegExp(LAT.source + "|[\\p{L}\\p{N}]", "gu")) || [], known = new Set((words || []).filter((w) => [...w].length > 1));
   const join = (t) => { const out = []; for (let i = 0; i < t.length;) { let j = t.length; for (; j > i + 1; j--) if (known.has(t.slice(i, j).join(""))) break; out.push(t.slice(i, j > i + 1 ? j : i + 1).join("")); i = j > i + 1 ? j : i + 1; } return out; };
-  let parts = [], at = 0;
-  for (const w of String(py || "").split(/[^\p{L}\p{M}'’]+/u).filter(Boolean)) {
+  let parts = [], at = 0, lat = "";
+  for (const w of String(py || "").split(/[^\p{L}\p{M}\p{N}'’]+/u).filter(Boolean)) {
     const flat = w.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+    if (chars[at] && isLat(chars[at])) {                     // the pinyin line spells the name the same way: step over it whole
+      lat += flat.replace(/[^a-z0-9]/g, ""); const need = bare(chars[at]);
+      if (lat === need) { parts.push(chars[at]); at++; lat = ""; continue; }
+      if (need.startsWith(lat)) continue;
+      at = -1; break;
+    }
     let n = flat.split(/['’]/).reduce((a, x) => a + (x.match(/[aeiouv]+/g) || []).length, 0);
     if (/r$/.test(flat) && /[儿兒]/.test(chars[at + n] || "")) n++;
     if (!n) { at = -1; break; }
     parts.push(chars.slice(at, at + n).join("")); at += n;
   }
-  if (at === chars.length && parts.length) return join(parts);
+  if (at === chars.length && parts.length && !lat) return join(parts);
   let sg = null; try { sg = new Intl.Segmenter(trad ? "zh-Hant" : "zh-Hans", { granularity: "word" }); } catch (e) { sg = null; }
-  const loose = (t) => (!t ? [] : sg ? [...sg.segment(t)].filter((x) => x.isWordLike).map((x) => x.segment) : [...t].filter((ch) => /[\p{L}\p{N}]/u.test(ch)));
+  const zhOnly = (t) => (!t ? [] : sg ? [...sg.segment(t)].filter((x) => x.isWordLike).map((x) => x.segment) : [...t].filter((ch) => /[\p{L}\p{N}]/u.test(ch)));
+  const loose = (t) => [].concat(...t.split(new RegExp("(" + LAT.source + ")")).map((x, i) => (i % 2 ? [x] : zhOnly(x))));
   const list = [...known].sort((a, b) => b.length - a.length); let gap = ""; parts = [];
   for (let i = 0; i < h.length;) { const w = list.find((k) => k.length < h.length && h.startsWith(k, i)); if (w) { parts.push(...loose(gap), w); gap = ""; i += w.length; } else { gap += h[i]; i++; } }
   parts.push(...loose(gap));
@@ -497,7 +506,7 @@ let ORDERS = null;                                                             /
 const after = (c, right, py) => `<div class="fb ${right ? "ok" : "no"}" role="status"><b>${right ? "Right" : "Not quite"}</b><span><span class="zh" lang="zh">${esc(c.h)}</span>${py !== false && c.p ? ` <span class="p">${esc(c.p)}</span>` : ""}</span><span>${esc(c.m)}</span>${c.tiles ? "" : exampleFor(c.h)}</div><button class="btn go next" id="next" data-act="next">Continue</button>`;
 // When a built sentence differs from the sheet: both orders side by side, and how they differ (or why theirs doesn't work).
 const afterOrder = (c, B) => { const ok = B.res === true, mine = B.picked.map((t) => c.tiles[t]).join(""), py = D.student.pinyin === "all" && c.p;
-  return `<div class="fb ${ok ? "ok" : "no"}" role="status"><b>${ok ? "Also right" : "Not quite"}</b>
+  return `<div class="fb ${ok ? "ok" : B.alt.unsure ? "" : "no"}" role="status"><b>${ok ? "Also right" : B.alt.unsure ? "Different from the sheet" : "Not quite"}</b>
     <span class="mut small">${ok ? "Yours" : "You wrote"}</span><span class="zh" lang="zh">${esc(mine)}</span>
     <span class="mut small" style="margin-top:6px">${ok ? "On the sheet" : "The sheet has"}</span><span><span class="zh" lang="zh">${esc(c.h)}</span>${py ? ` <span class="p">${esc(c.p)}</span>` : ""}</span><span>${esc(c.m)}</span>
     ${B.alt.note ? `<span class="ex" style="display:block;margin-top:8px;padding-top:8px;border-top:1px solid rgba(0,0,0,.12)">${esc(B.alt.note)}</span>` : ""}</div><button class="btn go next" id="next" data-act="next">Continue</button>`; };
@@ -587,9 +596,9 @@ function vPractice() {
   }
   const B = P.b;                                                               // build the sentence
   h += `<div class="q"><span class="front-m">${esc(c.m)}</span><span class="ask">Tap the words in order.</span></div>
-    <div class="line" role="group" aria-label="Your sentence">${B.picked.map((ti, k) => `<button class="chip" data-act="unpick" data-id="${k}" lang="zh">${esc(c.tiles[ti])}</button>`).join("")}</div>`;
+    <div class="line"><div class="room" aria-hidden="true">${B.order.map((ti) => `<span class="chip" lang="zh">${esc(c.tiles[ti])}</span>`).join("")}</div><div role="group" aria-label="Your sentence">${B.picked.map((ti, k) => `<button class="chip" data-act="unpick" data-id="${k}" lang="zh">${esc(c.tiles[ti])}</button>`).join("")}</div></div>`;
   if (B.res == null) return h + `<div class="bank">${B.order.map((ti) => { const used = B.picked.indexOf(ti) >= 0; return `<button class="chip${used ? " used" : ""}" data-act="chip" data-id="${ti}" lang="zh"${used ? ' tabindex="-1" aria-hidden="true"' : ""}>${esc(c.tiles[ti])}</button>`; }).join("")}</div>
-    <button class="btn go next" data-act="check-build"${B.picked.length < c.tiles.length ? " disabled" : ""}>Check</button>`;
+    <button class="btn go next flow" data-act="check-build"${B.picked.length < c.tiles.length ? " disabled" : ""}>Check</button>`;
   if (B.res === "wait") return h + `<div class="fb" role="status"><b>Checking your order…</b><span class="mut small">It's different from the sheet, so kewai is seeing whether it works too.</span></div>`;
   if (B.alt) return h + `<div class="row" style="margin-top:12px;justify-content:center">${listenBtn()}</div>` + afterOrder(c, B);
   return h + `<div class="row" style="margin-top:12px;justify-content:center">${listenBtn()}</div>` + after(c, B.res, D.student.pinyin === "all");
@@ -780,6 +789,7 @@ function begin(mode) {
   window.scrollTo(0, 0);
 }
 function bump() {
+  if (D.admin) return;                        // the tutor trying an exercise doesn't add to the student's count for the day
   const pr = D.own.progress; pr.days[today()] = (pr.days[today()] || 0) + 1;
   const cut = iso(new Date(Date.now() - 120 * 864e5));
   Object.keys(pr.days).forEach((d) => { if (d < cut) delete pr.days[d]; });
@@ -1053,22 +1063,25 @@ const ACT = {
   unpick(id) { const B = S.P.b; if (B.res != null) return false; B.picked.splice(+id, 1); },
   "check-build"() {
     const P = S.P, B = P.b, c = P.queue[P.i].c; if (B.res != null || B.picked.length < c.tiles.length) return false;
-    const done = (right, alt) => { if (S.P !== P || P.b !== B) return; B.res = right; B.alt = alt || null; P.seen++; if (right) P.ok++; P.log[P.i] = right; bump(); keep("progress"); };
+    const done = (right, alt) => { if (S.P !== P || P.b !== B) return; B.res = right; B.alt = alt || null; P.seen++; if (right) P.ok++; P.log[P.i] = right || !!(alt && alt.unsure); bump(); keep("progress"); };
     const mine = B.picked.map((t) => c.tiles[t]);
     if (mine.join("") === c.tiles.join("")) return done(true);
     // A different order can be just as right (明年我们… or 我们明年…), so it is checked, and the difference explained.
     const key = c.tiles.join("|") + ">" + mine.join("|"); ORDERS = ORDERS || {};
     if (ORDERS[key]) return done(ORDERS[key].verdict === "ok", ORDERS[key]);
     B.res = "wait";
-    call("POST", "api/order", { tiles: c.tiles, picked: mine, meaning: c.m }).then((r) => (r.ok ? r.json() : null)).catch(() => null)
-      .then((j) => { if (j && (j.verdict === "ok" || j.verdict === "no")) { ORDERS[key] = j; done(j.verdict === "ok", j); } else done(false); render(); });
+    const slow = new Promise((r) => setTimeout(r, 15000, null));            // never left on "Checking…": after 15 seconds the sheet's own order is shown
+    Promise.race([call("POST", "api/order", { tiles: c.tiles, picked: mine, meaning: c.m }).then((r) => (r.ok ? r.json() : null)).catch(() => null), slow])
+      .then((j) => { if (j && (j.verdict === "ok" || j.verdict === "no")) { ORDERS[key] = j; done(j.verdict === "ok", j); }
+        else done(false, { unsure: true, note: "kewai couldn't check your order just now, so it isn't marked wrong. Compare it with the sheet's: a different order is sometimes right too." });
+        render(); });
   },
   next() {
     const P = S.P;
     if (P.queue[P.i].kind !== "build") return next(P.a.right);
     P.turn++; P.i++; P.a = null; if (P.i < P.queue.length && P.queue[P.i].kind === "build") buildSetup(); if (P.i >= P.queue.length) keep("progress", true);
   },
-  stop() { const P = S.P; flush("progress"); S.P = null; if (P) { S.view = P.from || "practice"; if (P.seen) toast("Stopped. " + WORDS(P.seen) + " saved."); } },
+  stop() { const P = S.P; flush("progress"); S.P = null; if (P) { S.view = P.from || "practice"; if (P.seen) toast(D.admin ? "Stopped." : "Stopped. " + WORDS(P.seen) + " saved."); } },
   "card-add"() {
     const h = $("#c-h").value;
     if (!h.trim()) { toast("Type the characters first."); return false; }
