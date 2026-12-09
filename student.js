@@ -39,7 +39,10 @@ function calLink(){
 function demoPill(){ if (document.getElementById("demo-pill")) return; const p = document.createElement("div"); p.id = "demo-pill"; p.textContent = "Demo space";
   p.style.cssText = "position:fixed;left:50%;transform:translateX(-50%);top:calc(6px + env(safe-area-inset-top));z-index:50;background:#1f2a24;color:#fff;font:600 12px/1 system-ui,sans-serif;padding:6px 10px;border-radius:999px;pointer-events:none;opacity:.85"; document.body.appendChild(p); }
 let toastT = 0;
-function toast(t) { const el = $("#toast"); el.textContent = t; el.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { el.hidden = true; }, 3200); }
+// A removal can be taken back for a few seconds: the toast carries an Undo that puts the list back as it was.
+let undoFn = null;
+function toastUndo(t, fn) { const el = $("#toast"); undoFn = fn; el.innerHTML = `<span>${esc(t)}</span><button data-act="undo">Undo</button>`; el.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { el.hidden = true; undoFn = null; }, 6000); }
+function toast(t) { const el = $("#toast"); undoFn = null; el.textContent = t; el.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { el.hidden = true; }, 3200); }
 // Saving. Each record is sent one request at a time: changes made while a save is on its way are gathered into the
 // next one, so tapping quickly (removing a run of words, say) can neither overload the connection nor save out of order.
 const saves = {};
@@ -101,6 +104,8 @@ async function start() {
   }
   const tab = new URLSearchParams(location.search).get("tab");
   if (Object.prototype.hasOwnProperty.call(VIEWS, tab)) S.view = tab;
+  else try { const at = (sessionStorage.getItem("kewai-at") || "").split("/");            // a reload comes back to the same screen
+    if (Object.prototype.hasOwnProperty.call(VIEWS, at[0])) { S.view = at[0]; const id = at.slice(1).join("/"); if (at[0] === "sheets" && id && D.sheets.concat(D.hidden || []).some((x) => x.id === id)) S.sheet = id; } } catch (e) {}
   document.documentElement.lang = "en";
   document.title = D.tutor.brand || "kewai 课外";
   render();
@@ -169,13 +174,15 @@ function gate(msg) {
   // Shown as two groups of four, the way the tutor sees it; the dash is added while typing and ignored by the server.
   box.addEventListener("input", () => { const v = box.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8); box.value = v.length > 4 ? v.slice(0, 4) + "-" + v.slice(4) : v; });
 }
+// A refused code stays in the box, selected, so one wrong letter can be fixed without typing all eight again.
+function codeSays(msg) { const box = $("#code"), err = $(".gate .err"); if (!box || !err) return gate(msg); err.textContent = msg; box.focus(); try { box.select(); } catch (e) {} }
 async function useCode() {
-  const code = ($("#code").value || "").trim(); if (!code) return gate("Type your code first.");
+  const code = ($("#code").value || "").trim(); if (!code) return codeSays("Type your code first.");
   try {
     const r = await call("POST", "api/student", { code });
     if (r.ok) { const j = await r.json().catch(() => ({})); location.replace("/" + (j.slug || "s")); return; }
-    gate(r.status === 429 ? "Too many tries. Wait 15 minutes, then try again." : r.status === 401 ? "That code isn't right. Check it with your tutor." : "That didn't work just now. Try again in a minute.");
-  } catch (e) { gate("No connection. Check the internet and try again."); }
+    codeSays(r.status === 429 ? "Too many tries. Wait 15 minutes, then try again." : r.status === 401 ? "That code isn't right. Check it with your tutor." : "That didn't work just now. Try again in a minute.");
+  } catch (e) { codeSays("No connection. Check the internet and try again."); }
 }
 
 /* ---------- words ---------- */
@@ -227,7 +234,7 @@ function sheetHtml(sh) {
   let b = `<div class="sheet" style="--ac:${accentOf(st.accent)}" data-voice="${trad ? "zh-TW" : "zh-CN"}"><header class="top">`;
   if (st.brand) b += `<p class="brand">${esc(st.brand)}</p>`;
   b += `<h1>${esc(r.title || "Class review")}</h1><p class="meta">${s.name ? `<span>${esc(s.name)}</span>` : ""}<span>${esc(zhDate(sh.date))}</span></p></header>`;
-  b += `<div class="tools">${wordPy ? `<button type="button" data-t="py" data-label="pinyin">Hide pinyin</button>` : ""}<button type="button" data-t="en" data-label="meanings">Hide meanings</button>${vocab.length ? `<button type="button" data-t="cards">Flashcards</button>` : ""}</div>`;
+  b += `<div class="tools">${wordPy ? `<button type="button" data-t="py" data-label="pinyin">Hide pinyin</button>` : ""}<button type="button" data-t="en" data-label="meanings">Hide meanings</button>${vocab.length ? `<button type="button" data-t="cards">Flip through the words</button>` : ""}</div>`;
   if (r.note) b += `<p class="note">${esc(r.note).replace(/https?:\/\/[^\s<]+/g, (u) => { let tail = "";      // punctuation and quote marks after an address are not part of it
       for (;;) { const m = /(&quot;|&#0?39;|&#x27;|&gt;|&lt;|[.,;:!?)'"\]])$/.exec(u); if (!m) break; tail = m[1] + tail; u = u.slice(0, -m[1].length); }
       return /^https?:\/\/[^&]/.test(u) ? `<a href="${u}" target="_blank" rel="noopener noreferrer">${u}</a>${tail}` : u + tail; })}</p>`;
@@ -339,6 +346,7 @@ function vToday() {
   const head = `<h1><span class="zh">${esc(D.student.name || "")}${D.student.name ? "，" : ""}你好</span></h1>`, C = {};
   let h = "";
   if (!cs.length) h += `<div class="box"><h2>No words yet</h2><p class="mut">Words from your class sheets show up here to practise. You can also add your own under On my own.</p></div>`;
+  else if (due.length && doneToday()) h += `<div class="box"><p class="small mut">Today's session</p><h2>Done for today</h2><p class="mut">${doneLine()} The rest will wait for tomorrow.</p><div class="row"><button class="btn plain" data-act="go">${Math.min(TODAY, due.length)} more if you like</button><button class="btn plain" data-act="tab" data-id="practice">Practise another way</button></div></div>`;
   else if (due.length) h += `<div class="box due"><p class="small mut">Today's session</p><p class="big">${WORDS(Math.min(TODAY, due.length))}</p><p>About ${mins(Math.min(TODAY, due.length))} minutes.${due.length > TODAY ? ` ${due.length - TODAY} more are waiting after these, with no rush.` : ""}</p><div class="row"><button class="btn go" data-act="go">Start</button><button class="btn plain" data-act="tab" data-id="practice">Practise another way</button></div></div>`;
   else h += `<div class="box"><h2>All caught up</h2><p class="mut">Nothing to review today.${nextBack(cs) ? " The next words come back " + nextBack(cs) + "." : ""}</p><div><button class="btn plain" data-act="tab" data-id="practice">Practise anyway</button></div></div>`;
   C.due = h; h = "";
@@ -387,9 +395,9 @@ function vToday() {
           <div class="step">${n("二", 2)}<div><b>A few minutes of practice a day</b><p class="mut">Words from your sheets come back here just before you'd forget them.</p></div></div>
           <div class="step">${n("三", 3)}<div><b>Your own words, too</b><p class="mut">Heard something outside class? Add it and it joins your practice.</p><div style="margin-top:8px"><button class="btn plain" data-act="tab" data-id="mine">Add a word</button></div></div></div></div></div>
       ${dl ? "" : `<p class="small mut" style="margin-top:16px">Use Duolingo too? <button class="back" style="padding:0;min-height:0;text-decoration:underline;color:inherit" data-act="tab" data-id="mine">Connect it</button> and your streak shows here.</p>`}`; }
-  if (S.custom) return head + `<p class="sub">Drag to put your Home in the order you like, and hide what you don't use. It's the same on your phone and your laptop.</p><div class="stack" id="hlist">${P.order.map((k) => { const off = P.hidden.indexOf(k) >= 0;
+  if (S.custom) return head + `<p class="sub">Drag to put your Home in the order you like, and hide what you don't use. It's the same on your phone and your laptop.</p><div style="margin:12px 0"><button class="btn go" data-act="custom">Done</button></div><div class="stack" id="hlist">${P.order.map((k) => { const off = P.hidden.indexOf(k) >= 0;
       return `<div class="box hrow" data-k="${k}" style="${off ? "opacity:.55" : ""}"><button class="grip" aria-label="Move ${HOME[k]}. Drag, or use the up and down arrow keys.">⠿</button><b class="grow">${HOME[k]}</b><button class="btn plain" data-act="home-hide" data-id="${k}" style="min-width:76px">${off ? "Show" : "Hide"}</button></div>`; }).join("")}</div>
-    <div style="margin-top:16px"><button class="btn go" data-act="custom">Done</button></div>`;
+`;
   return head + (said ? `<div class="stack">${said}</div>` : "") + `<div class="stack home">${P.order.filter((k) => C[k] && P.hidden.indexOf(k) < 0).map((k) => C[k]).join("")}</div><p style="margin-top:14px"><button class="back" data-act="custom">Customise this page</button></p>`;
 }
 // The student's next class. The tutor types class times on her own clock, so each one is worked out in her time zone
@@ -454,7 +462,7 @@ function homePrefs() {
 function vSheets() {
   if (S.sheet) {
     const sh = D.sheets.concat(D.hidden).find((x) => x.id === S.sheet);
-    if (sh) return `<div class="row"><button class="back" data-act="sheets">‹ All sheets</button><span class="grow"></span><button class="btn plain" data-act="sheet-ai" data-id="${esc(sh.id)}">Copy for AI</button>${sheetWords(sh.id).length ? `<button class="btn plain" data-act="sheet-practice" data-id="${esc(sh.id)}">Practise these words</button>` : ""}</div><div class="paper" id="pv">${sheetHtml(sh)}</div>`;
+    if (sh) return `<div class="row"><button class="back" data-act="sheets">‹ All sheets</button><span class="grow"></span>${sheetWords(sh.id).length ? `<button class="btn" data-act="sheet-practice" data-id="${esc(sh.id)}">Practise these words</button>` : ""}</div><div class="paper" id="pv">${sheetHtml(sh)}</div><p style="margin-top:14px"><button class="back" data-act="sheet-ai" data-id="${esc(sh.id)}">Copy this sheet for an AI chat</button></p>`;
   }
   let h = `<h1>Class sheets</h1>`;
   const row = (sh, on) => { const n = ((sh.review.vocab) || []).filter((v) => v.hanzi || v.pinyin).length;
@@ -507,6 +515,9 @@ function kindFor(c, seenOnce) {
   if (b && b.b >= 2 && canListen) return "listen";
   return canChoose ? "choose" : "cards";
 }
+// Enough answered today to call today's session done: Home and Practice then say so instead of offering the same Start again.
+const doneToday = () => !!D.own && (D.own.progress.days[today()] || 0) >= TODAY;
+const doneLine = () => { const d = D.own.progress.days[today()] || 0, st = streak(); return WORDS(d) + " practised today" + (st > 1 && !D.admin ? ", " + st + " days in a row." : "."); };
 const mins = (n) => Math.max(2, Math.round(n * 0.35));
 const WORDS = (n) => n + (n === 1 ? " word" : " words");
 function vPractice() {
@@ -517,31 +528,36 @@ function vPractice() {
     let h = `<h1>Practice</h1>${D.admin ? `<p class="sub">Try anything here. It isn't added to their record.</p>` : ""}`;
     if (!cs.length && !hasS) return h + `<p class="sub">Words from your class sheets show up here. You can also add your own under On my own.</p>`;
     h += `<div class="stack">`;
-    if (cs.length) h += n ? `<div class="hero"><p class="small">Today's session</p><p class="big">${WORDS(n)}</p><p>About ${mins(n)} minutes. A mix of looking, listening and typing, starting with the words that need it most.</p>
+    const o = (v, t) => `<option value="${esc(v)}"${S.src === v ? " selected" : ""}>${esc(t)}</option>`, from = D.sheets.filter((sh) => sheetWords(sh.id).length);
+    const tiles = `<div class="tiles">${MODES.filter((m) => canDo(m.id, pl)).map((m) => `<button class="tile" data-act="begin" data-id="${m.id}" title="${m.d}">${icon(m.id)}<b>${m.t}</b></button>`).join("")}</div>`;
+    const pick = cs.length ? `<label class="f" style="flex:none;margin-top:14px">With these words<select id="src">${ready.length ? o("due", "Ready for review (" + ready.length + ")") : ""}${o("all", "All my words (" + cs.length + ")")}${mine ? o("mine", "Words I added (" + mine + ")") : ""}${from.length ? `<optgroup label="From one class">${from.map((sh) => o("s:" + sh.id, nice(sh.date) + ": " + (bare(sh.review.title) || "Class review"))).join("")}</optgroup>` : ""}</select></label>
+        ${S.src === "due" ? `<p class="small mut" style="margin-top:6px">New words, and words it's time to see again. A word you get right rests longer each time: a day, then three, then a week.</p>` : ""}` : "";
+    const one = /^s:/.test(S.src) ? D.sheets.find((sh) => "s:" + sh.id === S.src) : null, did = doneToday();
+    const todays = !cs.length ? "" : n && !did ? `<div class="hero"><p class="small">Today's session</p><p class="big">${WORDS(n)}</p><p>About ${mins(n)} minutes. A mix of looking, listening and typing, starting with the words that need it most.</p>
         <div><button class="btn go" data-act="begin" data-id="mix">Start</button></div>${ready.length > n ? `<p class="small">${ready.length - n} more are waiting after these. There's no rush; they come ${TODAY} at a time.</p>` : ""}</div>`
+      : n ? `<div class="hero calm"><p class="small">Today's session</p><p class="big">Done for today</p><p>${doneLine()} The rest will wait for tomorrow.</p><div><button class="btn plain" data-act="begin" data-id="mix">${n} more if you like</button></div></div>`
       : `<div class="hero calm"><p class="small">Today's session</p><p class="big">All caught up</p><p>Every word is resting until it's time to see it again.${nextBack(cs) ? " The next ones come back " + nextBack(cs) + "." : ""}</p><div><button class="btn plain" data-act="begin" data-id="mix">Practise a few anyway</button></div></div>`;
-    h += `<div><h2>Or practise one way</h2>`;
-    if (cs.length) {
-      const o = (v, t) => `<option value="${esc(v)}"${S.src === v ? " selected" : ""}>${esc(t)}</option>`, from = D.sheets.filter((sh) => sheetWords(sh.id).length);
-      h += `<label class="f" style="flex:none;margin-top:10px">With these words<select id="src">${ready.length ? o("due", "Ready for review (" + ready.length + ")") : ""}${o("all", "All my words (" + cs.length + ")")}${mine ? o("mine", "Words I added (" + mine + ")") : ""}${from.length ? `<optgroup label="From one class">${from.map((sh) => o("s:" + sh.id, nice(sh.date) + ": " + (bare(sh.review.title) || "Class review"))).join("")}</optgroup>` : ""}</select></label>
-        <p class="small mut" style="margin-top:6px">"Ready for review" means new words, and words whose rest is over. A word you get right rests longer each time: a day, then three, then a week, and so on.</p>`;
-    }
-    h += `<div class="tiles">${MODES.filter((m) => canDo(m.id, pl)).map((m) => `<button class="tile" data-act="begin" data-id="${m.id}" title="${m.d}">${icon(m.id)}<b>${m.t}</b></button>`).join("")}</div></div>`;
+    // Arriving from one sheet, that sheet's words lead; today's session steps back to a single line.
+    if (one) h += `<div><p class="small mut">${esc(nice(one.date))}</p><h2 style="margin-top:2px">${esc(bare(one.review.title) || "Class review")}: ${WORDS(sheetWords(one.id).length)}</h2><p class="mut small" style="margin-top:4px">Pick a way to practise them.</p>${tiles}${pick}</div>
+        ${n ? `<div class="box"><div class="row" style="align-items:center"><span class="grow"><b>Today's session</b><br><span class="mut small">${did ? "Done for today" : WORDS(n) + " from all your sheets, about " + mins(n) + " minutes"}</span></span><button class="btn plain" data-act="begin" data-id="mix">${did ? "More" : "Start"}</button></div></div>` : ""}`;
+    else h += todays + `<div><h2>Or practise one way</h2>${tiles}${pick}</div>`;
     if (cs.length) h += `<details><summary>Options</summary><p class="small mut" style="margin:8px 0 6px">Flashcards and Pick the answer show</p><div class="seg" role="group" aria-label="Which side shows first"><button data-act="front" data-id="h" aria-pressed="${S.front === "h"}">Characters first</button><button data-act="front" data-id="m" aria-pressed="${S.front === "m"}">Meaning first</button></div></details>
       <div><div class="bar" aria-hidden="true"><i style="width:${Math.round(100 * known(cs) / cs.length)}%"></i></div><p class="mut small" style="margin-top:6px">${known(cs)} of ${cs.length} words known well</p></div>`;
     return h + `</div>`;
   }
   if (P.i >= P.queue.length) {
     const w = P.mode === "build" ? "sentence" : "word", st = streak(), miss = P.mode === "match" || P.mode === "build" ? [] : Object.keys(P.missed).map((k) => deck().find((c) => c.key === k)).filter(Boolean).slice(0, 8), left = todaysWords().length;
-    return `<h1>${P.mode === "mix" ? "That's today's session" : "Done"}</h1><div class="stack">
+    return `<h1>${P.mode === "mix" ? "That's today's session" : "Done"}</h1>${P.mode === "mix" ? `<p class="sub">Well done. That's enough for today${left ? "; the rest will wait" : ""}.</p>` : ""}<div class="stack">
       <div class="box"><div class="fig"><div><b>${P.seen}</b><span>${P.seen === 1 ? w : w + "s"} practised</span></div><div><b>${P.ok}</b><span>right first time</span></div>${st && !D.admin ? `<div><b>${st}</b><span>${st === 1 ? "day" : "days"} in a row</span></div>` : ""}</div></div>
       ${miss.length ? `<div class="box"><h2>Worth another look</h2><p class="mut small">These will come round again soon.</p><div class="words">${miss.map((c) => `<div class="word"><span class="h">${esc(c.h)}</span><span class="grow"><span class="p">${esc(c.p)}</span> ${esc(c.m)}</span>${canSay ? `<button class="say" data-act="say-word" data-id="${esc(c.say || c.h)}" aria-label="Listen to ${esc(c.h)}">${ICON.speaker}</button>` : ""}</div>`).join("")}</div></div>` : ""}
       <div class="row"><button class="btn go" data-act="tab" data-id="today">Finish</button>${P.mode === "mix" ? (left ? `<button class="btn plain" data-act="round">${Math.min(TODAY, left)} more</button>` : "") : `<button class="btn plain" data-act="round">Another round</button>`}<button class="btn plain" data-act="tab" data-id="practice">Something else</button></div></div>`;
   }
   const M = P.m, it = P.mode === "match" ? null : P.queue[P.i], kind = it ? it.kind : "match", c = it ? it.c : null, a = P.a, at = P.mode === "match" ? P.i + Object.keys(M.doneL).length : P.i, total = P.queue.length;
-  let h = `<div class="row"><button class="back" data-act="stop">‹ Stop</button><span class="grow"></span><span class="mut small">${total - at} to go</span></div>`;
-  h += total <= 30 && P.mode !== "match" ? `<div class="ticks" aria-hidden="true">${P.queue.map((x, n) => `<i class="${n < P.log.length ? (P.log[n] ? "ok" : "no") : n === P.i ? "now" : ""}"></i>`).join("")}</div>`
-    : `<div class="meter" aria-hidden="true"><i style="width:${Math.round(100 * at / total)}%"></i></div>`;
+  // Progress counts each word once, when it is answered right; a word that comes round again doesn't lengthen the bar.
+  const got = {}; if (P.mode !== "match") for (let k = 0; k < P.i; k++) if (P.log[k] && P.queue[k].kind !== "learn") got[P.queue[k].c.key || P.queue[k].c.h] = 1;
+  const goal = P.mode === "match" ? total : P.goal || total, done = P.mode === "match" ? at : Math.min(Object.keys(got).length, goal);
+  let h = `<div class="row"><button class="back" data-act="stop">‹ Stop</button><span class="grow"></span><span class="mut small">${done} of ${goal} done</span></div>`;
+  h += `<div class="meter" role="progressbar" aria-valuemin="0" aria-valuemax="${goal}" aria-valuenow="${done}" aria-label="Progress"><i style="width:${Math.round(100 * done / goal)}%"></i></div>`;
   const listenBtn = (label) => (canSay ? `<button class="say" data-act="say" aria-label="${label || "Listen"}">${ICON.speaker}<span>Listen</span></button>` : "");
   if (kind === "learn") return h + `<p class="sub" style="margin-top:14px">A new one. Take a look, then carry on.</p><div class="fc open still">${hz(c)}<span class="p">${esc(c.p)}</span><span class="m">${esc(c.m)}</span>${exampleFor(c.h)}</div>
       <div class="row" style="margin-top:14px;justify-content:center">${listenBtn()}</div><button class="btn go next" id="next" data-act="learned">Got it</button>`;
@@ -590,6 +606,8 @@ const aiHow = (a, key) => "You can read my Chinese review sheets from kewai. The
   "As tools (MCP server): " + a.mcp + "\nAs one Markdown document: GET " + a.feed + "  (add ?since=YYYY-MM-DD for recent classes, or ?format=json)\n\n" +
   "Send this header with every request:\nAuthorization: Bearer " + key + "\n\nThe access is read-only. Keep the key private and never put it in an address.";
 function aiBox() {
+  // Closed until asked for: most students never use it, and it is a screenful of setup.
+  if (!S.aiOpen && !S.aiKey && location.hash !== "#ai") return `<div class="box" id="ai"><h2>Use with your AI</h2><p class="mut small">Optional. Let your own AI assistant, like Claude or ChatGPT, read your review sheets so it can quiz you. It can only read them.</p><div><button class="btn plain" data-act="ai-open">Set it up</button></div></div>`;
   if (!S.ai && !S.aiBusy) loadAi();
   const a = S.ai;
   let h = `<div class="box" id="ai"><h2>Use with your AI</h2><p class="mut small">Let your own AI assistant read your review sheets, so it can quiz you or build on what you covered in class. It can only read them. It can't change anything, and it never sees your messages, your email or anything about payment.</p>`;
@@ -608,7 +626,11 @@ function aiBox() {
 }
 function vMine() {
   const items = D.own.cards.items, es = D.own.duo.entries, dl = D.own.duolink, busy = S.busy === "duo";
-  let h = `<h1>On my own</h1><div class="stack"><div class="box"><h2>My words</h2><p class="mut small">Words you want to remember. They join your practice.</p>
+  const ns = D.own.notes.items;
+  const ask = `<div class="box"><h2>${D.admin ? "Notes for you" : "Ask my tutor"}</h2>${D.admin ? `<p class="mut small">Notes ${esc(D.student.name || "they")} sent you. Reply from their page on your side.</p>` : `<p class="mut small">A question, or something to go over next time? Write it here and your tutor sees it. Replies show on your Home.</p>
+    <textarea id="n-q" rows="3" aria-label="A note for your tutor"></textarea><div><button class="btn plain" data-act="note" data-id="q:">Send to my tutor</button></div>`}
+    ${ns.length ? `<div>${ns.map((n) => `<div class="note"><span class="grow"><span class="small mut">${n.kind === "hw" ? "Answer for " + esc(n.title || "class") : "Question"}, ${esc(nice(n.date))}</span><p>${esc(n.text)}</p>${replyHtml(n)}</span><button class="x" data-act="note-del" data-id="${esc(n.id)}" aria-label="Remove this note">×</button></div>`).join("")}</div>` : ""}</div>`;
+  let h = `<h1>On my own</h1><div class="stack">${ask}<div class="box"><h2>My words</h2><p class="mut small">Words you want to remember. They join your practice.</p>
     <div class="row"><label class="f">Characters<input class="zh" id="c-h" autocomplete="off" autocapitalize="off" lang="zh"></label><label class="f">Pinyin<input id="c-p" autocomplete="off" autocapitalize="off"></label><label class="f">Meaning<input id="c-m" autocomplete="off"></label></div>
     <div><button class="btn" data-act="card-add">Add word</button></div>
     ${S.imp ? (() => { const I = S.imp, F = I.fill, busy = F && !F.over, n = I.rows.length, L = I.left || [];
@@ -647,10 +669,6 @@ function vMine() {
     <div class="row" style="margin-top:10px"><label class="btn plain pickf">Add a screenshot<input class="vh" id="d-img" type="file" accept="image/*"></label><span class="mut small" id="d-img-name">Optional</span></div>
     <div style="margin-top:10px"><button class="btn plain" data-act="duo-add">Save check-in</button></div>
     ${es.length ? `<div style="margin-top:10px">${es.map((e) => `<div class="duo">${/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(e.img || "") ? `<button class="x" style="padding:0;margin:0" data-act="img" data-id="${esc(e.id)}" aria-label="Open screenshot"><img src="${esc(e.img)}" alt=""></button>` : ""}<span class="grow"><b>${esc(String(e.streak))}-day streak</b>${e.xp ? ", " + esc(String(e.xp)) + " XP" : ""}<br><span class="mut small">${esc(nice(e.date))}</span></span><button class="x" data-act="duo-del" data-id="${esc(e.id)}" aria-label="Remove this check-in">×</button></div>`).join("")}</div>` : ""}</details></div>`;
-  const ns = D.own.notes.items;
-  h += `<div class="box"><h2>For class</h2>${D.admin ? `<p class="mut small">Notes ${esc(D.student.name || "they")} sent you. Reply from their page on your side.</p>` : `<p class="mut small">Something you want to ask, or go over next time? Jot it here whenever it comes up. There's no need to.</p>
-    <textarea id="n-q" rows="3" aria-label="A note for your tutor"></textarea><div><button class="btn plain" data-act="note" data-id="q:">Send to my tutor</button></div>`}
-    ${ns.length ? `<div>${ns.map((n) => `<div class="note"><span class="grow"><span class="small mut">${n.kind === "hw" ? "Answer for " + esc(n.title || "class") : "Question"}, ${esc(nice(n.date))}</span><p>${esc(n.text)}</p>${replyHtml(n)}</span><button class="x" data-act="note-del" data-id="${esc(n.id)}" aria-label="Remove this note">×</button></div>`).join("")}</div>` : ""}</div>`;
   if (!D.admin && window.kewaiNative && kewaiNative.reminders) { const rp = kewaiNative.prefs(), b = (k, v, t, cur) => `<button data-act="remind" data-id="${k}:${v}" aria-pressed="${String(cur) === String(v)}">${t}</button>`;
     h += `<div class="box"><h2>Reminders</h2><p class="mut small">Only if you want them. They stay on this phone, and you can switch them off here any time.</p>
       <div class="kset"><div class="krow"><span>A nudge to practise<small>Once a day, at the time you pick</small></span><div class="kpick" role="group" aria-label="A nudge to practise">${b("practice", "", "Off", rp.practice)}${b("practice", "morning", "Morning", rp.practice)}${b("practice", "midday", "Midday", rp.practice)}${b("practice", "evening", "Evening", rp.practice)}</div></div>
@@ -659,9 +677,9 @@ function vMine() {
   if (!D.admin && window.kewaiMaps && D.classes && (D.classes.slots || []).concat(D.classes.extras || []).some((x) => x.where === "person")) h += `<div class="box"><h2>Maps</h2><p class="mut small">Where the place for an in-person class opens.</p>
     <div class="kset"><div class="krow"><div class="kpick" role="group" aria-label="Open places in">${kewaiMaps.list.map((m) => `<button data-act="maps" data-id="${m[0]}" aria-pressed="${kewaiMaps.get() === m[0]}">${m[1]}</button>`).join("")}</div></div></div></div>`;
   h += aiBox();
-  if (!D.admin && window.kewaiAccent) h += `<div class="box"><h2>My colour</h2><p class="mut small">${window.kewaiNative ? "Pick the colour for your page. Your widgets follow it too." : "Pick the colour for your page and its icon. If you've added the page to your home screen, add it again to change the icon there."}</p>
+  if (!D.admin && window.kewaiAccent) h += `<div class="box"><h2>My colour</h2><p class="mut small">${window.kewaiNative && kewaiNative.on ? "Pick the colour for your page. Your widgets follow it too." : "Pick the colour for your page and its icon. If you've added the page to your home screen, add it again to change the icon there."}</p>
     <div class="row">${kewaiAccent.list.map((a) => `<button class="sw" data-act="accent" data-id="${a[0]}" aria-pressed="${kewaiAccent.get() === a[0]}" aria-label="${a[1]}" title="${a[1]}" style="--c:${a[2]}"></button>`).join("")}</div></div>`;
-  h += `</div>${D.admin ? "" : `<p style="margin-top:18px"><button class="back" data-act="signout">Sign out on this device</button></p>`}`;
+  h += `</div>${D.admin ? "" : `<p style="margin-top:18px">${S.outAsk ? `<span class="mut small" style="display:block;margin-bottom:8px">Sign out? You'll need your code or your link to get back in.</span><span class="row"><button class="btn plain" data-act="signout">Yes, sign out</button><button class="btn plain" data-act="signout-no">Stay signed in</button></span>` : `<button class="back" data-act="signout-ask">Sign out on this device</button>`}</p>`}`;
   return h;
 }
 const VIEWS = { today: vToday, sheets: vSheets, practice: vPractice, mine: vMine };
@@ -669,6 +687,24 @@ const VIEWS = { today: vToday, sheets: vSheets, practice: vPractice, mine: vMine
 // and never on a blank page.
 // `passive` is for updates the student did not ask for (a save landing, fresh data arriving): whatever they are
 // typing, and any section they opened, stays as it was. After every draw the keyboard focus goes back to the same control.
+// Back and reload behave: each screen is a step in the browser's history, and this tab remembers the screen it was on.
+// The address never changes, so nothing about the student is written into it.
+let navKey = null;
+const navNow = () => S.view + (S.sheet ? "/" + S.sheet : "") + (S.P ? "/go" : "");
+function navMark() {
+  const k = navNow(); if (k === navKey) return;
+  try { if (navKey === null) history.replaceState({ k }, ""); else history.pushState({ k }, ""); sessionStorage.setItem("kewai-at", k.replace(/\/go$/, "")); } catch (e) {}
+  navKey = k;
+}
+window.addEventListener("popstate", (ev) => {
+  if (!D) return;
+  const p = String((ev.state && ev.state.k) || "today").replace(/\/go$/, "").split("/");
+  if (!Object.prototype.hasOwnProperty.call(VIEWS, p[0])) return;
+  if (S.P) flush("progress");
+  S.P = null; S.custom = false; S.view = p[0]; S.sheet = p[0] === "sheets" && p[1] ? p.slice(1).join("/") : null;
+  navKey = navNow(); try { history.replaceState({ k: navKey }, ""); } catch (e) {}
+  render(); window.scrollTo(0, 0);
+});
 function render(passive) {
   if (!D) return;                                  // signed out while something was on its way: the sign-in screen stays
   try { syncReminders(); } catch (e) {}
@@ -682,6 +718,7 @@ function render(passive) {
     try { if (ae && ae.id && ae.selectionStart != null) sel = [ae.selectionStart, ae.selectionEnd]; } catch (e) {}
   }
   try { draw(); } catch (e) { try { console.error(e); } catch (x) {} return crash(); }
+  navMark();
   if (passive) {
     Object.keys(kept).forEach((id) => { const el = document.getElementById(id); if (el && !el.value) el.value = kept[id]; });
     const ds = document.querySelectorAll("#app details"); if (ds.length === opened.length) [].forEach.call(ds, (d, n) => { if (opened[n]) d.open = true; });
@@ -713,6 +750,7 @@ function draw() {
   if (inSession) {
     if (P.mode !== "match" && P.queue[P.i].kind === "listen" && !P.a && P.said !== P.i) { P.said = P.i; say(P.queue[P.i].c.say || P.queue[P.i].c.h, P.queue[P.i].c.p); }
     const f = $("#next") || $("#ty"); if (f) f.focus({ preventScroll: true });
+    const fb = $(".fb"); if (fb && fb.scrollIntoView) fb.scrollIntoView({ block: "nearest" });
   }
 }
 
@@ -735,7 +773,7 @@ function begin(mode) {
   else if (mode === "match") q = shuffle(fit(mode, pool())).slice(0, 15);
   else q = shuffle(fit(mode, pool())).slice(0, SESSION).map((c) => ({ c, kind: mode }));
   if (!q.length) { toast("Nothing to practise there yet."); return false; }
-  S.P = { mode, queue: q, i: 0, open: false, seen: 0, ok: 0, free, missed: {}, a: null, opts: null, optsI: -1, said: -1, log: [], turn: 0 };
+  S.P = { mode, goal: q.length, from: S.view === "today" ? "today" : "practice", queue: q, i: 0, open: false, seen: 0, ok: 0, free, missed: {}, a: null, opts: null, optsI: -1, said: -1, log: [], turn: 0 };
   if (mode === "match") matchRound();
   if (mode !== "match" && q[0].kind === "build") buildSetup();
   S.view = "practice"; if (mode !== "mix") { S.mode = mode; try { localStorage.setItem("kehou-mode", mode); } catch (e) {} }
@@ -939,7 +977,8 @@ const ACT = {
   "say-word"(id) { say(id); return false; },
   remind(id) { const k = id.split(":")[0], v = id.slice(k.length + 1), val = k === "lead" ? +v : k === "news" ? v === "on" : v;
     kewaiNative.set(k, val).then((ok) => { if (!ok && val) toast("Notifications are off for kewai. Turn them on in the Settings app, then try again."); syncReminders(); render(true); }); return false; },
-  signout() { if (window.kewaiNative && kewaiNative.widget) kewaiNative.widget(null); if (window.kewaiNative && kewaiNative.clear) kewaiNative.clear(); (window.kewaiNative && kewaiNative.forget ? kewaiNative.forget() : Promise.resolve()).then(() => call("DELETE", "api/student", {})).then(() => location.replace("./"), () => toast("Couldn't sign out. Check your connection.")); return false; },
+  "signout-ask"() { S.outAsk = true; }, "signout-no"() { S.outAsk = false; },
+  signout() { if (window.kewaiNative && kewaiNative.widget) kewaiNative.widget(null); if (window.kewaiNative && kewaiNative.clear) kewaiNative.clear(); (window.kewaiNative && kewaiNative.forget ? kewaiNative.forget() : Promise.resolve()).then(() => call("DELETE", "api/student", {})).then(() => location.replace(window.kewaiNative && kewaiNative.on ? "./" : "/s"), () => toast("Couldn't sign out. Check your connection.")); return false; },
   share(id) {
     const on = D.sheets.some((x) => x.id === id), from = on ? D.sheets : D.hidden, to = on ? D.hidden : D.sheets, sh = from.find((x) => x.id === id);
     if (!sh) return false;
@@ -955,10 +994,12 @@ const ACT = {
     items.length = Math.min(items.length, 60);
     keep("notes", true); toast("Sent.");
   },
-  "note-del"(id) { D.own.notes.items = D.own.notes.items.filter((n) => n.id !== id); keep("notes", true); },
-  tab(id) { S.view = id; S.sheet = null; S.P = null; S.custom = false; S.wipeAsk = false; window.scrollTo(0, 0); },
+  undo() { const f = undoFn; undoFn = null; $("#toast").hidden = true; if (f) f(); },
+  "note-del"(id) { const was = D.own.notes.items; D.own.notes.items = was.filter((n) => n.id !== id); keep("notes", true); toastUndo("Note removed.", () => { D.own.notes.items = was; keep("notes", true); }); },
+  tab(id) { S.view = id; S.sheet = null; S.P = null; S.custom = false; S.wipeAsk = false; S.outAsk = false; window.scrollTo(0, 0); },
   sheets() { S.sheet = null; },
   "sheet-ai"(id) { const sh = D.sheets.concat(D.hidden || []).find((x) => x.id === id); if (sh && window.kewaiMarkdown) copyText(kewaiMarkdown.sheet(sh, { chat: true, who: D.student }), "Copied. Paste it into your AI."); return false; },
+  "ai-open"() { S.aiOpen = true; },
   "ai-reload"() { S.ai = null; return "keep"; },
   "ai-copy"(what) { const a = S.ai; if (!a) return false;
     if (what === "mcp") copyText(a.mcp, "Address copied."); else if (S.aiKey) copyText(what === "how" ? aiHow(a, S.aiKey) : S.aiKey, what === "how" ? "Copied. Paste it to your agent." : "Key copied.");
@@ -1027,7 +1068,7 @@ const ACT = {
     if (P.queue[P.i].kind !== "build") return next(P.a.right);
     P.turn++; P.i++; P.a = null; if (P.i < P.queue.length && P.queue[P.i].kind === "build") buildSetup(); if (P.i >= P.queue.length) keep("progress", true);
   },
-  stop() { flush("progress"); S.P = null; },
+  stop() { const P = S.P; flush("progress"); S.P = null; if (P) { S.view = P.from || "practice"; if (P.seen) toast("Stopped. " + WORDS(P.seen) + " saved."); } },
   "card-add"() {
     const h = $("#c-h").value;
     if (!h.trim()) { toast("Type the characters first."); return false; }
@@ -1045,7 +1086,7 @@ const ACT = {
   "imp-add"() { const n = addCards(S.imp.rows); S.imp = null; S.impOpen = false; toast(n ? "Added " + n + (n === 1 ? " word." : " words.") + " They're in your practice now." : "You already had all of those."); },
   "imp-cancel"() { S.imp = null; S.impOpen = true; },
   "imp-keep"() { const I = S.imp; if (!I) return false; I.left.forEach((c) => { c.out = false; I.rows.push(c); }); I.left = []; },
-  "card-del"(id) { D.own.cards.items = D.own.cards.items.filter((c) => c.id !== id); keep("cards", true); return "keep"; },
+  "card-del"(id) { const was = D.own.cards.items; D.own.cards.items = was.filter((c) => c.id !== id); keep("cards", true); toastUndo("Word removed.", () => { D.own.cards.items = was; keep("cards", true); render(); }); return "keep"; },
   "duo-connect"() {
     const name = $("#du").value.trim(); S.duoName = name;
     if (!name) { toast("Type your Duolingo username first."); return false; }
@@ -1066,7 +1107,7 @@ const ACT = {
     if (f) shrink(f).then(add, () => { toast("Couldn't read that picture, so it was saved without it."); add(""); }); else add("");
     return false;
   },
-  "duo-del"(id) { D.own.duo.entries = D.own.duo.entries.filter((e) => e.id !== id); keep("duo", true); },
+  "duo-del"(id) { const was = D.own.duo.entries; D.own.duo.entries = was.filter((e) => e.id !== id); keep("duo", true); toastUndo("Check-in removed.", () => { D.own.duo.entries = was; keep("duo", true); }); },
   img(id) {
     const e = D.own.duo.entries.find((x) => x.id === id); if (!e || !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(e.img || "")) return false;
     const ov = document.createElement("button"); ov.className = "view-img"; ov.style.border = "0"; ov.setAttribute("aria-label", "Close screenshot");

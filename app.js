@@ -76,7 +76,7 @@ const SHEETS_KEY = "kewai-sheets";
 const sheetPrefs = () => { try { const o = JSON.parse(localStorage.getItem(SHEETS_KEY) || "{}"); return o && typeof o === "object" ? o : {}; } catch (e) { return {}; } };
 const keepSheetPrefs = patch => { try { localStorage.setItem(SHEETS_KEY, JSON.stringify(Object.assign(sheetPrefs(), patch))); } catch (e) {} };
 const sawSheet = id => { const r = (Array.isArray(sheetPrefs().recent) ? sheetPrefs().recent : []).filter(x => x !== id); r.unshift(id); keepSheetPrefs({ recent: r.slice(0, 8) }); };
-const showWho = () => requestAnimationFrame(() => { const el = document.querySelector('.whos [aria-pressed="true"]'); if (el) el.parentNode.scrollLeft = Math.max(0, el.offsetLeft - el.parentNode.offsetLeft - 60); });      // the chosen name is never off to the side
+const showWho = () => requestAnimationFrame(() => { const el = document.querySelector('.whos [data-act="sheet-who"][aria-pressed="true"]:not([data-id=""])'); if (el) el.parentNode.scrollLeft = Math.max(0, el.offsetLeft - el.parentNode.offsetLeft - 60); });      // the chosen name is never off to the side
 const allLessons = () => Object.values(docs).filter(d => d.kind === "lesson").sort((a, b) => (b.date + b.id).localeCompare(a.date + a.id));
 const lessonsOf = sid => allLessons().filter(d => d.studentId === sid);
 const studentOf = l => docs[l.studentId] || { id: "", name: "", level: (l.guess && l.guess.level) || "hsk1", script: (l.guess && l.guess.script) || "simplified", pinyin: "all", lang: "", memory: [] };
@@ -90,7 +90,9 @@ function tidy(d){
 /* ---------- storage: private to the signed-in person; falls back to this browser ---------- */
 let col = null; const q = {};
 let savedText = "";
-function setSaved(t){ savedText = t; const el = $("#saved"); if (el) el.textContent = t; }
+function setSaved(t){ savedText = t; const el = $("#saved"); if (el) el.textContent = t;
+  // The line above lives in the desktop sidebar. On a phone a save that hasn't gone through shows as a strip above the tab bar.
+  const b = $("#unsaved"); if (b) { const bad = !!t && t !== "Saved" && t !== "Saving…" && t !== "Saved on this device only"; b.hidden = !bad; b.textContent = bad ? t : ""; } }
 function persistLocal(){ try { const out = {}; for (const k in docs) if (!docs[k].example) out[k] = docs[k]; localStorage.setItem("kehou", JSON.stringify(out)); } catch (e) {} }
 function save(id){
   const d = docs[id]; if (!d || d.example) return;
@@ -102,6 +104,8 @@ function save(id){
 }
 // Leaving the page (for a student's side, say) must not drop a save that was still waiting.
 window.addEventListener("pagehide", () => { for (const id in q) if (q[id].t) { clearTimeout(q[id].t); q[id].t = 0; flush(id); } });
+// A save still waiting its turn goes now: used before asking the server to act on what was just typed (an email, a rate).
+const settle = id => { const e = q[id]; if (e && e.t) { clearTimeout(e.t); return flush(id); } return Promise.resolve(); };
 async function flush(id){
   if (q[id]) q[id].t = 0;
   const e = q[id]; if (!docs[id]) return;
@@ -361,12 +365,12 @@ async function prep(sid){
 }
 async function replan(l, ask){
   if (!sample) { S.err = NOAI; render(); return; }
-  const s = studentOf(l), ctl = new AbortController(); S.busy = { id: l.id, ctl }; S.err = ""; render();
+  const s = studentOf(l), ctl = new AbortController(); S.busy = { id: l.id, ctl }; S.err = ""; render(); let changed = "";
   try {
     const out = await sample.json(ask ? replanPrompt(l, s, ask) : planPrompt(s, l.rawNotes), { signal: ctl.signal, cache: false, onText: prog });
-    setPlan(l, out); S.revise = ""; save(l.id);
-  } catch (e) { fail(e); }
-  S.busy = null; render();
+    changed = JSON.stringify(l); setPlan(l, out); S.revise = ""; save(l.id);
+  } catch (e) { changed = ""; fail(e); }
+  S.busy = null; render(); rewritten(l, changed, "Plan");
 }
 function planText(l){
   const P = l.plan, s = studentOf(l), out = [l.review.title, [s.name, fmtDate(l.date)].filter(Boolean).join(", "), ""];
@@ -400,7 +404,7 @@ const ERR = { not_granted: "Drafting is turned off for this page. Allow it in th
   images_unavailable: "Photos can't be read in this view. Type or paste the notes instead.",
   image_rejected: "That photo couldn't be read. Try a clearer one, or type the notes.",
   refused: "Couldn't draft from these notes. Try rewording them.",
-  no_key: "Drafting needs your API key first. Add it in Settings, under This device.",
+  no_key: "Drafting isn't available right now. Try again later.",
   bad_key: "Anthropic doesn't recognise the saved API key. It may have been deleted or copied incompletely. Paste a new one in Settings, under This device.",
   key_denied: "The saved API key isn't allowed to do this. Check the key at console.anthropic.com.",
   no_credit: "The API account is out of credit. Top it up at console.anthropic.com.",
@@ -477,16 +481,19 @@ async function make(){
   } catch (e) { fail(e); }
   S.busy = null; render(); if (S.view === "lesson") window.scrollTo(0, 0);
 }
-async function redo(lesson, ask){
+// After a rewrite the page goes back to the top, where the change shows, and the version before it can be had back.
+function rewritten(l, before, what){ if (!before || S.lessonId !== l.id || S.view !== "lesson") return; window.scrollTo(0, 0);
+  toastUndo(what + " rewritten.", () => { if (docs[l.id] !== l) return; restore(l, before); save(l.id); render(); toast("The earlier version is back."); }, 20000); }
+async function redo(lesson, ask){ let changed = "";
   if (!sample) { S.err = NOAI; render(); return; }
   const s = studentOf(lesson), ctl = new AbortController(); S.busy = { id: lesson.id, ctl }; S.err = ""; render();
   try {
     const out = await sample.json(ask ? revisePrompt(lesson, s, ask) : capturePrompt(lesson.rawNotes, s.id ? s : null, false), { signal: ctl.signal, cache: false, onText: prog });
-    const title = lesson.review.title; lesson.review = normReview(out); if (!lesson.review.title) lesson.review.title = title;
+    const title = lesson.review.title, before = JSON.stringify(lesson); lesson.review = normReview(out); changed = before; if (!lesson.review.title) lesson.review.title = title;
     if (ask) S.revise = ""; else { lesson.check = strList(out && out.check); lesson.nextIdeas = strList(out && out.nextIdeas); }
     save(lesson.id);
   } catch (e) { fail(e); }
-  S.busy = null; render();
+  S.busy = null; render(); rewritten(lesson, changed, "Sheet");
 }
 const filling = new WeakSet();
 async function autofill(path){
@@ -692,7 +699,7 @@ const EDIT_CSS = `
 .sheet [data-e]:focus{background:#fff7d6;box-shadow:0 0 0 2px #e6d684}
 .sheet [data-e]:empty::before{content:attr(data-ph);color:#b3b3a8;font-style:italic}
 .sheet .tools{opacity:.45;pointer-events:none}
-.sheet .rm{border:0;background:none;color:#b3b3a8;font-size:18px;line-height:1;padding:2px 6px;border-radius:4px}
+.sheet .rm{border:0;background:none;color:#8f8f84;font-size:20px;line-height:1;padding:11px 12px;margin:-9px -8px -9px 0;border-radius:6px}
 .sheet .rm:hover{color:#a8322a;background:#f4f3ea}
 .sheet .ln>.rm,.sheet li>.rm,.sheet .g>.rm{position:absolute;right:0;top:0}
 .sheet .ln,.sheet li,.sheet .g{padding-right:28px}
@@ -720,7 +727,7 @@ function handout(lesson, student, edit){
   let b = `<div class="sheet" style="--ac:${accentOf(st.accent)}" data-voice="${trad ? "zh-TW" : "zh-CN"}"><header class="top">`;
   if (st.brand) b += `<p class="brand">${esc(st.brand)}</p>`;
   b += `<h1${E("title", "Title")}>${esc(r.title)}</h1><p class="meta">${student.name ? `<span>${esc(student.name)}</span>` : ""}<span>${esc(zhDate(lesson.date))}</span></p></header>`;
-  b += `<div class="tools">${wordPy ? `<button type="button" data-t="py" data-label="pinyin">Hide pinyin</button>` : ""}<button type="button" data-t="en" data-label="meanings">Hide meanings</button>${vocab.length ? `<button type="button" data-t="cards">Flashcards</button>` : ""}</div>`;
+  b += `<div class="tools">${wordPy ? `<button type="button" data-t="py" data-label="pinyin">Hide pinyin</button>` : ""}<button type="button" data-t="en" data-label="meanings">Hide meanings</button>${vocab.length ? `<button type="button" data-t="cards">Flip through the words</button>` : ""}</div>`;
   if (edit || r.note) b += `<p class="note"${M("note", "A line or two about how class went")}>${esc(r.note)}</p>`;
   if (edit || vocab.length) b += `<section>${h2(L.w, "New words")}<table>${vocab.map(([v, i]) =>
     `<tr data-w="${esc(v.hanzi)}" data-p="${wordPy ? esc(v.pinyin) : ""}" data-m="${esc(v.meaning)}"><td class="w zh"${say(v.say == null ? v.hanzi : v.say)}${E(`vocab.${i}.hanzi`, "汉字")}>${esc(v.hanzi)}</td>${wordPy ? `<td class="p"${E(`vocab.${i}.pinyin`, "pinyin")}>${esc(v.pinyin)}</td>` : ""}<td class="m"><span${E(`vocab.${i}.meaning`, "meaning")}>${esc(v.meaning)}</span>${edit || v.note ? `<span class="wn"${E(`vocab.${i}.note`, "note")}>${esc(v.note)}</span>` : ""}</td>${edit ? `<td class="r">${X("vocab." + i)}</td>` : ""}</tr>`).join("")}</table>${ADD("vocab", "word")}</section>`;
@@ -891,8 +898,13 @@ async function exportAs(kind){
 
 /* ---------- rendering ---------- */
 let toastT;
-function toast(t){ const el = $("#toast"); el.textContent = t; el.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { el.hidden = true; }, 2600); }
-const ICON = { clock: '<circle cx="8" cy="8" r="5.500"/><path d="M8 5v3l2 1.500"/>', pay: '<rect x="2" y="4" width="12" height="8" rx="1.500"/><circle cx="8" cy="8" r="1.800"/>',
+// A message stays up long enough to be read (longer for longer ones) and goes at a tap.
+// toastUndo carries an Undo: one-tap actions that take something away can be taken back for a few seconds.
+let undoFn = null;
+function toast(t){ const el = $("#toast"); undoFn = null; el.textContent = t; el.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { el.hidden = true; }, Math.min(9000, Math.max(2600, 1200 + 65 * String(t).length))); }
+function toastUndo(t, fn, ms){ const el = $("#toast"); undoFn = fn; el.innerHTML = `<span>${esc(t)}</span><button type="button" data-act="undo">Undo</button>`; el.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { el.hidden = true; undoFn = null; }, ms || 8000); }
+const restore = (doc, before) => { const o = JSON.parse(before); Object.keys(doc).forEach(k => delete doc[k]); Object.assign(doc, o); };
+const ICON = { gear: '<circle cx="8" cy="8" r="5.3" stroke-width="2" stroke-dasharray="2.08 2.08"/><circle cx="8" cy="8" r="4.1"/><circle cx="8" cy="8" r="1.5"/>', clock: '<circle cx="8" cy="8" r="5.500"/><path d="M8 5v3l2 1.500"/>', pay: '<rect x="2" y="4" width="12" height="8" rx="1.500"/><circle cx="8" cy="8" r="1.800"/>',
   look: '<circle cx="8" cy="8" r="5.500"/><path d="M8 2.500v11M8 5a3 3 0 010 6"/>', user: '<circle cx="8" cy="5.500" r="2.500"/><path d="M3 13.500c.600-2.600 2.600-4 5-4s4.400 1.400 5 4"/>', plus: '<path d="M8 3v10M3 8h10"/>', sheets: '<path d="M4 2h6l3 3v9H4z"/><path d="M10 2v3h3"/>',
   students: '<circle cx="6" cy="5.5" r="2.5"/><path d="M1.5 13.5c.4-2.6 2.2-4 4.5-4s4.100 1.400 4.500 4"/><path d="M11 3.300a2.300 2.300 0 0 1 0 4.400M12.300 9.800c1.300.5 2 1.700 2.200 3.200"/>',
   import: '<path d="M8 2v8M5 7l3 3 3-3M3 13.500h10"/>', style: '<path d="M2.500 5h5M11.500 5h2M2.500 11h2M8.500 11h5"/><circle cx="9.500" cy="5" r="1.800"/><circle cx="6.500" cy="11" r="1.800"/>',
@@ -996,8 +1008,8 @@ function billForm(c){
   const card = how === "card", cardOk = card && S.card && cardUsd();
   const byMail = S.mail && (how === "paypal" || how === "other" || cardOk), canMail = byMail && !!email && !!String(settings().replyTo || "").trim();
   return `<div class="addc">${how === "invoice" || ((how === "paypal" || byMail) && email) ? line("Send to", email || "No email yet", !!email) : ""}${line("Amount", money(amt), how !== "cash")}${how === "cash" ? "" : line("For", billLine(c), true)}${pp ? line("Link", "https://paypal.me/" + pp + "/" + amt, true) : ""}
-    ${how === "invoice" && !email ? `<p class="hint">Add ${esc(c.s.name)}'s email on their page, under Getting paid.</p>` : ""}
-    ${how === "invoice" && !u ? `<p class="hint">Add the address of your invoicing page in Settings, and a button here opens it.</p>` : ""}
+    ${how === "invoice" && !email ? `<label class="f">${esc(c.s.name)}'s email, for the invoice<input type="email" data-bill="email" data-sid="${c.s.id}" placeholder="name@example.com" autocomplete="off" autocapitalize="off"></label>` : ""}
+    ${how === "invoice" && !u && !S.merc ? `<p class="hint">Add the address of your invoicing page in Settings, and a button here opens it.</p>` : ""}
     ${byMail && !canMail ? `<p class="hint">To have kewai email this for you: ${email ? "" : "add " + esc(c.s.name) + "'s email on their page"}${email || String(settings().replyTo || "").trim() ? "" : ", and "}${String(settings().replyTo || "").trim() ? "" : "add your own email in Settings, so replies reach you"}.</p>` : ""}
     ${card && !S.card ? `<p class="hint">Apple Pay and card payments aren't switched on for kewai yet, so there's no link to send. Mark it by hand for now.</p>` : card && !cardUsd() ? `<p class="hint">Card links are in US dollars, and your currency in Settings isn't $.</p>` : ""}
     ${canMail ? `<p class="hint">Email it sends ${esc(c.s.name)} the amount${pp ? " and the PayPal link" : cardOk ? " and a link to pay with Apple Pay or a card" : ""} from kewai, with replies going to you.${cardOk ? " When they pay, the class shows as paid here." : ""}</p>` : cardOk ? `<p class="hint">Send writes the message with a link to pay with Apple Pay or a card. When they pay, the class shows as paid here and the money goes to your bank.</p>` : how === "paypal" ? `<p class="hint">${pp ? "Send writes the message with that link for you; you choose where it goes. The link opens PayPal with the amount filled in." : "Add your PayPal.me name in Settings and the message carries a ready-made payment link."}</p>` : ""}
@@ -1008,11 +1020,16 @@ function billCard(s){
   const state = c => { const r = billedOf(s)[bkey(c)]; return !r ? `<button class="btn sm${S.bill === c.key ? "" : " primary"}" data-act="bill-open" data-id="${c.key}">${S.bill === c.key ? "Close" : HOW_DO[how]}</button>`
     : paidBy(s, c) && !r.skip ? `<span class="hint">Paid by card ${esc(fmtDate(paidBy(s, c).at))}</span>`
     : `<span class="hint">${r.skip ? "No charge" : (HOW_DONE[r.how] || "Invoiced") + " " + esc(fmtDate(r.on))}</span><button class="btn sm quiet" data-act="bill-undo" data-id="${c.key}">Undo</button>`; };
-  return `<div class="card" id="billing"><h2>Getting paid</h2>
-    <div class="row"><label class="f">How ${esc(s.name)} pays<select id="b-how" data-bill="how" ${d}>${opts(HOWS, how)}</select></label>
+  // Set once, then out of the way: with a rate in place the settings fold to one line, and the classes to charge stay in view.
+  const openSet = S.billEdit === s.id || !rateOf(s);
+  const sum = [money(+String(b.rate || "").replace(",", ".") || 0) + (b.per === "hour" ? " an hour" : " a class"), ({ invoice: "by invoice", card: "by Apple Pay or card", paypal: "by PayPal", cash: "in cash" })[how] || "", (how === "invoice" || how === "paypal" || how === "card") && b.email ? b.email : "", how === "invoice" && b.name ? "invoices to " + b.name : ""].filter(Boolean).map(esc).join(" · ");
+  return `<div class="card" id="billing"><div style="display:flex;align-items:center;gap:10px"><h2 class="grow">Getting paid</h2>${rateOf(s) ? `<button class="btn sm quiet" data-act="bill-edit" data-id="${s.id}" aria-expanded="${openSet}">${openSet ? "Done" : "Change"}</button>` : ""}</div>
+    ${openSet ? `    <div class="row"><label class="f">How ${esc(s.name)} pays<select id="b-how" data-bill="how" ${d}>${opts(HOWS, how)}</select></label>
       <label class="f">Rate<input id="b-rate" data-bill="rate" ${d} inputmode="decimal" value="${esc(b.rate || "")}" placeholder="50" maxlength="10" autocomplete="off"></label>
       <label class="f">Charged<select id="b-per" data-bill="per" ${d}><option value="class"${b.per === "hour" ? "" : " selected"}>Per class</option><option value="hour"${b.per === "hour" ? " selected" : ""}>Per hour</option></select></label>
-      ${how === "invoice" || how === "paypal" || how === "card" || (how === "other" && S.mail) ? `<label class="f">${how === "invoice" ? "Email for invoices" : S.mail || how === "card" ? "Their email, for payment requests" : "Their PayPal email, if you want it handy"}<input type="email" id="b-email" data-bill="email" ${d} value="${esc(b.email || "")}" placeholder="name@example.com" maxlength="200" autocomplete="off"></label>` : ""}</div>
+      ${how === "invoice" || how === "paypal" || how === "card" || (how === "other" && S.mail) ? `<label class="f">${how === "invoice" ? "Email for invoices" : S.mail || how === "card" ? "Their email, for payment requests" : "Their PayPal email, if you want it handy"}<input type="email" id="b-email" data-bill="email" ${d} value="${esc(b.email || "")}" placeholder="name@example.com" maxlength="200" autocomplete="off"></label>` : ""}
+      ${how === "invoice" ? `<label class="f">Name on invoices<input id="b-name" data-bill="name" ${d} value="${esc(b.name || "")}" placeholder="${esc(s.name)}" maxlength="200" autocomplete="off"></label>` : ""}</div>
+    ${how === "invoice" && S.merc ? `<p class="hint">Mercury makes the invoice out to this name: a full name, or a company if one pays. Left empty, it is made out to ${esc(s.name)}. A change applies from the next invoice.</p>` : ""}` : `<p>${sum}</p>${(how === "invoice" || ((how === "paypal" || how === "card") && S.mail)) && !b.email ? `<p class="hint">No email yet, so nothing can be sent to ${esc(s.name)}. Tap Change to add it.</p>` : ""}`}
     ${cs.length ? `<div class="needs" style="margin-top:12px">${cs.map(c => `<div class="need"><span><b>${DAYS[c.d.getDay()]} ${c.d.getDate()} ${MONTHS[c.d.getMonth()]}</b>, ${LENGTHS[c.mins] || c.mins + " min"}${(billedOf(s)[bkey(c)] || {}).skip ? "" : ", " + money(+(billedOf(s)[bkey(c)] || {}).amt || amountFor(c))}</span><span class="acts">${state(c)}</span></div>${S.bill === c.key && !own(billedOf(s), bkey(c)) ? billForm(c) : ""}`).join("")}</div>` : ""}
     <p class="hint">${rateOf(s) ? "" : "Leave the rate empty and kewai stays out of it for " + esc(s.name) + ". "}Only you see this. With a rate set, each class from today on is lined up here and on Home once it's over. ${how === "card" ? "Card payments go through Stripe straight to your bank; kewai never holds the money." : "kewai takes no payment itself."}</p></div>`;
 }
@@ -1045,7 +1062,7 @@ function viewMoney(){
   const people = [...new Set(got.map(x => x.s.id))];
   const setRowFor = s => { const b = billOf(s), how = howOf(s), d = `data-sid="${s.id}"`;
     return `<div class="mrow"><b>${esc(s.name)}</b><select data-bill="how" ${d} aria-label="How ${esc(s.name)} pays">${opts(HOWS, how)}</select><input data-bill="rate" ${d} inputmode="decimal" value="${esc(b.rate || "")}" placeholder="${esc(String(st.rate || "Rate"))}" maxlength="10" autocomplete="off" aria-label="${esc(s.name)}'s rate"><input type="email" data-bill="email" ${d} value="${esc(b.email || "")}" placeholder="Their email" maxlength="200" autocomplete="off" aria-label="${esc(s.name)}'s email"></div>`; };
-  return `<div class="page narrow"><div class="ph"><div class="grow"><h1>Money</h1></div><button class="btn sm quiet show-m" data-act="nav" data-id="style" aria-label="Settings">${ico("style")}</button></div>
+  return `<div class="page narrow"><div class="ph"><div class="grow"><h1>Money</h1></div><button class="btn sm quiet show-m" data-act="nav" data-id="style" aria-label="Settings" title="Settings">${ico("gear")}</button></div>
     <div class="stats">${stat(money(sum(ask.map(c => ({ amt: amountFor(c) })))), "to request", ask.length ? ask.length + (ask.length === 1 ? " class" : " classes") : "")}${stat(money(sum(waiting)), "waiting", waiting.length ? waiting.length + (waiting.length === 1 ? " request" : " requests") : "")}${stat(money(sum(got.filter(x => x.paid.slice(0, 7) === ym))), "in " + MONTHS[+ym.slice(5) - 1], "")}</div>
     <div class="card" id="m-ask"><h2>To request</h2>${ask.length ? `<div class="needs">${ask.map(askRow).join("")}</div>` : `<p class="hint">${anyRate ? "Nothing to ask for. A class shows up here as soon as it's over." : "Give a student a rate below, and each class shows up here as soon as it's over."}</p>`}</div>
     ${waiting.length ? `<div class="card" id="m-wait"><div style="display:flex;align-items:center;gap:10px"><h2 class="grow">Waiting</h2>${waiting.length > 2 ? sureBtn("allpaid", "money-allpaid", "", "All paid", "Yes, mark all " + waiting.length + " paid") : ""}</div><div class="needs">${waiting.map(waitRow).join("")}</div><p class="hint">Tap Paid when the money arrives${S.card || S.merc ? "; " + (S.merc ? "Mercury invoices" : "card payments") + " mark themselves" : ""}.</p></div>` : ""}
@@ -1182,10 +1199,10 @@ function viewSheets(){
   if (S.fStudent && !seen[S.fStudent]) S.fStudent = "";
   const n = k => `<small>${k}</small>`;
   // one row does all the narrowing: whose sheets, and (when there are class plans) which kind
-  return `<div class="page narrow"><div class="ph"><div class="grow"><h1>Sheets</h1></div><button class="btn primary" data-act="nav" data-id="new">${ico("plus")}New sheet</button></div>
+  return `<div class="page narrow"><div class="ph"><div class="grow"><h1>Sheets</h1></div><button class="btn primary" data-act="nav" data-id="new">${ico("plus")}New sheet</button><button class="btn sm quiet show-m" data-act="nav" data-id="style" aria-label="Settings" title="Settings">${ico("gear")}</button></div>
     <input id="q" data-q type="search" placeholder="Search titles, students, words or pinyin" aria-label="Search sheets" value="${esc(S.q)}">
-    ${who.length > 1 || plans ? `<div class="whos" role="group" aria-label="Which sheets">${who.length > 1 ? `<button class="pick" data-act="sheet-who" data-id="" aria-pressed="${!S.fStudent}">All${n(all.length)}</button>${who.map(s => `<button class="pick" data-act="sheet-who" data-id="${s.id}" aria-pressed="${S.fStudent === s.id}">${esc(s.name)}${n(seen[s.id])}</button>`).join("")}` : ""}
-      ${plans ? `${who.length > 1 ? `<span class="vsep" aria-hidden="true"></span>` : ""}<button class="pick" data-act="sheet-kind" data-id="sheets" aria-pressed="${S.fKind === "sheets"}">Review sheets</button><button class="pick" data-act="sheet-kind" data-id="plans" aria-pressed="${S.fKind === "plans"}">Class plans</button>` : ""}</div>` : ""}
+    ${who.length > 1 || plans ? `<div class="whos" role="group" aria-label="Which sheets">${plans ? `<button class="pick" data-act="sheet-kind" data-id="sheets" aria-pressed="${S.fKind === "sheets"}">Review sheets</button><button class="pick" data-act="sheet-kind" data-id="plans" aria-pressed="${S.fKind === "plans"}">Class plans</button>${who.length > 1 ? `<span class="vsep" aria-hidden="true"></span>` : ""}` : ""}
+      ${who.length > 1 ? `<button class="pick" data-act="sheet-who" data-id="" aria-pressed="${!S.fStudent}">All${n(all.length)}</button>${who.map(s => `<button class="pick" data-act="sheet-who" data-id="${s.id}" aria-pressed="${S.fStudent === s.id}"><span class="nm">${esc(s.name)}</span>${n(seen[s.id])}</button>`).join("")}` : ""}</div>` : ""}
     <div id="sheetrows">${sheetRows()}</div></div>`;
 }
 // Notes students sent (answers, questions for class) that the tutor hasn't marked as read.
@@ -1237,7 +1254,7 @@ function scheduleCard(s){
       ${weekly || ones ? `<div class="needs">${weekly}${ones}</div>` : ""}
       ${S.addClass ? classForm([s], s.id) : `<div class="actions"><button class="btn sm" data-act="class-add-for" data-id="${s.id}">${ico("plus")}Add a class</button></div>`}
       ${person ? `<label class="f" style="margin-top:4px">Usual place for in-person classes<input id="s-usual" data-sbind="usual" data-sid="${s.id}" data-addr value="${esc(s.usual || "")}" placeholder="Start typing an address or a place" maxlength="300" autocomplete="off"></label>` : ""}
-      ${last ? `<p class="hint">${past.length} ${past.length === 1 ? "class" : "classes"} in the last six weeks, the latest ${day(last).toLowerCase()}. ${esc(s.name)} sees the next class on their side.</p>` : `<p class="hint">${esc(s.name)} sees the next class on their side, with the link or the place.</p>`}</div>`;
+      ${last ? `<p class="hint">${past.length} ${past.length === 1 ? "class" : "classes"} in the last six weeks, the latest on ${day(last)}. ${esc(s.name)} sees the next class on their side.</p>` : `<p class="hint">${esc(s.name)} sees the next class on their side, with the link or the place.</p>`}</div>`;
 }
 // A class on a student's page, said in one line; Change opens its controls.
 function slotLine(x, list, i){
@@ -1274,12 +1291,12 @@ function classForm(ss, lock){
 function viewToday(){
   const now = new Date(), ss = students().filter(s => !s.example),
     // a weekly class that was moved shows once, at its new time, not also as a cancelled row at the old one
-    all = classes(0, 7).filter(c => !(c.off && (c.s.extras || []).some(x => x.from === c.date))), due = toWrite().filter(c => c.n < 0);
-  const head = `<div class="ph"><div class="grow"><p class="eyebrow">Today</p><h1>${DAYS[now.getDay()]}, ${now.getDate()} ${MONTHS[now.getMonth()]}</h1></div><button class="btn sm quiet show-m" data-act="nav" data-id="style" aria-label="Settings">${ico("style")}</button>${portal() && ss.length ? `<button class="btn" data-act="send-pick">Send something</button>` : ""}<button class="btn primary hide-m" data-act="nav" data-id="new">${ico("plus")}New sheet</button></div>`;
+    all = classes(0, 7).filter(c => !(c.off && (c.s.extras || []).some(x => x.from === c.date))), due = toWrite();
+  const head = `<div class="ph"><div class="grow"><p class="eyebrow">Today</p><h1>${DAYS[now.getDay()]}, ${now.getDate()} ${MONTHS[now.getMonth()]}</h1></div><button class="btn sm quiet show-m" data-act="nav" data-id="style" aria-label="Settings" title="Settings">${ico("gear")}</button>${portal() && ss.length ? `<button class="btn" data-act="send-pick">Send something</button>` : ""}<button class="btn primary hide-m" data-act="nav" data-id="new">${ico("plus")}New sheet</button></div>`;
   if (!ss.length) return `<div class="page narrow">${head}<div class="card"><h2>Three steps to get going</h2>
       <ol class="steps3"><li><span>Add your students. A name is enough.</span></li><li><span>Give each one their class time, and this page shows your week.</span></li><li><span>After a class, put in your notes and the review sheet is written for you to check.</span></li></ol>
       <div class="actions"><button class="btn primary" data-act="nav" data-id="students">Add a student</button><button class="btn" data-act="nav" data-id="import">Bring in a list</button></div></div></div>`;
-  const who = c => `<button class="w" data-act="student" data-id="${c.s.id}">${ini(c.s)}<span><b>${esc(c.s.name)}</b><span>${LENGTHS[c.mins] || c.mins + " min"}${c.xid ? ", one-off" : ""}</span></span></button>`;
+  const who = c => `<button class="w" data-act="student" data-id="${c.s.id}">${ini(c.s)}<span><b>${esc(c.s.name)}</b><span>${LENGTHS[c.mins] || c.mins + " min"}${c.xid ? ((c.s.extras || []).some(x => x.id === c.xid && x.from) ? ", moved, this time only" : ", one-off") : ""}</span></span></button>`;
   const planned = {}; all.filter(c => !c.off && c.end > now).forEach(c => { if (!(c.s.id in planned)) planned[c.s.id] = c.key; });
   const moveForm = (c, inline) => inline ? `<div class="mv"><label class="f">Day<input type="date" id="mvi-date" min="${today()}" value="${c.date >= today() ? c.date : today()}"></label><label class="f">Time${timeSel('id="mvi-time"', `${pad2(c.start.getHours())}:${pad2(c.start.getMinutes())}`)}</label>
     <button class="btn sm" data-act="class-move-row" data-id="${c.key}">Save new time</button></div>` : `<div class="mv"><label class="f">New day<input type="date" id="mv-date" min="${today()}" value="${c.end > now && c.date >= today() ? c.date : isoDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1))}"></label><label class="f">Time${timeSel('id="mv-time"', `${pad2(c.start.getHours())}:${pad2(c.start.getMinutes())}`)}</label>
@@ -1301,7 +1318,7 @@ function viewToday(){
     const same = i > 0 && list[i - 1].date === c.date;
     return `<div class="ar${live ? " now" : ""}${c.off ? " off" : ""}${open ? " open" : ""}"><div class="art"><button class="arh" data-act="class-open" data-id="${c.key}" aria-expanded="${open}">
         <span class="chip${c.n === 0 ? " today" : ""}${same ? " same" : ""}" aria-hidden="${same}"><small>${DAYS[c.d.getDay()].slice(0, 3)}</small><b>${c.d.getDate()}</b></span>
-        <span class="m"><b>${esc(c.s.name)}</b><span>${c.n === 0 ? "Today, " : c.n === 1 ? "Tomorrow, " : c.n > 7 ? MONTHS[c.d.getMonth()] + ", " : ""}${fmtTime(c.start)}, ${LENGTHS[c.mins] || c.mins + " min"}${c.where === "person" ? (c.place ? ", at " + esc(cut(c.place.split(",")[0], 28)) : ", in person") : ""}${c.xid ? ", one-off" : ""}</span></span>
+        <span class="m"><b>${esc(c.s.name)}</b><span>${c.n === 0 ? "Today, " : c.n === 1 ? "Tomorrow, " : c.n > 7 ? MONTHS[c.d.getMonth()] + ", " : ""}${fmtTime(c.start)}, ${LENGTHS[c.mins] || c.mins + " min"}${c.where === "person" ? (c.place ? ", at " + esc(cut(c.place.split(",")[0], 28)) : ", in person") : ""}${c.xid ? ((c.s.extras || []).some(x => x.id === c.xid && x.from) ? ", moved, this time only" : ", one-off") : ""}</span></span>
         ${state ? `<span class="tag${state === "To write up" || state === "On now" ? " pen" : ""}">${state}</span>` : ""}${ico("chev")}</button>${c.off || live || over ? "" : `<button class="ard" data-act="class-skip" data-id="${c.key}" title="${c.xid ? "Remove this class" : "Cancel this class"}" aria-label="${c.xid ? "Remove" : "Cancel"} ${esc(c.s.name)}'s class on ${DAYS[c.d.getDay()]} ${c.d.getDate()} ${MONTHS[c.d.getMonth()]}"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.500h10M6.500 4.500V3h3v1.500M4.500 4.500l.500 8.500h6l.500-8.500M6.700 7.200v3.300M9.300 7.200v3.300"/></svg></button>`}</div>
       ${open && !c.off && (!over || c.place) ? `<p class="hint" style="padding:0 0 8px 56px">${c.where === "person" ? "In person" + (c.place ? " at " + esc(c.place) : ", no place yet") : (ftOf(c.place) ? "On FaceTime" : "Online" + (c.place ? "" : ", no link yet"))}</p>` : ""}
       ${open && !c.off && !over && !live ? moveForm(c, true) : ""}
@@ -1353,7 +1370,7 @@ function sendCard(s, ls){
 }
 function viewStudents(){
   const ss = students();
-  return `<div class="page"><div class="ph"><div class="grow"><h1>Students</h1></div><button class="btn" data-act="nav" data-id="import">${ico("import")}Import a list</button></div>
+  return `<div class="page"><div class="ph"><div class="grow"><h1>Students</h1></div><button class="btn" data-act="nav" data-id="import">${ico("import")}Import a list</button><button class="btn sm quiet show-m" data-act="nav" data-id="style" aria-label="Settings" title="Settings">${ico("gear")}</button></div>
     <div class="card"><div class="actions"><input id="qa-name" style="flex:1;min-width:220px;width:auto" placeholder="A name, or a line about them" aria-label="New student"${S.adding ? " disabled" : ""}>
       <button class="btn primary" data-act="quick-add"${S.adding ? " disabled" : ""}>${S.adding ? "Adding…" : "Add student"}</button></div>
       <p class="hint">A name is enough, or add what you know: Tom, 12, speaks Cantonese at home, traditional, loves basketball. Leave the level out and it's set from their first class.</p></div>
@@ -1378,7 +1395,7 @@ function viewPlan(l){
     ${S.textOut ? `<div class="card"><h2>Copy this</h2><textarea id="tout" rows="10" readonly>${esc(S.textOut)}</textarea><div class="actions"><button class="btn" data-act="close-text">Close</button></div></div>` : ""}
     <div class="card"><h2>Change the plan</h2>${busy ? working("Rewriting…") : `
       <textarea id="rv" rows="2" data-revise placeholder="Make it 45 minutes, more speaking, skip the grammar" aria-label="What to change">${esc(S.revise)}</textarea>
-      <div class="actions"><button class="btn sm" data-act="replan">Change it</button><button class="btn sm quiet" data-act="replan-all">Write it again</button></div>${S.err ? `<p class="err">${esc(S.err)}</p>` : ""}`}</div>
+      <div class="actions"><button class="btn sm" data-act="replan">Change it</button>${sureBtn("replan-all", "replan-all", "", "Write it again", "Yes, replace this plan")}</div>${S.err ? `<p class="err">${esc(S.err)}</p>` : ""}`}</div>
     <div class="actions"><button class="btn primary" data-act="plan-done">Class done, write the review sheet</button><button class="btn" data-act="plan-copy">Copy as text</button>${l.example ? "" : delBtn(l.id, "del-lesson", "Delete this plan")}</div></div>`;
 }
 function viewLesson(){
@@ -1391,7 +1408,7 @@ function viewLesson(){
         : `<span class="hint">Who was this class with?</span>${ss.map(x => `<button class="pick" data-act="assign" data-id="${x.id}">${esc(x.name)}</button>`).join("")}<input class="mini" id="newname" placeholder="New student's name" aria-label="New student's name"><button class="btn sm" data-act="assign-new">Add</button>`}
       <span class="grow"></span>
       <div class="seg"><button data-act="try" data-id="edit" aria-pressed="${!S.tryIt}">Edit</button><button data-act="try" data-id="view" aria-pressed="${S.tryIt}">Student view</button></div>
-      <details class="menu"><summary class="btn sm primary">Export<svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></summary><div class="pop" role="menu"><button data-act="pdf" role="menuitem">PDF<small>Print-ready</small></button><button data-act="word" role="menuitem">Word document<small>.docx</small></button><button data-act="excel" role="menuitem">Excel<small>Words and sentences in columns</small></button>${portal() && s.id && !l.example ? `<button data-act="to-side" role="menuitem">${l.shared ? "Copy their link" : "Send to their page"}<small>With audio</small></button>` : `<button data-act="download" role="menuitem">Web page<small>Audio and flashcards</small></button>`}<hr><button data-act="copy" role="menuitem">Copy as text<small>For messages</small></button>${inApp ? `<button data-act="print" role="menuitem">Print…</button>` : ""}</div></details></div>
+      <details class="menu"><summary class="btn sm primary">Send or export<svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></summary><div class="pop" role="menu"><button data-act="pdf" role="menuitem">PDF<small>Print-ready</small></button><button data-act="word" role="menuitem">Word document<small>.docx</small></button><button data-act="excel" role="menuitem">Excel<small>Words and sentences</small></button>${portal() && s.id && !l.example ? `<button data-act="to-side" role="menuitem">${l.shared ? "Copy their link" : "Send to their page"}<small>With audio</small></button>` : `<button data-act="download" role="menuitem">Web page<small>Audio and flashcards</small></button>`}<hr><button data-act="copy" role="menuitem">Copy as text<small>For messages</small></button>${inApp ? `<button data-act="print" role="menuitem">Print…</button>` : ""}</div></details></div>
     <div class="editor"><div style="min-width:0;display:flex;flex-direction:column;gap:12px">
         ${S.fileReady ? `<div class="card"><h2>Your file is ready</h2><p class="hint">${esc(S.fileReady.name)}</p><div class="actions"><button class="btn primary" data-act="share-file">Send or save it</button><button class="btn" data-act="close-file">Close</button></div></div>` : ""}
         ${S.textOut ? `<div class="card"><h2>Copy this</h2><textarea id="tout" rows="10" readonly>${esc(S.textOut)}</textarea><div class="actions"><button class="btn" data-act="close-text">Close</button></div></div>` : ""}
@@ -1408,7 +1425,7 @@ function viewLesson(){
           <div>${busy ? "" : sureBtn("rebuild2", "rebuild", "", "Write the sheet again", "Yes, replace this sheet")}</div></div></details></div>
         <p class="hint">Nothing in this column goes to your student.</p>
         ${portal() && s.id && !l.example ? `<div class="card"><label style="display:flex;gap:10px;align-items:center;font-weight:600"><input type="checkbox" id="f-share" data-share${l.shared ? " checked" : ""} style="width:18px;height:18px;flex:none">On ${esc(s.name)}'s side</label>
-          <p class="hint">When ticked, ${esc(s.name)} sees this sheet on their own page, as it is now and with any later edits. ${S.portal[s.id] && S.portal[s.id].token ? "" : `They need their link first: open ${esc(s.name)} under Students to create it.`}</p></div>` : ""}
+          <p class="hint">When ticked, ${esc(s.name)} sees this sheet on their own page, as it is now and with any later edits. </p>${S.portal[s.id] && S.portal[s.id].token !== undefined && !S.portal[s.id].token ? `<p class="hint">${esc(s.name)} has no link yet, so they can't open it.</p><div class="actions"><button class="btn sm" data-act="to-side">Make ${esc(s.name)}'s link and copy it</button></div>` : ""}</div>` : ""}
         ${l.example ? "" : `<div>${delBtn(l.id, "del-lesson", "Delete this sheet")}</div>`}</aside></div>`;
 }
 /* ---------- a student's own page (account mode): their link, what they see, what they've done ---------- */
@@ -1449,11 +1466,12 @@ function portalCardInner(s, ls){
   const gap = last ? Math.round((new Date(today() + "T00:00") - new Date(last + "T00:00")) / 864e5) : -1;
   const pic = duo && typeof duo.img === "string" && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(duo.img) ? duo.img : "";
   const codeTxt = st.code ? esc(String(st.code).slice(0, 4)) + "-" + esc(String(st.code).slice(4)) : "";
+  const ways = S.waysOpen === s.id || S.slugEdit === s.id || S.confirm === "portal-make" || S.confirm === "portal-off";
   h += `<h2 style="margin-top:8px">How ${name} gets in</h2>
     <div class="way"><b>Send them a link</b><span class="hint">The easy way. One tap opens their side, with nothing to type.</span>
       <input id="plink" readonly value="${esc(portal().link(st.token, st.slug))}" aria-label="Their link">
-      <div class="actions"><button class="btn sm primary" data-act="portal-copy">Copy link</button></div></div>
-    ${st.slug && st.code ? `<div class="way"><b>Or tell them an address and a code</b><span class="hint">For saying out loud or writing on paper. They type the code once and the page remembers them.</span>
+      <div class="actions"><button class="btn sm primary" data-act="portal-copy">Copy link</button><button class="btn sm quiet" data-act="ways-toggle" data-id="${s.id}" aria-expanded="${ways}">${ways ? "Fewer ways in" : "A code, the iPhone app, or a new link"}</button></div></div>
+    ${!ways ? "" : `    ${st.slug && st.code ? `<div class="way"><b>Or tell them an address and a code</b><span class="hint">For saying out loud or writing on paper. They type the code once and the page remembers them.</span>
       ${S.slugEdit === s.id ? `<div class="slot"><label class="f">Address: ${esc(location.host)}/<input id="slug-in" value="${esc(st.slug)}" autocapitalize="off" autocomplete="off" spellcheck="false" style="width:12em"></label><button class="btn sm primary" data-act="slug-save">Save</button><button class="btn sm quiet" data-act="slug-edit">Never mind</button></div><span class="hint">Small letters, numbers and dashes, at least two characters.</span>`
       : `<p class="kv"><span>Address</span><b>${esc(portal().address(st.slug))}</b></p><p class="kv"><span>Code</span><b style="letter-spacing:.08em">${codeTxt}</b></p>
         <div class="actions"><button class="btn sm" data-act="slug-copy">Copy address</button><button class="btn sm quiet" data-act="slug-edit">Change address</button></div>`}</div>` : ""}
@@ -1461,9 +1479,9 @@ function portalCardInner(s, ls){
       <div class="actions"><button class="btn sm" data-act="app-copy">Copy a message for ${name}</button></div></div>` : ""}
     <p class="hint">All of these open the same page. Anyone who has the link or the code can open ${name}'s side, so send them only to ${name}.</p>
     <div class="actions">${sureBtn("portal-make", "portal-make", "", "Replace the link and code", "Yes, the old link stops working")}${sureBtn("portal-off", "portal-off", "", `Turn off ${name}'s side`, "Yes, turn it off")}</div>
-    <p class="hint">Replacing stops the old link and code working, on every device.</p>
+    <p class="hint">Replacing stops the old link and code working, on every device.</p>`}
     <p>${sheets.length ? `${on} of ${sheets.length} ${on === 1 ? "is" : "are"} on their side.` : "No sheets yet."} ${on < sheets.length ? `<button class="btn sm" data-act="portal-share-all">Share all ${sheets.length}</button>` : ""}</p>
-    <p class="hint">Share one sheet at a time with the tick box beside the sheet. Class plans and your notes are never shown.</p>
+    <p class="hint">To share one sheet, open it and tick “On their side” at the bottom. Class plans and your notes are never shown.</p>
     <h2 style="margin-top:6px">What ${name} has done</h2>
     <ul class="mem" style="display:block">
       <li><span>${last ? `Last practised ${gap === 0 ? "today" : gap === 1 ? "yesterday" : gap + " days ago"}, on ${days.length} ${days.length === 1 ? "day" : "days"} in all` : "Hasn't practised yet"}</span></li>
@@ -1509,14 +1527,14 @@ function viewStudent(){
         ${S.likeErr ? `<p class="err">${esc(S.likeErr)}</p>` : ""}<p class="hint">Every new sheet for ${esc(s.name)} makes room for these. Only you see this.</p></div>
       <p class="hint">Changes save as you type.</p></div>`}
     ${s.example ? "" : scheduleCard(s)}
-    ${s.example ? "" : billCard(s)}
-    ${portalCard(s, ls)}
-    ${sendCard(s, ls)}
     <div class="card"><h2>Next class</h2>${S.busy && S.busy.prep === s.id ? working("Planning the class…") : `
       ${ideas.length ? `<div class="chips">${ideas.map((x, i) => `<button class="pick idea" data-act="prep-idea" data-id="${i}">${esc(x)}</button>`).join("")}</div>` : ""}
       <textarea id="pt" data-prep rows="2" placeholder="A topic: at the pharmacy, review of 了" aria-label="What to cover next class">${esc(S.prepTopic)}</textarea>
       <div class="actions"><button class="btn primary" data-act="prep" data-id="${s.id}">Plan the class</button></div>
       <p class="hint">A plan only you see: what to cover, in what order, and what to watch for. Leave the box empty to follow on from the last class.</p>${S.err ? `<p class="err">${esc(S.err)}</p>` : ""}`}</div>
+    ${sendCard(s, ls)}
+    ${portalCard(s, ls)}
+    ${s.example ? "" : billCard(s)}
     <div class="sec"><div class="sh"><h2>Sheets</h2></div>${sheetTable(ls, `<p>No sheets for ${esc(s.name)} yet.</p>`)}</div>
     ${bank.length ? `<div class="sec"><div class="sh"><h2>Words taught</h2><span class="tag">${bank.length}</span></div><div class="bank">${bank.map(w => `<span>${esc(w)}</span>`).join("")}</div></div>` : ""}
     <div class="actions">${s.example ? delBtn(s.id, "del-sample", "Remove the sample student") : delBtn(s.id, "del-student", "Delete this student and their sheets")}</div></div>`;
@@ -1564,10 +1582,10 @@ function viewStyle(){
       + cal + (window.kewaiMaps ? setRow("Open addresses in", "", picks("app-maps", kewaiMaps.list, v => kewaiMaps.get() === v)) : "")],
     ["pay", "Getting paid", "pay", 150,
       setRow("Invoices", "For students you invoice: the page where you write a new invoice. A button after class opens it.", `<input id="st-invUrl" data-set="invUrl" type="url" aria-label="Your invoicing page" value="${esc(st.invUrl || "")}" placeholder="https://…" maxlength="500" autocomplete="off">${st.invUrl && !invUrl() ? `<p class="err">That address needs to start with https://</p>` : ""}`)
-      + setRow("Apple Pay and cards", S.card ? "On. For students set to Apple Pay or card, requests carry a link to a secure Stripe payment page. Stripe pays out to your bank, after its fee." : "Off. It's switched on from the server (a Stripe key), not here.", "")
+      + setRow("Apple Pay and cards", S.card ? "On. For students set to Apple Pay or card, requests carry a link to a secure Stripe payment page. Stripe pays out to your bank, after its fee." : "Not set up for your account yet.", "")
       + setRow("PayPal", "For students who pay by PayPal: your PayPal.me name, so requests carry a ready-made link.", `<input id="st-paypal" data-set="paypal" aria-label="Your PayPal.me name" value="${esc(st.paypal || "")}" placeholder="paypal.me/yourname" maxlength="60" autocomplete="off">${st.paypal && !paypalName() ? `<p class="err">That should look like paypal.me/yourname</p>` : ""}`)
       + (S.mail ? setRow("Your email", "So a student's reply to a payment request reaches you.", `<input id="st-replyTo" data-set="replyTo" type="email" aria-label="Your email" value="${esc(st.replyTo || "")}" placeholder="you@example.com" maxlength="200" autocomplete="off">`) : "")
-      + setRow("Wording", "Each student's rate, and how they pay, are set on that student's page.", `<div class="row"><label class="f">What the charge is for<input id="st-billWhat" data-set="billWhat" value="${esc(st.billWhat || "")}" placeholder="Mandarin class" maxlength="80"></label><label class="f">Currency symbol, if not $<input id="st-cur" data-set="cur" value="${esc(st.cur || "")}" placeholder="$" maxlength="4"></label></div>`)],
+      + setRow("What invoices say", "Each student's rate, and how they pay, are set on Money or on that student's page.", `<div class="row"><label class="f">What the charge is for<input id="st-billWhat" data-set="billWhat" value="${esc(st.billWhat || "")}" placeholder="Mandarin class" maxlength="80"></label><label class="f">Currency symbol, if not $<input id="st-cur" data-set="cur" value="${esc(st.cur || "")}" placeholder="$" maxlength="4"></label></div>`)],
     ["look", "Appearance", "look", 285, window.kewaiAccent ?
       setRow("Colour", window.kewaiNative ? "The logo and your widgets follow it. Students pick their own." : "The logo and the home-screen icon follow it. Students pick their own.", `<div class="actions">${kewaiAccent.list.map(a => `<button class="asw" data-act="app-accent" data-id="${a[0]}" aria-pressed="${kewaiAccent.get() === a[0]}" aria-label="${a[1]}" title="${a[1]}" style="--c:${a[2]}"></button>`).join("")}</div>`)
       + setRow("Light or dark", "", picks("app-theme", [["auto", "Match my device"], ["light", "Light"], ["dark", "Dark"]], v => kewaiAccent.theme() === v)) : ""],
@@ -1597,10 +1615,31 @@ function syncWidget(){
   kewaiNative.widget({ side: "tutor", write: S.ready ? toWrite().length : 0, classes: classes(0, 14).filter(c => !c.off && +c.end > now).sort((a, b) => a.start - b.start).slice(0, 12)
     .map(c => ({ at: +c.start, end: +c.end, title: c.s.name, sub: c.where === "person" ? (c.place || "In person") : "Online" })) });
 }
+// Half-typed text in the boxes that aren't saved as you type (a note to send, a reply) survives a redraw of the same page.
+// An action that sends the text empties its box first, so nothing sent comes back.
+// The browser's Back goes to the screen before, not out of the app: each screen is a step in its history.
+// A sheet, a student or a plan keeps its own mark in the address, one the tab links below don't react to.
+let navKey = null;
+const navNow = () => S.view + ":" + (S.view === "lesson" ? S.lessonId || "" : S.view === "student" || S.view === "plan" ? S.studentId || "" : "");
+function navMark(){ const k = navNow(); if (k === navKey) return;
+  const hash = "#" + ({ lesson: "sheet", student: "student", plan: "plan" }[S.view] || S.view);
+  try { if (navKey === null) history.replaceState({ k }, "", hash); else history.pushState({ k }, "", hash); } catch (e) {}
+  navKey = k; }
+window.addEventListener("popstate", ev => { const k = ev.state && ev.state.k; if (!k || !S.ready) return;
+  const i = k.indexOf(":"), v = k.slice(0, i), id = k.slice(i + 1); if (!VIEWS[v]) return;
+  if (v === "lesson") { if (!docs[id]) return; S.lessonId = id; }
+  if (v === "student" || v === "plan") { if (!docs[id]) return; S.studentId = id; }
+  S.view = v; S.confirm = null; S.undo = null; navKey = k; render(); window.scrollTo(0, 0); });
+const HELD = '#sx-title,#sx-text,#like-new,input[id^="rp-"]'; let heldAt = "";
 function render(){
   try { syncReminders(); } catch (e) {}
   try { syncWidget(); } catch (e) {}
-  try { draw(); }
+  const held = {}, at = S.view + "|" + (S.studentId || ""), rps = document.querySelectorAll('input[id^="rp-"]').length;
+  if (heldAt === at) [].forEach.call(document.querySelectorAll(HELD), el => { if (el.value) held[el.id] = el.value; });
+  heldAt = at;
+  try { draw(); const same = document.querySelectorAll('input[id^="rp-"]').length === rps;
+    Object.keys(held).forEach(id => { const el = document.getElementById(id); if (el && !el.value && (same || !/^rp-/.test(id))) el.value = held[id]; });
+    if (S.ready) navMark(); }
   catch (e) { try { console.error(e); } catch (x) {}
     const was = S.view; S.view = "today"; S.confirm = null; S.move = ""; S.addClass = false; S.sendPick = false;
     try { if (was === "today") throw e; draw(); toast("That page had a problem, so you're back on Home. Nothing was lost."); }
@@ -1647,7 +1686,8 @@ use("desktop").then(async d => {
 
 /* ---------- actions ---------- */
 const ACT = {
-  nav(id){ S.fileReady = null; S.undo = null; S.setOpen = ""; S.view = VIEWS[id] ? id : "new"; S.forDate = ""; S.err = ""; S.textOut = ""; S.justAdded = null; try { history.replaceState(null, "", "#" + S.view); } catch (e) {}
+  undo(){ const f = undoFn; undoFn = null; $("#toast").hidden = true; if (f) f(); },
+  nav(id){ S.fileReady = null; S.undo = null; S.setOpen = ""; S.view = VIEWS[id] ? id : "new"; S.forDate = ""; S.err = ""; S.textOut = ""; S.justAdded = null;
     // back from a sheet to the list: to the place it was left, not the top
     if (S.view === "sheets") showWho();
     if (S.view === "sheets" && S.sheetBack) { const y = S.sheetY || 0; S.sheetBack = false; window.scrollTo(0, 0); requestAnimationFrame(() => window.scrollTo(0, y)); } else { S.sheetBack = false; window.scrollTo(0, 0); } },
@@ -1662,7 +1702,7 @@ const ACT = {
   "quick-add"(){ addStudent(); return "norender"; },
   prep(id){ prep(id); return "norender"; },
   replan(){ const ask = S.revise.trim(); if (!ask) { S.err = "Say what should change first."; return; } replan(docs[S.lessonId], ask); return "norender"; },
-  "replan-all"(){ replan(docs[S.lessonId], ""); return "norender"; },
+  "replan-all"(){ S.confirm = null; replan(docs[S.lessonId], ""); return "norender"; },
   "plan-copy"(){ const text = planText(docs[S.lessonId]);
     try { navigator.clipboard.writeText(text).then(() => toast("Copied."), () => { S.textOut = text; render(); }); } catch (e) { S.textOut = text; return; }
     return "norender"; },
@@ -1671,7 +1711,9 @@ const ACT = {
   "prep-idea"(i){ const s = docs[S.studentId], l = s && lessonsOf(s.id).find(x => !x.prep), x = l && (l.nextIdeas || [])[+i]; if (x) S.prepTopic = x; },
   "sheet-for"(id){ S.forId = id; S.view = "new"; S.justAdded = null; S.focusBox = true; },
   "import-for"(id){ S.imp.forId = docs[id] && docs[id].example ? null : id; S.view = "import"; S.justAdded = null; },
-  student(id){ S.studentId = id; S.view = "student"; S.profileOpen = false; window.scrollTo(0, 0); },
+  student(id){ S.studentId = id; S.view = "student"; S.profileOpen = false; S.billEdit = ""; S.waysOpen = ""; window.scrollTo(0, 0); },
+  "bill-edit"(id){ S.billEdit = S.billEdit === id ? "" : id; if (!S.billEdit && !rateOf(docs[id] || {})) S.billEdit = ""; },
+  "ways-toggle"(id){ S.waysOpen = S.waysOpen === id ? "" : id; },
   "profile-toggle"(){ if (S.justAdded === S.studentId) { S.justAdded = null; S.profileOpen = false; } else S.profileOpen = !S.profileOpen; },
   for(id){ S.forId = id || null; },
   make(){ make(); return "norender"; },
@@ -1727,7 +1769,7 @@ const ACT = {
       (s.extras = s.extras || []).push({ id: newId("k"), date: nd, time: nt, mins: +slot.mins || 50, from: date, where: slot.where === "person" ? "person" : "online", place: (s.spots && s.spots[date]) || slot.place || "" });
     }
     save(sid); S.move = ""; S.moveAt = ""; S.openRow = ""; const [y2, m2, d2] = nd.split("-").map(Number);
-    toast(`Moved to ${DAYS[new Date(y2, m2 - 1, d2).getDay()]} ${d2} ${MONTHS[m2 - 1]}.`);
+    toast(`Moved to ${DAYS[new Date(y2, m2 - 1, d2).getDay()].slice(0, 3)} ${d2} ${MONTHS[m2 - 1]}, ${fmtTime(new Date(y2, m2 - 1, d2, +nt.slice(0, 2), +nt.slice(3, 5)))}. Other weeks are unchanged.`);
   },
   "class-add-for"(sid){ S.addClass = true; S.ac = null; S.move = ""; S.placeFor = ""; },
   "class-add"(){ S.addClass = !S.addClass; S.move = ""; S.placeFor = ""; S.ac = null; },
@@ -1757,7 +1799,8 @@ const ACT = {
   "money-paid"(id){ const i = id.indexOf(" "), s = docs[id.slice(0, i)], k = id.slice(i + 1), r = s && billedOf(s)[k]; if (!isObj(r) || r.skip) return; const m = Object.assign({}, s.billed); m[k] = Object.assign({}, r, { paid: today() }); s.billed = m; save(s.id); toast("Paid. It's under History."); },
   "money-unpaid"(id){ const i = id.indexOf(" "), s = docs[id.slice(0, i)], k = id.slice(i + 1), r = s && billedOf(s)[k]; if (!isObj(r)) return; const m = Object.assign({}, s.billed);
     if (r.paid) { const o = Object.assign({}, r); delete o.paid; m[k] = o; toast("Back under Waiting."); } else { delete m[k]; toast("Taken off. If the class was in the last six weeks it's back under To request."); } s.billed = m; save(s.id); },
-  "money-undo"(id){ const i = id.indexOf(" "), s = docs[id.slice(0, i)], k = id.slice(i + 1); if (!s || !own(billedOf(s), k)) return; const m = Object.assign({}, s.billed); delete m[k]; s.billed = m; save(s.id); toast("Taken off the waiting list."); },
+  "money-undo"(id){ const i = id.indexOf(" "), s = docs[id.slice(0, i)], k = id.slice(i + 1); if (!s || !own(billedOf(s), k)) return; const m = Object.assign({}, s.billed); const r = billedOf(s)[k]; delete m[k]; s.billed = m; save(s.id);
+    toast(isObj(r) && r.bank ? "Taken off the list. The Mercury invoice is still open: cancel it in Mercury too, or they can still pay it." : isObj(r) && r.mail ? "Taken off the list. The email already sent can't be taken back." : "Taken off the waiting list."); },
   "money-allpaid"(){ S.confirm = null; let n = 0; ledger().filter(x => !x.paid).forEach(x => { const m = Object.assign({}, x.s.billed); m[x.k] = Object.assign({}, x.r, { paid: today() }); x.s.billed = m; n++; }); students().forEach(s => { if (!s.example && isObj(s.billed)) save(s.id); }); toast(n + " marked paid."); },
   "money-who"(id){ S.mWho = id || ""; },
   "money-all"(){ S.mAll = true; },
@@ -1798,7 +1841,7 @@ const ACT = {
   "bill-mail"(key){ const c = billable().find(c => c.key === key); if (!c || S.mailing) return "norender"; S.mailing = key; render();
     const WHY = { paid: "That class is already paid by card.", no_card: "Card payments aren't switched on for kewai.", not_usd: "Card links are in US dollars only.", no_email: "Add their email first.", no_reply: "Add your own email in Settings first.", too_many: "That's the daily limit for emails. Try again tomorrow.", not_sent: "The email didn't go. Nothing was marked; try again.", no_class: "Save the class first, then try again.", no_rate: "Set their rate first.", signed_out: "You've been signed out. Sign in and try again." };
     const fin = (msg, mark) => { S.mailing = ""; if (mark) { const m = Object.assign({}, billedOf(c.s)); m[bkey(c)] = mark; c.s.billed = m; save(c.s.id); S.bill = ""; } toast(msg); render(); };
-    net("api/bill", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ student: c.s.id, date: c.date, time: pad2(c.start.getHours()) + ":" + pad2(c.start.getMinutes()), second: !!c.at2, xid: c.xid || "", day: today() }) })
+    settle(c.s.id).then(() => net("api/bill", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ student: c.s.id, date: c.date, time: pad2(c.start.getHours()) + ":" + pad2(c.start.getMinutes()), second: !!c.at2, xid: c.xid || "", day: today() }) }))
       .then(r => r.json().then(j => ({ r, j }), () => ({ r, j: {} })))
       .then(({ r, j }) => r.ok && j.ok ? fin(j.via === "mercury" ? "Invoice sent to " + j.to + " from Mercury." : "Emailed to " + j.to + ".", j.mark ? Object.assign({}, j.mark, { on: today() }) : { on: today(), amt: amountFor(c), how: howOf(c.s), mail: true })
         : r.status === 409 ? fin("That one was already sent.", { on: today(), amt: amountFor(c), how: howOf(c.s), mail: true }) : fin(j.error === "mercury" ? "Mercury didn't take the invoice" + (j.why ? ": " + j.why : "") + ". Nothing was marked." : WHY[j.error] || "Couldn't send it. Nothing was marked; try again."),
@@ -1823,7 +1866,7 @@ const ACT = {
   "bill-skip"(key){ return ACT["bill-done"](key, true); },
   "bill-undo"(key){ const c = billable().find(c => c.key === key); if (!c || !own(billedOf(c.s), bkey(c))) return; const m = Object.assign({}, c.s.billed); delete m[bkey(c)]; c.s.billed = m; save(c.s.id); toast("Back on the list."); },
   "inbox-open"(sid){ S.studentId = sid; S.view = "student"; window.scrollTo(0, 0); },
-  "note-reply"(i){ const el = document.getElementById("rp-" + i), text = ((el && el.value) || "").trim().slice(0, 1000); if (!text) { toast("Write your reply first."); return "norender"; }
+  "note-reply"(i){ const el = document.getElementById("rp-" + i), text = ((el && el.value) || "").trim().slice(0, 1000); if (!text) { toast("Write your reply first."); return "norender"; } el.value = "";
     if (setReply(i, { text, seen: true }) === false) return "norender"; toast("Reply sent. They'll see it on their side."); },
   "note-seen"(i){ if (setReply(i, { seen: true }) === false) return "norender"; toast("Marked as seen. They'll see that you read it."); },
   "notes-read"(){ const st = settings(), ids = unreadNotes(S.studentId).map(n => String(n.id).slice(0, 40));
@@ -1853,9 +1896,11 @@ const ACT = {
   "to-side"(){ const l = docs[S.lessonId], s = l && docs[l.studentId], P = portal(); if (!l || !s || !P) return "norender";
     const was = l.shared; if (!was) { l.shared = true; save(l.id); }
     const lead = was ? "" : `It's on ${s.name}'s side now. `;
-    const copy = info => { if (!info || !info.token) { toast(lead + `They have no link yet: open ${s.name} under Students to create one.`); return; }
+    // No link yet: it is made here, so sending a first sheet doesn't mean a trip to the student's page.
+    const copy = (info, made) => { if (!info || !info.token) { if (made) { toast(lead + `Their link couldn't be made just now. Try from ${s.name}'s page under Students.`); return; }
+        P.make(s.id).then(r => { S.portal[s.id] = Object.assign(S.portal[s.id] || {}, { token: r.token, code: r.code, slug: r.slug, err: "" }); copy(S.portal[s.id], true); render(); }, () => copy(null, true)); return; }
       const url = P.link(info.token, info.slug), shown = "their link";
-      (navigator.clipboard ? navigator.clipboard.writeText(url) : Promise.reject()).then(() => toast(lead + `Copied ${shown}. Paste it wherever you message them.`), () => toast(lead + `Copy their link from ${s.name}'s page under Students.`)); };
+      (navigator.clipboard ? navigator.clipboard.writeText(url) : Promise.reject()).then(() => toast(lead + (made ? `${s.name}'s link is made and copied. Paste it wherever you message them.` : `Copied ${shown}. Paste it wherever you message them.`)), () => toast(lead + (made ? "Their link is made. " : "") + `Copy their link from ${s.name}'s page under Students.`)); };
     const st = S.portal[s.id];
     if (st && st.token !== undefined && !st.err) copy(st);
     else P.get(s.id).then(r => { S.portal[s.id] = { token: r.token, code: r.code, slug: r.slug, own: tidyOwn(r.own) }; copy(S.portal[s.id]); }, () => toast(lead + "Their link couldn't be fetched just now."));
@@ -1870,6 +1915,7 @@ const ACT = {
       if (p.length >= 2 && /^[\u3400-\u9fff\uf900-\ufaff]+$/.test(p[0])) vocab.push({ hanzi: p[0], pinyin: p.length > 2 ? p[1] : "", meaning: p.slice(p.length > 2 ? 2 : 1).join(", "), note: "" }); else note.push(line); });
     const id = newId("l");
     docs[id] = { id, kind: "lesson", extra: true, shared: true, studentId: s.id, date: today(), rawNotes: "", review: Object.assign(emptyReview(), { title: title || "Something extra", note: note.join("\n").trim(), vocab }), check: [], nextIdeas: [], created: Date.now() };
+    $("#sx-text").value = ""; $("#sx-title").value = "";
     save(id); S.sent = s.id; toast(`Sent. It's on ${s.name || "their"}${s.name ? "'s" : ""} side now.`);
   },
   "send-more"(){
@@ -1887,7 +1933,9 @@ const ACT = {
   "class-skip"(key){ const [sid, date, x3] = key.split("|"), xid = x3 && x3[0] !== "@" ? x3 : "", s = docs[sid]; if (!s) return; S.placeFor = ""; S.move = "";
     if (xid) { const x = (s.extras || []).find(x => x.id === xid); s.extras = (s.extras || []).filter(x => x.id !== xid); save(sid); S.openRow = "";
       if (x) { const [y, m, d] = String(x.date).split("-").map(Number); S.undo = { sid, x, label: DAYS[new Date(y, m - 1, d).getDay()] + " " + d + " " + MONTHS[m - 1] }; } toast("Class removed."); return; }
-    toast((s.skips || []).indexOf(date) < 0 ? "Cancelled for that day only. Next week is unchanged." : "It's back on."); const k = s.skips || [], i = k.indexOf(date); if (i < 0) k.push(date); else k.splice(i, 1); const old = isoDay(new Date(Date.now() - 70 * 864e5)); s.skips = k.filter(d => d >= old); save(sid); },      // kept longer than billing looks back (45 days), so a cancelled class never comes back as one to charge
+    const k = s.skips || [], i = k.indexOf(date); if (i < 0) k.push(date); else k.splice(i, 1);
+    if (i < 0) toastUndo(date < isoDay(new Date()) ? "Marked as not happened. It won't be charged." : "Cancelled for that day only. Other weeks are unchanged.", () => { s.skips = (s.skips || []).filter(d => d !== date); save(sid); toast("It's back on."); });
+    else toast("It's back on."); const old = isoDay(new Date(Date.now() - 70 * 864e5)); s.skips = k.filter(d => d >= old); save(sid); },      // kept longer than billing looks back (45 days), so a cancelled class never comes back as one to charge
   "class-plan"(sid){ S.planFrom = S.view; S.studentId = sid; S.view = "plan"; S.prepTopic = ""; S.err = ""; window.scrollTo(0, 0); },
   "class-sheet"(key){ const [sid, date] = key.split("|"), s = docs[sid]; if (!s) return; const p = openPlan(s);
     S.forId = sid; S.forDate = date; S.box = p ? [s.name + (date === today() ? " today" : ""), p.review.title].concat(p.plan.words.map(w => w.hanzi)).filter(Boolean).join("\n") + "\n" : ""; S.view = "new"; S.focusBox = true; window.scrollTo(0, 0); },
@@ -1918,10 +1966,11 @@ const ACT = {
     S.focusPath = "review." + id + "." + (arr.length - 1) + "." + (k === "grammar" ? "pattern" : k === "practice" ? "prompt" : "hanzi");
     save(l.id); mountSheet(); return "norender";
   },
-  "del-row"(id){ const l = docs[S.lessonId], p = id.split("."), i = +p.pop(); p.reduce((t, x) => t[x], l.review).splice(i, 1); save(l.id); mountSheet(); return "norender"; },
+  "del-row"(id){ const l = docs[S.lessonId], p = id.split("."), i = +p.pop(), list = p.reduce((t, x) => t[x], l.review), was = list.splice(i, 1)[0]; save(l.id); mountSheet();
+    toastUndo("Removed" + (was && (was.hanzi || was.pattern) ? " " + String(was.hanzi || was.pattern).slice(0, 24) : "") + ".", () => { if (docs[l.id] !== l) return; list.splice(Math.min(i, list.length), 0, was); save(l.id); if (S.lessonId === l.id && $("#pv")) mountSheet(); }); return "norender"; },
   "clear-check"(){ const l = docs[S.lessonId]; l.check = []; save(l.id); },
   unlike(i){ const s = docs[S.studentId]; (s.likes || []).splice(+i, 1); save(s.id); },
-  "like-add"(){ const s = docs[S.studentId], el = document.getElementById("like-new"), v = scrub(el && el.value).slice(0, 300); if (!v) return "norender"; s.likes = (s.likes || []).concat(v).slice(-8); S.likeErr = ""; save(s.id); },
+  "like-add"(){ const s = docs[S.studentId], el = document.getElementById("like-new"), v = scrub(el && el.value).slice(0, 300); if (!v) return "norender"; el.value = ""; s.likes = (s.likes || []).concat(v).slice(-8); S.likeErr = ""; save(s.id); },
   forget(i){ const s = docs[S.studentId]; s.memory.splice(+i, 1); save(s.id); },
   accent(id){ settings().accent = id; save("settings"); },
   "close-text"(){ S.textOut = ""; },
@@ -1949,6 +1998,7 @@ const ACT = {
 };
 function fileReady(e){ S.fileReady = { name: e.filename, share: e.share }; render(); window.scrollTo(0, 0); }
 document.addEventListener("click", ev => {
+  if (ev.target.id === "toast" || (ev.target.parentNode && ev.target.parentNode.id === "toast" && ev.target.tagName !== "BUTTON")) { $("#toast").hidden = true; undoFn = null; return; }
   const t = tgt(ev), el = t && t.closest ? t.closest("[data-act]") : null;
   if (!(t && t.closest && t.closest("details.menu > summary"))) document.querySelectorAll("details.menu[open]").forEach(d => { d.open = false; });
   if (!el) { if (S.confirm) { S.confirm = null; render(); } return; }
@@ -1958,6 +2008,8 @@ document.addEventListener("click", ev => {
   if (res !== "keep") S.confirm = null;
   if (res !== "norender") render();
 });
+// A rate or an email typed on Money or Home changes what the rows above it say; they catch up once the field is left.
+document.addEventListener("change", ev => { const t = ev.target; if (t && t.hasAttribute && t.hasAttribute("data-bill") && (S.view === "money" || S.view === "today")) setTimeout(() => { if (!typing() && (S.view === "money" || S.view === "today")) render(); }, 350); });
 document.addEventListener("focusin", ev => { if (ev.target && ev.target.id === "plink") { try { ev.target.select(); } catch (e) {} } });   // the link is selected ready to copy
 document.addEventListener("change", ev => { if (ev.target.id === "ph") addPhotos([...ev.target.files]); if (ev.target.id === "lk") addLike([...ev.target.files]); if (ev.target.id === "iph") addImportFiles([...ev.target.files]); });
 document.addEventListener("paste", ev => {
@@ -2022,8 +2074,8 @@ document.addEventListener("input", ev => {
     const f = el.getAttribute("data-f"); x[f] = f === "day" || f === "mins" || f === "every" ? +el.value : f === "place" ? el.value.slice(0, 300) : el.value; if (f === "day" || (f === "every" && !okDay(x.since))) x.since = today(); if (f === "where") { const was = x.place || ""; x.place = x.alt || ""; x.alt = was; } save(s.id); noteZone();
     if (f === "where") render(); return; }
   if (el.hasAttribute("data-bill")) { const s = docs[el.getAttribute("data-sid")]; if (!s || s.example) return;
-    const f = el.getAttribute("data-bill"), b = s.bill = Object.assign({}, billOf(s));
-    if (f === "email") b.email = el.value.trim().slice(0, 200); else if (f === "rate") b.rate = el.value.replace(/[^0-9.,]/g, "").slice(0, 10); else if (f === "per") b.per = el.value === "hour" ? "hour" : "class"; else if (f === "how") b.how = own(HOWS, el.value) ? el.value : "invoice";
+    const f = el.getAttribute("data-bill"), b = s.bill = Object.assign({}, billOf(s)); if (S.view === "student") S.billEdit = s.id;
+    if (f === "email") b.email = el.value.trim().slice(0, 200); else if (f === "name") b.name = el.value.replace(/\s+/g, " ").slice(0, 200); else if (f === "rate") b.rate = el.value.replace(/[^0-9.,]/g, "").slice(0, 10); else if (f === "per") b.per = el.value === "hour" ? "hour" : "class"; else if (f === "how") b.how = own(HOWS, el.value) ? el.value : "invoice";
     if (!b.since && rateOf(s)) b.since = today();
     save(s.id); if (f === "per" || f === "how") render(); return; }
   if (el.hasAttribute("data-set")) { settings()[el.getAttribute("data-set")] = el.value; save("settings");

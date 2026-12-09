@@ -145,7 +145,7 @@ function handoutRuntime(root){
   if (kewaiSay.ok || kewaiSay.cloud) {
     sheet.querySelectorAll("[data-say]").forEach(function(el){
       var b = document.createElement("button"); b.type = "button"; b.className = "say"; b.setAttribute("aria-label", "Listen");
-      b.innerHTML = '<svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true"><path d="M3 7.5h3l4-3.5v12l-4-3.5H3z" fill="currentColor"/><path d="M13 7a4 4 0 0 1 0 6M15 4.5a7.5 7.5 0 0 1 0 11" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>';
+      b.innerHTML = '<svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M3 7.5h3l4-3.5v12l-4-3.5H3z" fill="currentColor"/><path d="M13 7a4 4 0 0 1 0 6M15 4.5a7.5 7.5 0 0 1 0 11" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>';
       b.addEventListener("click", function(){ var row = el.closest && el.closest("tr[data-p]"); say(el.getAttribute("data-say"), row ? row.getAttribute("data-p") : ""); });
       el.appendChild(b);
     });
@@ -190,7 +190,7 @@ var SHEET_CSS = `
 .sheet .top{border-bottom:2px solid var(--ac);padding-bottom:14px}
 .sheet .tools{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
 .sheet button{font:inherit;color:inherit;cursor:pointer}
-.sheet .tools button,.sheet .cnav button{border:1px solid var(--line);background:#fff;border-radius:99px;padding:4px 12px;font-size:13.5px}
+.sheet .tools button,.sheet .cnav button{border:1px solid var(--line);background:#fff;border-radius:99px;padding:8px 14px;font-size:14.5px}
 .sheet .note{margin-top:20px;font-size:17px;white-space:pre-line}
 .sheet section{margin-top:30px}
 .sheet h2{font-size:15px;font-weight:600;color:var(--ac);display:flex;gap:10px;align-items:baseline;margin-bottom:8px}
@@ -200,7 +200,7 @@ var SHEET_CSS = `
 .sheet td.w{font-size:26px;line-height:1.2;white-space:nowrap}
 .sheet td.p{color:var(--ac);white-space:nowrap}
 .sheet .wn{display:block;color:var(--mut);font-size:14px}
-.sheet .say{border:0;background:none;color:var(--mut);padding:2px 6px;margin-left:4px;vertical-align:middle}
+.sheet .say{border:0;background:none;color:var(--ac);padding:11px 10px;margin:-11px 0 -11px 2px;vertical-align:middle;line-height:0}
 .sheet .say:hover{color:var(--ac)}
 .sheet .lines{display:flex;flex-direction:column;gap:14px}
 .sheet .ln{position:relative}
@@ -237,11 +237,18 @@ var SHEET_CSS = `
 .sheet .card{border:1px solid var(--line);border-radius:8px;background:#fff;min-height:220px;display:flex;flex-direction:column;gap:6px;align-items:center;justify-content:center;padding:16px}
 .sheet .ch{font:56px/1.1 "Kaiti SC","Kaiti TC","STKaiti","KaiTi","BiauKai","DFKai-SB","Songti SC","SimSun",serif}
 .sheet .cp{color:var(--ac);min-height:1.5em;font-size:20px}
-.sheet .cwrap{position:relative}.sheet .cwrap .card{width:100%}
+.sheet .cwrap{position:relative}.sheet .cwrap .card{width:100%;padding-top:58px;padding-bottom:30px}
 .sheet .csay{position:absolute;top:10px;right:10px;width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:#fff;color:var(--ac);display:grid;place-items:center}
 .sheet .csay[hidden]{display:none}
 .sheet .cm.dim{color:var(--mut);font-size:14px}
 .sheet .cnav{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
-@media (max-width:520px){.sheet{padding:26px 18px 40px}.sheet td.w{font-size:22px;white-space:normal}.sheet td.p{white-space:normal}}
+@media (max-width:520px){.sheet{padding:26px 18px 40px}}
+/* On a phone a word row is two lines: the word and its pinyin, then the meaning. Three squeezed columns broke words in the middle. */
+@media (max-width:520px){.sheet tr[data-w]{display:grid;grid-template-columns:fit-content(72%) 1fr auto;column-gap:12px;align-items:baseline;border-top:1px solid var(--line);padding:9px 0}
+.sheet tr[data-w] td{border-top:0;padding:0;min-width:0}
+.sheet tr[data-w] td.w{font-size:24px;white-space:normal;word-break:keep-all;overflow-wrap:anywhere}
+.sheet tr[data-w] td.p{white-space:normal;overflow-wrap:anywhere}
+.sheet tr[data-w] td.m{grid-column:1/-1;grid-row:2;padding-top:2px}
+.sheet tr[data-w] td.r{grid-column:3;grid-row:1}}
 @media print{.sheet{padding:0;max-width:none}.sheet .tools,.sheet .say,.sheet .cards{display:none!important}.sheet section{break-inside:avoid-page}.sheet.no-py .py,.sheet.no-py td.p,.sheet.no-en .en,.sheet.no-en td.m{visibility:visible}}
 `;

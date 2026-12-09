@@ -352,7 +352,7 @@ label.f{font-size:12.5px}
 .menu .pop{position:absolute;right:0;top:calc(100% + 6px);z-index:30;min-width:236px;background:var(--surface);border-radius:9px;box-shadow:var(--pop);padding:4px;display:flex;flex-direction:column}
 .menu .pop button{display:flex;align-items:center;gap:10px;border:0;background:none;text-align:left;padding:7px 10px;border-radius:6px;font-size:13px;font-weight:500;color:var(--ink)}
 .menu .pop button:hover,.menu .pop button:focus-visible{background:var(--soft);outline:none}
-.menu .pop small{margin-left:auto;color:var(--muted);font-size:12px;font-weight:400}
+.menu .pop small{margin-left:auto;color:var(--muted);font-size:12px;font-weight:400;white-space:nowrap;text-align:right}
 .menu .pop hr{border:0;border-top:1px solid var(--line);margin:4px 2px}
 
 #sheetrows{display:flex;flex-direction:column;gap:20px}
@@ -434,7 +434,7 @@ label.f{font-size:12.5px}
 .mrow{display:grid;grid-template-columns:minmax(90px,1fr) 170px 90px minmax(150px,1.5fr);gap:8px;align-items:center}
 .mrow>*{min-width:0;width:100%}.mrow b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mrow.mh{color:var(--muted);font-size:13px}
 .art{display:flex;align-items:center;gap:2px}.art .arh{flex:1;min-width:0;width:auto}
-.ard{flex:none;width:38px;height:38px;border:0;background:none;border-radius:8px;color:var(--muted);display:inline-flex;align-items:center;justify-content:center}.ard:hover{color:var(--pen);background:var(--rule)}.ard svg.i{width:17px;height:17px;stroke-width:1.15}
+.ard{flex:none;width:40px;height:40px;margin-left:8px;border:0;background:none;border-radius:8px;color:var(--muted);display:inline-flex;align-items:center;justify-content:center}.ard:hover{color:var(--pen);background:var(--rule)}.ard svg.i{width:17px;height:17px;stroke-width:1.15}
 .ar .mv{padding:0 0 12px 56px}
 .btn.warn{color:var(--pen)}
 .sug{display:flex;flex-direction:column;flex:1 1 100%;border:1px solid var(--line);border-radius:10px;background:var(--surface);overflow:hidden;margin-top:-4px}
@@ -478,7 +478,10 @@ input[type=date]::-webkit-date-and-time-value,input[type=time]::-webkit-date-and
 .need{display:flex;gap:6px 12px;align-items:center;flex-wrap:wrap;padding:10px 0;border-top:1px solid var(--rule)}
 .need:first-child{border-top:0;padding-top:0}.need:last-child{padding-bottom:0}
 .need>span:first-child{flex:1 1 220px;min-width:0;overflow-wrap:anywhere}
-.need .acts{display:flex;gap:6px;margin-left:auto}
+.need .acts{display:flex;gap:6px;margin-left:auto;flex-wrap:wrap}
+#toast{cursor:pointer}#toast:not([hidden]):has(button){display:flex;gap:14px;align-items:center}
+#toast button{border:0;background:none;color:inherit;font:inherit;font-weight:700;text-decoration:underline;text-underline-offset:3px;padding:6px 2px;min-height:30px}
+#unsaved{display:none}
 .navi .dot{width:9px;height:9px;border-radius:50%;background:var(--pen);flex:none;box-shadow:0 0 0 2px var(--side)}
 .banner.newnotes{align-items:flex-start;border:1.5px solid var(--pen)}
 .banner.newnotes>div:first-child{flex:1;min-width:220px;display:flex;flex-direction:column;gap:8px}
@@ -535,6 +538,9 @@ details.setup[open]>summary{margin-bottom:10px}
   .tmeta{order:10;flex:1 1 100%;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin:2px -12px 0;padding:0 12px 2px}
   .tmeta::-webkit-scrollbar{display:none}
   .tmeta>*{flex:none}
+  /* The class date decides which class a sheet belongs to, so it comes first; the row fades at the edge to show there is more. */
+  .tmeta #f-date{order:-1}
+  .tmeta{-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 34px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 34px),transparent);padding-right:34px}
   .tmeta select.mini,.tmeta input.mini{height:32px;background:var(--soft);border-radius:8px}
   .padbar .kbd{display:none}
   .padbar>.btn.primary{flex:1 1 100%;height:42px}
@@ -542,6 +548,9 @@ details.setup[open]>summary{margin-bottom:10px}
   .menu .pop button{padding:11px 12px;font-size:14px}
   .card{padding:16px}
   #toast{bottom:calc(env(safe-area-inset-bottom, 0px) + 76px)}
+  #unsaved:not([hidden]){display:block;position:fixed;left:0;right:0;bottom:calc(env(safe-area-inset-bottom, 0px) + 60px);z-index:40;background:var(--pen-soft);color:var(--pen);font-size:13.5px;font-weight:500;padding:8px 16px;text-align:center;border-top:1px solid var(--line)}
+  .ph>.grow{min-width:0}
+  .menu .pop{max-width:calc(100vw - 24px)}
   .ph .who{flex:1 1 100%}
   .ph .who>div{min-width:0}
   .ph .who~.btn{flex:1 1 0;justify-content:center;white-space:nowrap}
@@ -562,11 +571,13 @@ details.setup[open]>summary{margin-bottom:10px}
   .mv{padding-left:84px}
   .next b{font-size:18px}
 }
+@media (max-width:360px){.ph h1{text-wrap:wrap!important;font-size:20px}.menu .pop{position:fixed;left:12px;right:12px;min-width:0}}
 </style>
 </head>
 <body>
 <div id="app"></div>
 <div id="toast" hidden role="status"></div>
+<div id="unsaved" hidden role="alert"></div>
 
 <script src="sheet.js"></script>
 <script src="native.js"></script>
