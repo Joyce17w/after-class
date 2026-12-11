@@ -30,6 +30,8 @@ run "the Sheets page"                      node tools/tests/sheets-test.js
 run "the Money page"                       node tools/tests/money-test.js
 run "the words of a payment email"         node tools/tests/words-test.js
 run "Mercury, answered by a stand-in bank" node tools/tests/mercury-test.js
+run "PayPal, answered by a stand-in PayPal" node tools/tests/paypal-test.js
+run "PayPal requests on the Money page" node tools/tests/paypal-ui-test.js
 run "files on a phone"                     node tools/tests/share-test.js
 run "leaving the app while a sheet is written" node tools/tests/away-test.js
 for who in tutor md mc; do run "random tapping as $who" node tools/tests/monkey-run.js $who 600 71 72; done

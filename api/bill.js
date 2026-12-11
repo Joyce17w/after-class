@@ -1,7 +1,9 @@
 // Emails a payment request to a student when the tutor presses the button. Tutor only; never in the demo.
-// GET                                   ->  { on, mercury }   whether emailing, and Mercury invoices, are set up on this server
-// GET ?paid=1                           ->  { paid }  invoiced classes Mercury says are paid, by "<student>|<class>"
-// A student who is invoiced gets a real Mercury invoice when Mercury is connected (see _mercury.js); otherwise a plain email.
+// GET                                   ->  { on, mercury, paypal }   whether emailing, Mercury invoices and PayPal requests are set up on this server
+// GET ?paid=1                           ->  { paid }  requested classes Mercury or PayPal says are paid, by "<student>|<class>"
+// A student who is invoiced gets a real Mercury invoice when Mercury is connected (see _mercury.js); one who pays by PayPal
+// gets a real PayPal payment request when PayPal is connected (see _paypal.js); otherwise a plain email.
+// POST { ..., cancel: true }            ->  { ok, cancelled | paid | none }   takes back a PayPal request, in PayPal too
 // POST { student, date, time, xid }     ->  { ok, to, amount }
 // POST { ..., remind: true }            ->  { ok, to, amount }   a reminder for a class already requested and not yet paid: once a day at most
 // It works only when MAIL_KEY (a coss.com key with sending access only, which can do nothing but send email) and MAIL_FROM (the address it sends from) are set.
@@ -12,6 +14,7 @@ const { db, send, guard, live, isDemo } = require("./_lib");
 
 const { findCharge, EMAIL, stripeOn, usd, issueLink } = require("./_bill");
 const merc = require("./_mercury");
+const paypal = require("./_paypal");
 const { compose } = require("./_words");
 const PER_DAY = 40;
 // Local testing only: MAIL_FAKE=1 pretends every email went, and is ignored on Vercel.
@@ -23,13 +26,24 @@ module.exports = async (req, res) => {
   try {
     const pool = await db(req);
     if (!(await live(pool, req))) return send(res, 401, { error: "signed_out" });
-    const real = !isDemo(req) && !pool.demo, ready = on() && real, bank = merc.mercuryOn() && real;
-    if (req.method === "GET") { if (req.query && req.query.check) return send(res, 200, real ? await merc.check() : {});
-      if (req.query && req.query.paid) return send(res, 200, { paid: bank ? await merc.paid(pool, me) : {} }); return send(res, 200, { on: ready, mercury: bank }); }
+    const real = !isDemo(req) && !pool.demo, ready = on() && real, bank = merc.mercuryOn() && real, ppOn = paypal.paypalOn() && real;
+    if (req.method === "GET") { if (req.query && req.query.check) return send(res, 200, real ? (req.query.check === "paypal" ? await paypal.check() : await merc.check()) : {});
+      if (req.query && req.query.paid) { const out = {};
+        // One side being unreachable doesn't hide what the other says.
+        if (bank) Object.assign(out, await merc.paid(pool, me).catch(() => ({})));
+        if (ppOn) Object.assign(out, await paypal.paid(pool, me).catch(() => ({})));
+        return send(res, 200, { paid: out }); }
+      return send(res, 200, { on: ready, mercury: bank, paypal: ppOn }); }
     if (req.method !== "POST") return send(res, 405, { error: "method" });
-    if (!ready && !bank) return send(res, 503, { error: "not_set_up" });
+    if (!ready && !bank && !ppOn) return send(res, 503, { error: "not_set_up" });
 
     const c = await findCharge(pool, me, req.body), { s, st, bill, sid, key, amount, mins } = c;
+    // Taking back a PayPal request cancels it in PayPal, whatever the student's details say now.
+    if (req.body && req.body.cancel === true) {
+      if (!ppOn) return send(res, 400, { error: "not_paypal" });
+      try { const r = await paypal.cancel(pool, me, sid, key); return send(res, 200, Object.assign({ ok: true }, r)); }
+      catch (e) { if (e.paypal) return send(res, 502, { error: "paypal", why: String(e.why || "").slice(0, 160) }); throw e; }
+    }
     const to = String(bill.email || "").trim(), reply = String(st.replyTo || "").trim();
     const how = ["paypal", "other", "card", "cash"].indexOf(bill.how) >= 0 ? bill.how : "invoice", remind = !!(req.body && req.body.remind === true);
     if (how === "cash") return send(res, 400, { error: "not_by_email" });
@@ -37,9 +51,12 @@ module.exports = async (req, res) => {
     if (!EMAIL.test(to)) return send(res, 400, { error: "no_email" });
     // An invoiced student gets a Mercury invoice, written and emailed by Mercury, when it is connected. A reminder is still an email from kewai.
     const viaBank = bank && how === "invoice" && !remind;
-    if (viaBank && !usd(st)) return send(res, 400, { error: "not_usd" });
-    if (!viaBank && !ready) return send(res, 503, { error: "not_set_up" });
-    if (!viaBank && !EMAIL.test(reply)) return send(res, 400, { error: "no_reply" });
+    // A PayPal student gets a request from PayPal itself. A reminder goes through PayPal too when PayPal sent the request.
+    const had = ppOn && how === "paypal" ? await paypal.sent(pool, me, sid, key) : null;
+    const viaPayPal = ppOn && how === "paypal" && (!remind || !!had);
+    if ((viaBank || viaPayPal) && !usd(st)) return send(res, 400, { error: "not_usd" });
+    if (!viaBank && !viaPayPal && !ready) return send(res, 503, { error: "not_set_up" });
+    if (!viaBank && !viaPayPal && !EMAIL.test(reply)) return send(res, 400, { error: "no_reply" });
     // For Apple Pay and card, the link to Stripe's payment page is made before anything is claimed or sent.
     const card = how === "card" ? await issueLink(pool, me, c) : null;
     // "Today" is the tutor's own day when the app says which it is (and it is within a day of the server's), so that
@@ -48,7 +65,7 @@ module.exports = async (req, res) => {
     const day = /^\d{4}-\d{2}-\d{2}$/.test(theirs) && Math.abs(Date.parse(theirs) - Date.parse(utc)) <= 864e5 ? theirs : utc;
 
     // Claim the class before sending, in one step, so two taps or two devices can never send it twice.
-    const mark = Object.assign({ on: day, amt: amount, how, mail: true }, viaBank ? { bank: true } : {});
+    const mark = Object.assign({ on: day, amt: amount, how, mail: true }, viaBank ? { bank: true } : {}, viaPayPal ? { pp: true } : {});
     // A reminder needs a request that is still waiting, and goes once a day at most.
     const claim = remind ? await pool.query(
       "update docs set data = jsonb_set(data, array['billed', $3::text, 'reminded'], to_jsonb($4::text)), updated_at = now() where owner = $1 and id = $2 and (data->'billed') ? $3::text and data->'billed'->$3::text->>'skip' is null and data->'billed'->$3::text->>'paid' is null and coalesce(data->'billed'->$3::text->>'reminded', '') <> $4 returning id",
@@ -58,6 +75,12 @@ module.exports = async (req, res) => {
     if (!claim.rowCount) return send(res, 409, { error: remind ? "reminded" : "already" });
     const undo = () => pool.query("update docs set data = data #- " + (remind ? "array['billed', $3::text, 'reminded']" : "array['billed', $3::text]") + ", updated_at = now() where owner = $1 and id = $2", [me, sid, key]).catch(() => {});
 
+    if (viaPayPal) {
+      try { if (remind) await paypal.remind(pool, me, sid, key); else await paypal.request(pool, me, c, to, day); }
+      // A request an earlier try already got through is found by its number in _paypal.js and counts as sent.
+      catch (e) { await undo(); if (e.paypal) return send(res, 502, { error: "paypal", why: String(e.why || "").slice(0, 160) }); throw e; }
+      return send(res, 200, remind ? { ok: true, to, amount, reminded: day, via: "paypal" } : { ok: true, to, amount, mark, via: "paypal" });
+    }
     if (viaBank) {
       try { await merc.invoice(pool, me, c, to, day); }
       // An invoice an earlier try already got through is found by its number in _mercury.js and counts as sent.
