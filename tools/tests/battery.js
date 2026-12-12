@@ -58,7 +58,7 @@ async function call(j, method, path, body, headers) {
   r = await call(A, "PUT", "/api/student?doc=duo", { data: { entries: [{ id: "d1", date: "2026-12-01", streak: "9e99", xp: -5, img: "https://evil.example/x.png" }, { id: "d2", streak: 3, img: "javascript:alert(1)" }] } }); ok("check-ins cleaned", r.s === 200, r.s);
   r = await call(A, "GET", "/api/student"); { const o = r.j.own, n = o.notes.items, e = o.duo.entries;
     ok("stored notes hold only clean entries", n.length === 1 && n[0].kind === "q" && n[0].date === "" && Object.keys(n[0]).sort().join() === "date,id,kind,sheet,text,title", n);
-    ok("stored prefs hold only known cards", JSON.stringify(o.prefs) === '{"order":["duo"],"hidden":[],"replySeen":0}', o.prefs);
+    ok("stored prefs hold only known cards", JSON.stringify(o.prefs) === '{"order":["duo"],"hidden":[],"talkSeen":0,"replySeen":0}', o.prefs);
     ok("stored check-ins hold no outside pictures or wild numbers", e.length === 2 && e.every((x) => x.img === "") && e[0].streak === 100000 && e[0].xp === 0, e); }
   r = await call(A, "PUT", "/api/student?doc=cards", "{not json"); ok("broken JSON refused", r.s === 400, r.s);
   r = await call(A, "PUT", "/api/student?doc=cards", [1, 2]); ok("array body refused", r.s === 400, r.s);

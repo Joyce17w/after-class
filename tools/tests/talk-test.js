@@ -92,10 +92,38 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   ok("an empty message is refused", empty.status() === 400, empty.status());
   const nobody = await ctx.request.post(B + "/api/talk", { data: { student: "nope", text: "hi" }, headers: H });
   ok("a student who doesn't exist is refused", nobody.status() === 404, nobody.status());
-  const ruiR = await (await ctx.request.post(B + "/api/talk", { data: { student: "md", text: "hello" }, headers: H })).json();
-  ok("with no email, it's kept but not sent, and says why", ruiR.ok && ruiR.mailed === false && ruiR.why === "no_email", ruiR);
-  await p.goto(B + "/?student=md"); await p.waitForSelector("#talk"); await p.waitForTimeout(800);
-  ok("a student with no email: the box says to add one, and Send is off", /Add .* email under Getting paid/.test(await text("#talk")) && await p.isDisabled('[data-act="talk-send"]'), await text("#talk"));
+  // a student with neither an email nor a page: nowhere to reach them
+  await put("tk-none", { id: "tk-none", kind: "student", name: "Nobody Yet", bill: { how: "cash" } });
+  const noneR = await (await ctx.request.post(B + "/api/talk", { data: { student: "tk-none", text: "hello" }, headers: H })).json();
+  ok("with no email and no page, it's kept but not sent, and says why", noneR.ok && noneR.mailed === false && noneR.page === false && noneR.why === "no_email", noneR);
+  await p.goto(B + "/?student=tk-none"); await p.waitForSelector("#talk"); await p.waitForTimeout(800);
+  ok("no email and no page: the box says how to reach them, and Send is off", /add their email under Getting paid, or make their page/.test(await text("#talk")) && await p.isDisabled('[data-act="talk-send"]'), await text("#talk"));
+  await ctx.request.delete(B + "/api/docs?id=tk-none", { data: {}, headers: H });
+
+  // ---- a student with a page but no email (like Bill): messages go to their page, and they answer there
+  await put("tk-page", { id: "tk-page", kind: "student", name: "Page Only", level: "hsk1", script: "simplified", pinyin: "all", lang: "English", about: "", memory: [], bill: { how: "cash" } });
+  const link0 = await (await ctx.request.post(B + "/api/invite?student=tk-page", { data: {}, headers: H })).json();
+  await p.goto(B + "/?student=tk-page"); await p.waitForSelector("#talk"); await p.waitForTimeout(900);
+  ok("page but no email: the box says it shows on their page, and Send is on", /Shows on Page Only's page, since there's no email/.test(await text("#talk")) && !(await p.isDisabled('[data-act="talk-send"]')), await text("#talk"));
+  await p.fill("#tk-text", "Hi! Class is at 4:10 on Thursday."); await p.click('[data-act="talk-send"]'); await p.waitForTimeout(700);
+  ok("sending says it's on their page", /It's on Page Only's page/.test(await toast()), await text("#toast"));
+  ok("nothing was emailed for them", !(await outbox()).some((m) => /Class is at 4:10/.test(m.text || "")));
+  const sc = await br.newContext({ viewport: { width: 390, height: 844 } }), sp = await sc.newPage(); sp.on("pageerror", (e) => errs.push("student: " + e.message));
+  const stext = async (sel) => sp.evaluate((q) => { const e = document.querySelector(q); return e ? e.innerText : ""; }, sel);
+  await sp.goto(B + "/" + link0.slug + "#" + link0.token); await sp.waitForSelector("#talk", { timeout: 8000 }).catch(() => {}); await sp.waitForTimeout(600);
+  ok("their page shows the message, marked new", /New message from your tutor/.test(await stext("#talk")) && /Class is at 4:10/.test(await stext("#talk")), await stext("main").then((t) => t.slice(0, 300)));
+  ok("it's signed with the tutor's name", /Chunyu, /.test(await stext("#talk .talk")), await stext("#talk"));
+  await sp.fill("#t-text", "Great, see you then. Is cash OK?"); await sp.click('[data-act="talk-send"]'); await sp.waitForTimeout(800);
+  ok("they're told it was sent, and it shows as theirs", /Sent\. Your tutor will see it/.test(await sp.evaluate(() => document.querySelector("#toast").innerText)) && /You, /.test(await stext("#talk .talk")) && /Is cash OK/.test(await stext("#talk .talk")));
+  const thp = await (await ctx.request.get(B + "/api/talk?all=1")).json();
+  ok("the tutor has it as unread", thp.threads["tk-page"] && thp.threads["tk-page"].unread === 1 && /Is cash OK/.test(thp.threads["tk-page"].last.text), thp.threads["tk-page"]);
+  await sp.waitForTimeout(1200); await sp.reload(); await sp.waitForSelector("#talk"); await sp.waitForTimeout(500);
+  ok("once read, the message isn't marked new again", /^Messages/.test(await stext("#talk h2")), await stext("#talk h2"));
+  const asTutor = await ctx.request.put(B + "/api/student?doc=talk&as=tk-page", { data: { text: "pretending" }, headers: H });
+  ok("the tutor viewing their page can't send as them", asTutor.status() === 403, asTutor.status());
+  const anonPut = await fetch(B + "/api/student?doc=talk", { method: "PUT", headers: { "Content-Type": "application/json", Origin: B }, body: JSON.stringify({ text: "hi" }) });
+  ok("nobody signed out can send from a page", anonPut.status === 401, anonPut.status);
+  await sc.close(); await ctx.request.delete(B + "/api/docs?id=tk-page", { data: {}, headers: H });
   // wrong keys are counted per address
   let blocked = false; for (let i = 0; i < 25 && !blocked; i++) { const x = await anon({ key: "y".repeat(22) + i }); if (x.s === 429) blocked = true; }
   ok("many wrong keys from one place are slowed down", blocked);

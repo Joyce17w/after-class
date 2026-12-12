@@ -387,6 +387,7 @@ function vToday() {
   if (dl) h += `<div class="box"><h2>Duolingo</h2>${duoFigs(dl)}</div>`;
   else h += `<div class="box"><h2>Use Duolingo too?</h2><p class="mut">Connect it and your streak shows up here.</p><div><button class="btn plain" data-act="tab" data-id="mine">Connect Duolingo</button></div></div>`;
   C.duo = h;
+  C.talk = talkBox();
   if (cs.length) { const full = cs.filter((c) => c.m), from = full.length ? full : cs, w = from[Math.floor(startOfDay() / 864e5) % from.length];
     C.word = `<div class="box"><p class="small mut">Word of the day</p><p class="zh" lang="zh" style="font-size:54px;line-height:1.15">${esc(w.h)}</p><p><span style="color:var(--red)">${esc(w.p)}</span> ${esc(w.m)}</p>${canSay ? `<div><button class="say" data-act="say-word" data-id="${esc(w.say || w.h)}">Listen</button></div>` : ""}</div>`; }
   const P = homePrefs(), nr = D.admin ? [] : newReplies();
@@ -398,7 +399,7 @@ function vToday() {
         <div class="ht"><p class="small mut">Your first word${nz ? "" : `: <span style="color:var(--red)">${esc(py)}</span>`}, welcome</p><h1>${who ? "Welcome, " + esc(who) : "Welcome"}</h1>
           <p>This is your own page${D.tutor.brand ? " from " + esc(D.tutor.brand) : " for Mandarin"}. After each class, your sheet and new words land here, ready to pick up where we left off.</p>
           ${canSay ? `<div><button class="say" data-act="say-word" data-id="欢迎">Listen</button></div>` : ""}</div></div>
-      <div class="stack${C.class ? " home first" : ""}">${C.class || ""}
+      <div class="stack${C.class ? " home first" : ""}">${C.class || ""}${C.talk}
         <div class="box"><h2>How it works</h2>
           <div class="step">${n("一", 1)}<div><b>After each class, a review sheet</b><p class="mut">The words, sentences and notes from that lesson, under Sheets.</p></div></div>
           <div class="step">${n("二", 2)}<div><b>A few minutes of practice a day</b><p class="mut">Words from your sheets come back here just before you'd forget them.</p></div></div>
@@ -458,7 +459,20 @@ function syncWidget() {
 // What the tutor said back to one of the student's notes.
 const replyHtml = (n) => { const r = D.replies[String(n.id).slice(0, 40)]; return !r ? "" : r.text ? `<p class="reply"><b>Your tutor:</b> ${esc(r.text)}</p>` : r.seen ? `<p class="reply mut small">Seen by your tutor</p>` : ""; };
 const newReplies = () => D.own.notes.items.filter((n) => { const r = D.replies[String(n.id).slice(0, 40)]; return r && r.text && r.at > (D.own.prefs.replySeen || 0); });
-const HOME = { due: "Today's session", class: "Next class", week: "My week", latest: "Latest from class", word: "Word of the day", duo: "Duolingo" };
+const HOME = { talk: "Messages", due: "Today's session", class: "Next class", week: "My week", latest: "Latest from class", word: "Word of the day", duo: "Duolingo" };
+// Messages with the tutor (api/_talk.js). In the thread "me" is the tutor and "them" this student.
+const talkItems = () => (Array.isArray(D.talk) ? D.talk : []).filter((x) => x && typeof x === "object" && typeof x.text === "string");
+const talkNew = () => talkItems().filter((x) => x.by === "me" && (Number(x.at) || 0) > (Number(D.own.prefs.talkSeen) || 0));
+function talkBox() {
+  const items = talkItems(), fresh = talkNew(), shown = S.talkAll ? items : items.slice(-4), tut = D.tutor.name || "Your tutor";
+  const at = (ms) => { const d = new Date(ms); return isNaN(d) ? "" : when(ms) + ", " + d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }); };
+  setTimeout(() => { const l = document.querySelector("#talk .talk"); if (l && !S.talkAll) l.scrollTop = l.scrollHeight; }, 0);      // newest in view
+  if (fresh.length && !D.admin) setTimeout(() => { D.own.prefs.talkSeen = Math.max(...items.map((x) => Number(x.at) || 0)); const P = homePrefs(); D.own.prefs.order = P.order; D.own.prefs.hidden = P.hidden; keep("prefs", true); }, 1500);
+  return `<div class="box${fresh.length ? " said" : ""}" id="talk"><h2>${fresh.length ? "New message from your tutor" : "Messages"}</h2>
+    ${items.length ? `${items.length > shown.length ? `<div><button class="back" data-act="talk-all">Show ${items.length - shown.length} earlier</button></div>` : ""}<div class="talk">${shown.map((x) => `<div class="tm ${x.by === "me" ? "them" : "me"}"><div class="tb">${esc(x.text)}</div><div class="tw">${x.by === "me" ? esc(tut) : "You"}${at(x.at) ? ", " + esc(at(x.at)) : ""}</div></div>`).join("")}</div>`
+      : `<p class="mut">Questions about classes, times or paying? Write to ${esc(D.tutor.name || "your tutor")} here.</p>`}
+    ${D.admin ? `<p class="small mut">What they write here comes to you in kewai.</p>` : `<textarea id="t-text" rows="2" maxlength="4000" aria-label="Message to your tutor" placeholder="Write to your tutor"></textarea><div style="margin-top:8px"><button class="btn plain" data-act="talk-send"${S.talking ? " disabled" : ""}>${S.talking ? "Sending…" : "Send"}</button></div>`}</div>`;
+}
 function homePrefs() {
   const p = D.own.prefs, keys = Object.keys(HOME);
   const has = (k) => typeof k === "string" && Object.prototype.hasOwnProperty.call(HOME, k);
@@ -981,6 +995,14 @@ const ACT = {
   "words-toggle"() { S.wordsOpen = !S.wordsOpen; return "keep"; },
   "words-wipe-ask"() { S.wipeAsk = !S.wipeAsk; },
   "words-wipe"() { const n = D.own.cards.items.length; D.own.cards.items = []; S.wipeAsk = false; S.wordsOpen = false; keep("cards", true); toast("Removed " + WORDS(n) + "."); },
+  "talk-all"() { S.talkAll = true; return "keep"; },
+  "talk-send"() { const el = $("#t-text"), text = ((el && el.value) || "").trim().slice(0, 4000); if (!text) { toast("Write something first."); return false; } if (S.talking) return false;
+    S.talking = true; render("keep");
+    call("PUT", ME + (ME.indexOf("?") < 0 ? "?" : "&") + "doc=talk", { text }).then((r) => r.json().catch(() => ({})).then((j) => ({ r, j }))).then(({ r, j }) => { S.talking = false;
+      if (r.ok && j.ok && j.item) { D.talk = talkItems().concat(j.item); const e2 = $("#t-text"); if (e2) e2.value = ""; toast("Sent. Your tutor will see it in kewai."); }
+      else toast(r.status === 429 ? "That's a lot of messages for one day. Please try again tomorrow." : r.status === 401 ? "Please open your link again to send this." : "It didn't send. Please try again.");
+      render("keep"); }, () => { S.talking = false; toast("It didn't send. Check your connection and try again."); render("keep"); });
+    return false; },
   "replies-seen"() { D.own.prefs.replySeen = Math.max(Date.now(), ...Object.keys(D.replies).map((k) => Number(D.replies[k].at) || 0)); const P = homePrefs(); D.own.prefs.order = P.order; D.own.prefs.hidden = P.hidden; keep("prefs", true); return "keep"; },
   "home-hide"(id) { const P = homePrefs(), n = P.hidden.indexOf(id); if (n < 0) P.hidden.push(id); else P.hidden.splice(n, 1);
     D.own.prefs.order = P.order; D.own.prefs.hidden = P.hidden; keep("prefs", true); },

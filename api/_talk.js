@@ -34,6 +34,7 @@ async function student(pool, sid) { const r = await pool.query("select data from
 async function settings(pool) { const r = await pool.query("select data from docs where owner = 'tutor' and id = 'settings'"); return (r.rows[0] && r.rows[0].data) || {}; }
 const emailOf = (s) => { const b = s && s.bill && typeof s.bill === "object" ? s.bill : {}; const e = String(b.email || "").trim(); return EMAIL.test(e) ? e : ""; };
 const tutorName = (st) => line(st.tutorName, 60) || "Your tutor";
+const hasPage = async (pool, sid) => !!(await pool.query("select 1 from student_links where student_id = $1", [sid])).rows[0];
 
 // The thread's key, made the first time it is needed. Two requests at once end up with the same key.
 async function keyFor(pool, sid) {
@@ -95,7 +96,7 @@ module.exports = async (req, res) => {
       const s = await student(pool, sid); if (!s) return send(res, 404, { error: "no_student" });
       const t = await thread(pool, sid);
       if (t) await pool.query("update docs set data = jsonb_set(data, '{read}', to_jsonb($3::bigint)) where owner = $1 and id = $2", [OWNER, sid, Date.now()]);
-      return send(res, 200, { items: view(t && t.items), to: emailOf(s), mail: mailOn() && real });
+      return send(res, 200, { items: view(t && t.items), to: emailOf(s), mail: mailOn() && real, page: await hasPage(pool, sid) });
     }
     if (req.method !== "POST") return send(res, 405, { error: "method" });
     const sid = String((req.body && req.body.student) || ""), text = clean(req.body && req.body.text, MAX);
@@ -103,17 +104,19 @@ module.exports = async (req, res) => {
     if (!text) return send(res, 400, { error: "empty" });
     const s = await student(pool, sid); if (!s) return send(res, 404, { error: "no_student" });
     if (!(await counted(pool, sid, "me", MINE_A_DAY))) return send(res, 429, { error: "too_many" });
-    const to = emailOf(s);
-    // In the demo, and with no email set up, the message is kept but goes nowhere: the answer says so.
+    const to = emailOf(s), page = await hasPage(pool, sid);
+    // In the demo, and with no email set up, the message is kept but goes nowhere by email: the answer says so.
+    // A student with their own page sees it there either way, and their phone is told if they have the app.
     const item = await add(pool, sid, "me", text);
-    if (!real) return send(res, 200, { ok: true, item, mailed: false, why: "demo" });
-    if (!to) return send(res, 200, { ok: true, item, mailed: false, why: "no_email" });
+    if (page) await notify(pool, "s:" + sid, "Message from your tutor", "Open kewai to read it.").catch(() => {});
+    if (!real) return send(res, 200, { ok: true, item, mailed: false, page, why: "demo" });
+    if (!to) return send(res, 200, { ok: true, item, mailed: false, page, why: "no_email" });
     if (!mailOn()) return send(res, 200, { ok: true, item, mailed: false, why: "no_mail" });
     const st = await settings(pool), who = tutorName(st), url = await linkFor(pool, sid), first = line(s.name, 60).split(" ")[0];
     const foot = "Sent by " + who + " with kewai. Press Write back to answer: your reply goes straight to " + who + ".";
     const ok = await email(to, who + " via kewai", String(st.replyTo || "").trim(), "Message from " + who, text + "\n\nWrite back: " + url + "\n\n--\n" + foot,
       wrap(para(text) + button(url, "Write back to " + who), foot), item.id);
-    return send(res, 200, ok ? { ok: true, item, mailed: true, to } : { ok: true, item, mailed: false, why: "not_sent" });
+    return send(res, 200, ok ? { ok: true, item, mailed: true, to, page } : { ok: true, item, mailed: false, page, why: "not_sent" });
   } catch (e) { return send(res, 500, { error: "failed" }); }
 };
 
@@ -134,26 +137,39 @@ async function theirs(req, res, key) {
     const st = await settings(pool), who = tutorName(st);
     const text = clean(req.body.text, MAX);
     if (!text) return send(res, 200, { tutor: who, name: line(s.name, 60).split(" ")[0], items: view(r.got.data.items) });
-    if (!(await counted(pool, sid, "them", THEIRS_A_DAY))) return send(res, 429, { error: "too_many" });
-    const item = await add(pool, sid, "them", text);
-    const name = line(s.name, 60) || "A student";
-    // The notification says only who wrote; what they wrote is in kewai.
-    await notify(pool, "tutor", name, "Wrote back to you in kewai.").catch(() => {});
-    // An email to the tutor too, so nothing waits unseen: at most one every ten minutes per thread.
-    const reply = String(st.replyTo || "").trim();
-    if (EMAIL.test(reply) && mailOn()) {
-      const last = await pool.query("insert into docs (owner, id, data) values ('talklog', $1, $2) on conflict (owner, id) do update set data = excluded.data where (docs.data->>'at')::bigint < $3 returning 1",
-        [sid + "|told", JSON.stringify({ at: Date.now() }), Date.now() - 10 * 60000]);
-      if (last.rowCount) {
-        const open = base() + "/#talk-" + encodeURIComponent(sid);
-        await email(reply, "kewai", "", name + " wrote back", name + " wrote:\n\n" + text + "\n\nAnswer in kewai: " + open,
-          wrap('<p style="margin:0 0 16px"><b>' + h(name) + "</b> wrote:</p>" + '<div style="border-left:3px solid #e2ded5;padding-left:12px;margin:0 0 16px">' + para(text) + "</div>" + button(open, "Answer in kewai"),
-            "Answer in kewai and " + name + " gets it by email. Replying to this email won't reach them."), item.id + "-t");
-      }
-    }
+    const got = await fromThem(pool, sid, s, st, text);
+    if (got.error) return send(res, 429, { error: got.error });
+    const item = got.item;
     return send(res, 200, { ok: true, item });
   } catch (e) { return send(res, 500, { error: "failed" }); }
 }
 
+// A message from the student, or whoever pays, into the thread: from the Write back page or from the student's own page.
+// The tutor is told: a notification on their phone, and an email at most every ten minutes per thread.
+async function fromThem(pool, sid, s, st, text) {
+  if (!(await counted(pool, sid, "them", THEIRS_A_DAY))) return { error: "too_many" };
+  const item = await add(pool, sid, "them", text);
+  const name = line(s.name, 60) || "A student";
+  // The notification says only who wrote; what they wrote is in kewai.
+  await notify(pool, "tutor", name, "Wrote back to you in kewai.").catch(() => {});
+  // An email to the tutor too, so nothing waits unseen: at most one every ten minutes per thread.
+  const reply = String(st.replyTo || "").trim();
+  if (EMAIL.test(reply) && mailOn()) {
+    const last = await pool.query("insert into docs (owner, id, data) values ('talklog', $1, $2) on conflict (owner, id) do update set data = excluded.data where (docs.data->>'at')::bigint < $3 returning 1",
+      [sid + "|told", JSON.stringify({ at: Date.now() }), Date.now() - 10 * 60000]);
+    if (last.rowCount) {
+      const open = base() + "/#talk-" + encodeURIComponent(sid);
+      await email(reply, "kewai", "", name + " wrote back", name + " wrote:\n\n" + text + "\n\nAnswer in kewai: " + open,
+        wrap('<p style="margin:0 0 16px"><b>' + h(name) + "</b> wrote:</p>" + '<div style="border-left:3px solid #e2ded5;padding-left:12px;margin:0 0 16px">' + para(text) + "</div>" + button(open, "Answer in kewai"),
+          "Answer in kewai and your reply reaches " + name + ". Replying to this email won't."), item.id + "-t");
+    }
+  }
+  return { item };
+}
+
 module.exports.linkFor = linkFor;
+module.exports.fromThem = fromThem;
+module.exports.items = async (pool, sid) => view((await thread(pool, sid) || {}).items);
+module.exports.MAX = MAX;
+module.exports.clean = clean;
 module.exports.sent = sent;

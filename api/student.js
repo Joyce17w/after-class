@@ -10,6 +10,7 @@ const { seedDemo, demoCode } = require("./_demo");
 const { notify } = require("./_push");
 const { demoView, spaceOk, isDemo, setSpace, demoOn, feedKey, db, send, who, acting, live, setStudent, studentOwner, ownRequest, stampOk, ipOf, attempt } = require("./_lib");
 const { SHAPE, LIMIT, KNOWN, mergeProgress } = require("./_shape");
+const talk = require("./_talk");
 
 module.exports = async (req, res) => {
   if (req.query && req.query.route === "order") return require("./_order")(req, res);      // /api/order arrives here (vercel.json): the plan allows twelve functions
@@ -80,7 +81,7 @@ module.exports = async (req, res) => {
       const byDate = (a, b) => (a.date < b.date ? 1 : -1);
       const out = {
         student: { name: s.name || "", script: s.script || "simplified", pinyin: s.pinyin || "all", level: s.levelUnset ? "" : String(s.level || "").slice(0, 20) },
-        tutor: { brand: t.brand || "", signoff: t.signoff || "", accent: t.accent || "ink" },
+        tutor: { brand: t.brand || "", signoff: t.signoff || "", accent: t.accent || "ink", name: String(t.tutorName || "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 60) },
         sheets: ls.rows.filter((r) => r.data.shared === true).map(sheet).sort(byDate),
         classes: (() => { const okT = (t) => /^\d{2}:\d{2}$/.test(t || ""), okD = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d || ""), list = (v) => (Array.isArray(v) ? v : []).filter((x) => x && okT(x.time)).slice(0, 40);
           const one = (x) => ({ time: x.time, mins: Math.min(600, Math.max(5, +x.mins || 60)), where: x.where === "person" ? "person" : "online", place: String(x.place || (x.where === "person" ? s.usual : "") || "").slice(0, 300) });
@@ -93,6 +94,7 @@ module.exports = async (req, res) => {
         slug: (on.rows[0] && on.rows[0].slug) || "",
         cal: on.rows[0] ? feedKey(on.rows[0].token) : "", id,   // their calendar address: api/calendar?u=<id>&sk=<cal>
         demo: isDemo(req) || undefined,
+        talk: await talk.items(pool, id),                      // messages with the tutor (api/_talk.js); "me" is the tutor, "them" this student
         replies: Object.fromEntries(Object.entries(s.replies && typeof s.replies === "object" && !Array.isArray(s.replies) ? s.replies : {}).slice(-80)
           .filter(([k, v]) => /^[A-Za-z0-9-]{1,40}$/.test(k) && v && typeof v === "object").map(([k, v]) => [String(k).slice(0, 40), { text: String(v.text || "").slice(0, 1000), seen: v.seen === true, at: Number(v.at) || 0 }])),
       };
@@ -102,6 +104,14 @@ module.exports = async (req, res) => {
     if (req.method === "PUT") {
       const doc = String((req.query && req.query.doc) || "");
       const data = req.body && req.body.data;
+      // A message to the tutor from the student's own page. The tutor looking at the page can't send one as the student.
+      if (doc === "talk") {
+        if (me.admin) return send(res, 403, { error: "tutor" });
+        const text = talk.clean(req.body && req.body.text, talk.MAX); if (!text) return send(res, 400, { error: "empty" });
+        const set = await pool.query("select data from docs where owner = 'tutor' and id = 'settings'");
+        const got = await talk.fromThem(pool, id, st.rows[0].data, (set.rows[0] && set.rows[0].data) || {}, text);
+        return got.error ? send(res, 429, { error: got.error }) : send(res, 200, { ok: true, item: got.item });
+      }
       if (doc === "share" && me.admin) {
         const r = await pool.query("update docs set data = jsonb_set(data, '{shared}', $3::jsonb), updated_at = now() where owner = 'tutor' and id = $1 and data->>'kind' = 'lesson' and data->>'studentId' = $2",
           [String((data && data.id) || ""), id, data && data.shared ? "true" : "false"]);

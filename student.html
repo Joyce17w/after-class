@@ -196,6 +196,14 @@ a.btn.go,a.btn.ok{color:#fff}
 @media (prefers-reduced-motion:reduce){.fc.open,.fb{animation:none}}
 .reply{margin-top:6px;padding:8px 12px;border-left:3px solid var(--red);background:var(--soft);border-radius:0 8px 8px 0;white-space:pre-line;overflow-wrap:anywhere}
 .box.said{border-color:var(--ink)}
+.talk{display:flex;flex-direction:column;gap:8px;margin:8px 0 12px;max-height:55vh;overflow-y:auto}
+.tm{display:flex;flex-direction:column;max-width:88%}
+.tm.me{align-self:flex-end;align-items:flex-end}
+.tm .tb{padding:8px 12px;border-radius:14px;white-space:pre-wrap;overflow-wrap:anywhere}
+.tm.me .tb{background:var(--ink);color:var(--paper);border-bottom-right-radius:4px}
+.tm.them .tb{background:var(--soft);border-bottom-left-radius:4px}
+.tm .tw{font-size:12px;color:var(--mut);margin:2px 4px 0}
+#talk textarea{width:100%;margin-top:4px}
 .words.mine .word{padding:7px 0}
 .words.mine .word .h{font-size:21px}
 .words.mine:not(.all):not(.finding) .word:nth-child(n+7){display:none}

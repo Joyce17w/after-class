@@ -1264,7 +1264,7 @@ function talkOpen(sid){
   if (!portal()) return;
   if (!S.talk || S.talk.sid !== sid) S.talk = { sid, items: null, to: "", mail: false };
   net("api/talk?student=" + encodeURIComponent(sid)).then(r => (r.ok ? r.json() : null)).then(j => { if (!j || !S.talk || S.talk.sid !== sid) return;
-    S.talk = { sid, items: Array.isArray(j.items) ? j.items : [], to: j.to || "", mail: !!j.mail }; if (S.threads && S.threads[sid]) S.threads[sid].unread = 0; renderSoon(); talkEnd();
+    S.talk = { sid, items: Array.isArray(j.items) ? j.items : [], to: j.to || "", mail: !!j.mail, page: !!j.page }; if (S.threads && S.threads[sid]) S.threads[sid].unread = 0; renderSoon(); talkEnd();
     if (S.talkScroll) { S.talkScroll = false; setTimeout(() => { const e = document.getElementById("talk"); if (e) e.scrollIntoView({ block: "start" }); }, 60); } }, () => {});
 }
 const talkEnd = () => setTimeout(() => { const l = document.querySelector("#talk .talk"); if (l) l.scrollTop = l.scrollHeight; }, 30);      // newest in view
@@ -1275,10 +1275,14 @@ function talkCard(s){
   const shown = items ? (S.talkAll === s.id ? items : items.slice(-20)) : [];
   const list = !items ? `<p class="hint">Loading…</p>` : !items.length ? `<p class="hint">Write to ${name} here. It goes to them by email with a Write back button, and their answer comes back to this page and to Home.</p>`
     : `${items.length > shown.length ? `<div class="actions" style="margin-top:0"><button class="btn sm quiet" data-act="talk-all" data-id="${s.id}">Show ${items.length - shown.length} earlier</button></div>` : ""}<div class="talk">${shown.map(x => `<div class="tm ${x.by === "me" ? "me" : "them"}"><div class="tb">${esc(x.text)}</div><div class="tw">${x.by === "me" ? "You" : name}${talkWhen(x.at) ? ", " + talkWhen(x.at) : ""}</div></div>`).join("")}</div>`;
-  const where = !t || !items ? "" : !to ? `<p class="hint">Add ${name}'s email under Getting paid to write to them here.</p>` : !t.mail ? `<p class="hint">Email isn't set up here, so messages are kept but not sent.</p>` : `<p class="hint">Goes to ${esc(to)} by email, with a Write back button. Their answer comes back here.</p>`;
+  const off = !!(t && items && !to && !t.page);      // nowhere to reach them yet
+  const where = !t || !items ? "" : off ? `<p class="hint">To write to ${name} here, add their email under Getting paid, or make their page under ${name}'s side.</p>`
+    : to && t.mail ? `<p class="hint">Goes to ${esc(to)} by email, with a Write back button${t.page ? ", and shows on their page" : ""}. Their answer comes back here.</p>`
+    : t.page ? `<p class="hint">Shows on ${name}'s page${to ? " (email isn't set up here)" : ", since there's no email for them"}. They see it when they open it, and their answer comes back here.</p>`
+    : `<p class="hint">Email isn't set up here, so messages are kept but not sent.</p>`;
   return `<div class="card" id="talk"><h2>Messages</h2>${list}
-    <textarea id="tk-text" rows="3" maxlength="4000" aria-label="Message to ${name}" placeholder="Write to ${name}"${t && items && !to ? " disabled" : ""}></textarea>
-    <div class="actions"><button class="btn primary" data-act="talk-send" data-id="${s.id}"${S.talking || (t && items && !to) ? " disabled" : ""}>${S.talking ? "Sending…" : "Send"}</button></div>${where}</div>`;
+    <textarea id="tk-text" rows="3" maxlength="4000" aria-label="Message to ${name}" placeholder="Write to ${name}"${off ? " disabled" : ""}></textarea>
+    <div class="actions"><button class="btn primary" data-act="talk-send" data-id="${s.id}"${S.talking || off ? " disabled" : ""}>${S.talking ? "Sending…" : "Send"}</button></div>${where}</div>`;
 }
 function loadInbox(){
   if (!portal()) return;
@@ -1942,7 +1946,7 @@ const ACT = {
         const e2 = document.getElementById("tk-text"); if (e2) e2.value = "";
         if (S.talk && S.talk.sid === sid && S.talk.items) S.talk.items.push(j.item);
         if (S.threads) S.threads[sid] = Object.assign({}, S.threads[sid], { n: ((S.threads[sid] || {}).n || 0) + 1, last: j.item, unread: 0 });
-        talkEnd(); toast(j.mailed ? "Sent to " + j.to + "." : j.why === "demo" ? "Saved. The demo doesn't send email." : j.why === "no_email" ? "Saved here. Add their email to send it." : "Saved here, but the email didn't go. Try again in a minute.");
+        talkEnd(); toast(j.mailed ? "Sent to " + j.to + "." : j.page && j.why !== "demo" ? "Sent. It's on " + ((docs[sid] || {}).name || "their") + "'s page." : j.why === "demo" ? "Saved. The demo doesn't send email." : j.why === "no_email" ? "Saved here. Add their email to send it." : "Saved here, but the email didn't go. Try again in a minute.");
         render(); }, () => { S.talking = false; toast("It didn't send. Check your connection and try again."); render(); });
     return "norender"; },
   "inbox-open"(sid){ S.studentId = sid; S.view = "student"; window.scrollTo(0, 0); },
