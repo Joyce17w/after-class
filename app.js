@@ -148,6 +148,7 @@ async function refreshDocs(){
     const snap = await col.limit(1000).get(), seen = {};
     if (S.busy || typing() || Object.keys(q).some(k => q[k].t || q[k].writing || q[k].failed)) return;
     snap.docs.forEach(d => { seen[d.id] = 1; docs[d.id] = tidy(JSON.parse(JSON.stringify(d.data()))); });
+    { const x = draftItems()[draftKey()]; if (S.view === "new" && x && (Number(x.at) || 0) > (S.boxAt || 0) && x.text !== S.box) S.box = x.text; }
     Object.keys(docs).forEach(k => { if (!seen[k] && !docs[k].example && k !== "settings") delete docs[k]; });
     if (S.studentId && !docs[S.studentId]) { S.studentId = null; if (S.view === "student") S.view = "students"; }
     if (S.lessonId && !docs[S.lessonId]) { S.lessonId = null; if (S.view === "lesson") S.view = "today"; }
@@ -177,6 +178,7 @@ async function load(){
   if (back) history.replaceState(null, "", location.pathname);
   const tg = /^#talk-(.+)$/.exec(location.hash || ""); let tsid = ""; try { tsid = tg ? decodeURIComponent(tg[1]) : ""; } catch (e) {}
   if (tsid && docs[tsid] && docs[tsid].kind === "student") { S.studentId = tsid; S.view = "student"; S.talkScroll = true; }
+  draftsFromDevice();
   S.ready = true; render();
   if (portal()) {
     const get = u => net(u).then(r => (r.ok ? r.json() : null)).catch(() => null);
@@ -451,8 +453,41 @@ function remember(s, learned){
   strList(learned).slice(0, 3).forEach(x => { if (!s.memory.some(m => sameFact(m, x))) s.memory.push(x); });
   s.memory = s.memory.slice(-15); save(s.id);
 }
+/* ---------- class notes: saved as they are typed ---------- */
+// Notes for a sheet are kept per class (student and day) in one record, "drafts", saved to the account like everything
+// else, and copied on this device at once. Closing the app, a reload, or opening another class never loses them.
+// A draft goes when its sheet is made, or when the tutor discards it. Photos are not kept: they stay only while the page is open.
+const DRAFTS_LOCAL = "kewai-drafts";
+const draftKey = () => (S.forId || "") + "|" + (S.forDate || "");
+const draftItems = () => (docs.drafts && isObj(docs.drafts.items) ? docs.drafts.items : {});
+function draftsDoc(){ const d = docs.drafts; if (!d || d.kind !== "drafts" || !isObj(d.items)) docs.drafts = { id: "drafts", kind: "drafts", items: d && isObj(d.items) ? d.items : {} }; return docs.drafts; }
+const draftList = () => { const it = draftItems(); return Object.keys(it).map(k => Object.assign({ key: k }, it[k])).filter(x => typeof x.text === "string" && x.text.trim()).sort((a, b) => (b.at || 0) - (a.at || 0)); };
+const draftMirror = () => { try { localStorage.setItem(DRAFTS_LOCAL, JSON.stringify(draftItems())); } catch (e) {} };
+function keepDraft(){
+  const d = draftsDoc(), k = draftKey(), text = String(S.box || "");
+  if (S.draftFrom && S.draftFrom !== k) delete d.items[S.draftFrom];      // the notes moved to another student or day
+  if (text.trim()) d.items[k] = { text: text.slice(0, 100000), forId: S.forId || "", forDate: S.forDate || "", at: Date.now() }; else delete d.items[k];
+  S.draftFrom = k; S.boxAt = Date.now(); draftMirror(); save("drafts");
+}
+function dropDraft(k){ const d = draftsDoc(); if (!d.items[k]) return; delete d.items[k]; draftMirror(); save("drafts"); }
+// Opens the notes for one class: what was already written for it, or else the starting lines it was given.
+function openNotes(forId, forDate, prefill){
+  S.forId = forId || null; S.forDate = forDate || ""; const x = draftItems()[draftKey()];
+  S.box = x && x.text ? x.text : (prefill || ""); S.draftFrom = draftKey(); S.view = "new"; S.focusBox = true; window.scrollTo(0, 0);
+}
+// On opening the app: anything this device wrote that never reached the account (the app closed first) is put back.
+function draftsFromDevice(){
+  let mine = {}; try { mine = JSON.parse(localStorage.getItem(DRAFTS_LOCAL) || "{}"); } catch (e) {} if (!isObj(mine)) return;
+  const it = draftItems(); let changed = false;
+  Object.keys(mine).forEach(k => { const x = mine[k]; if (isObj(x) && typeof x.text === "string" && x.text.trim() && (!it[k] || (Number(x.at) || 0) > (Number(it[k].at) || 0))) { draftsDoc().items[k] = x; changed = true; } });
+  if (changed) save("drafts");
+}
+const draftWho = x => { const s = x.forId && docs[x.forId]; return s ? s.name : ""; };
+const draftWhen = x => (x.forDate ? (x.forDate === today() ? "today" : fmtDate(x.forDate)) : "");
+const draftLine = x => cut(String(x.text).split("\n").map(t => t.trim()).filter(Boolean).slice(0, 2).join(" · "), 70);
+
 async function make(){
-  const text = S.box.trim(), photos = S.photos.map(p => p.blob);
+  const text = S.box.trim(), photos = S.photos.map(p => p.blob), dk = draftKey();
   if (!text && !photos.length) { S.err = "Put your notes in the box first, or add a photo of them."; render(); return; }
   if (!sample) { S.err = NOAI; render(); return; }
   let chosen = S.forId ? docs[S.forId] : null;
@@ -480,7 +515,7 @@ async function make(){
     docs[l.id] = l; save(l.id);
     if (s) remember(s, out.learned);
     S.photos.forEach(p => URL.revokeObjectURL(p.url));
-    sawSheet(l.id); S.box = ""; S.photos = []; S.forId = null; S.forDate = ""; S.lessonId = l.id; S.view = "lesson"; S.tryIt = false;
+    sawSheet(l.id); dropDraft(dk); S.draftFrom = ""; S.box = ""; S.photos = []; S.forId = null; S.forDate = ""; S.lessonId = l.id; S.view = "lesson"; S.tryIt = false;
   } catch (e) { fail(e); }
   S.busy = null; render(); if (S.view === "lesson") window.scrollTo(0, 0);
 }
@@ -1178,11 +1213,12 @@ function paintInstall(){ const el = $("#inst"); if (el) el.innerHTML = canInstal
 function viewNew(){
   const ss = students().filter(s => !isTutor(s.name)), busy = S.busy && S.busy.home, recent = allLessons().slice(0, 5);
   return `<div class="page narrow"><div class="ph"><div><h1>What did you teach today?</h1><p>Write it the way you jotted it down. The student, their level and the sheet are worked out from this.</p></div></div>
+    ${(() => { const other = draftList().filter(x => x.key !== draftKey()); return other.length ? `<div class="card"><h2>Unfinished notes</h2><div class="needs">${other.map(x => `<div class="need"><span><b>${esc(draftWho(x) || "Not sure who yet")}</b>${draftWhen(x) ? ", " + esc(draftWhen(x)) : ""}<br><span class="hint">${esc(draftLine(x))}</span></span><span class="acts"><button class="btn sm" data-act="draft-open" data-id="${esc(x.key)}">Continue</button><button class="btn sm quiet" data-act="draft-del" data-id="${esc(x.key)}">Discard</button></span></div>`).join("")}</div></div>` : ""; })()}
     <div class="pad"><div class="padpaper"><textarea id="box" data-box aria-label="Class notes" placeholder="Maya today&#10;咖啡 杯 多少钱&#10;wo yao yi bei re kafei&#10;she kept dropping 杯&#10;&#10;Or paste the chat from your call, or add a photo of your page.">${esc(S.box)}</textarea></div>
       ${S.photos.length || S.err ? `<div class="padx">${S.photos.length ? `<div class="thumbs">${S.photos.map((p, i) => `<div class="thumb"><img src="${p.url}" alt="Photo of notes ${i + 1}"><button data-act="del-photo" data-id="${i}" aria-label="Remove photo">×</button></div>`).join("")}</div>` : ""}${S.err ? `<p class="err">${esc(S.err)}</p>` : ""}</div>` : ""}
       <div class="padbar">${busy ? working("Reading your notes and writing the sheet…") : `<label class="btn sm" for="ph">${ico("photo")}Add photo</label><input id="ph" type="file" accept="image/*" multiple hidden>
         ${ss.length ? `<span class="hint">For</span><button class="pick" data-act="for" data-id="" aria-pressed="${!S.forId}">Work it out</button>${ss.slice(0, 10).map(s => `<button class="pick" data-act="for" data-id="${s.id}" aria-pressed="${S.forId === s.id}">${esc(s.name)}</button>`).join("")}` : ""}
-        <span class="grow"></span><span class="kbd">⌘ Enter</span><button class="btn primary" data-act="make">Make the sheet</button>`}</div></div>
+        <span class="grow"></span><span class="hint" title="Kept on this device and in your account until the sheet is made">Saved as you type</span><span class="kbd">⌘ Enter</span><button class="btn primary" data-act="make">Make the sheet</button>`}</div></div>
     ${recent.length ? `<div class="sec"><div class="sh"><h2>Recent sheets</h2><span class="grow"></span><button class="btn sm quiet" data-act="nav" data-id="sheets">All sheets</button></div>${sheetTable(recent, "")}</div>` : ""}</div>`;
 }
 // Searching ignores tone marks, capitals and the spaces inside pinyin, so "kafei" finds kā fēi.
@@ -1400,6 +1436,8 @@ function viewToday(){
     needs.push(`<div class="need"><span><b>No plan yet for ${esc(c.s.name)}</b>, ${dayLabel(c.d, c.n).toLowerCase()} at ${fmtTime(c.start)}</span><span class="acts"><button class="btn sm" data-act="class-plan" data-id="${c.s.id}">Plan it</button></span></div>`));
   ss.forEach(s => { const ns = unreadNotes(s.id); if (!ns.length) return;
     needs.push(`<div class="need"><span><b>${esc(s.name)} sent ${ns.length > 1 ? ns.length + " notes" : ns[0].kind === "hw" ? "an answer" : "a question"}</b>: ${esc(String(ns[0].text || "").slice(0, 90))}${String(ns[0].text || "").length > 90 ? "…" : ""}</span><span class="acts"><button class="btn sm primary" data-act="inbox-open" data-id="${s.id}">Read</button></span></div>`); });
+  draftList().slice().reverse().forEach(x => { const who = draftWho(x), when = draftWhen(x);
+    needs.unshift(`<div class="need"><span><b>Unfinished notes${who ? " for " + esc(who) : ""}</b>${when ? ", " + esc(when) : ""}<br><span class="hint">${esc(draftLine(x))}</span></span><span class="acts"><button class="btn sm primary" data-act="draft-open" data-id="${esc(x.key)}">Continue</button><button class="btn sm quiet" data-act="draft-del" data-id="${esc(x.key)}">Discard</button></span></div>`); });
   ss.forEach(s => { const t = (S.threads || {})[s.id]; if (!talkUnread(s.id)) return; const last = t.last && t.last.by === "them" ? String(t.last.text || "") : "";
     needs.unshift(`<div class="need"><span><b>${esc(s.name)} wrote back</b>${last ? ": " + esc(cut(last.replace(/\s+/g, " "), 90)) : ""}</span><span class="acts"><button class="btn sm primary" data-act="talk-go" data-id="${s.id}">Read</button></span></div>`); });
   const week = all.map(row).join(""), far = classes(8, 90).filter(c => c.xid), later = far.map(row).join("");
@@ -1708,7 +1746,7 @@ function render(){
 }
 function draw(){
   const app = $("#app");
-  if (S.view !== "new" && !S.busy) S.forDate = "";
+  if (S.view !== "new" && !S.busy && !String(S.box || "").trim()) S.forDate = "";
   if (!S.ready) { app.innerHTML = shell(`<div class="page narrow"><div class="skel" style="width:45%;height:28px"></div><div class="skel" style="height:220px"></div><div class="skel" style="width:70%"></div></div>`); return; }
   app.innerHTML = shell((S.loadErr ? `<div class="page narrow" style="padding-bottom:0"><div class="banner"><p>Your saved sheets can't be reached right now, so lists may be incomplete.</p><button class="btn" data-act="retry">Try again</button></div></div>` : "") + (VIEWS[S.view] || viewNew)());
   paintInstall();
@@ -1748,7 +1786,7 @@ use("desktop").then(async d => {
 /* ---------- actions ---------- */
 const ACT = {
   undo(){ const f = undoFn; undoFn = null; $("#toast").hidden = true; if (f) f(); },
-  nav(id){ S.fileReady = null; S.undo = null; S.setOpen = ""; S.view = VIEWS[id] ? id : "new"; S.forDate = ""; S.err = ""; S.textOut = ""; S.justAdded = null;
+  nav(id){ S.fileReady = null; S.undo = null; S.setOpen = ""; S.view = VIEWS[id] ? id : "new"; if (!String(S.box || "").trim()) S.forDate = ""; S.err = ""; S.textOut = ""; S.justAdded = null;
     // back from a sheet to the list: to the place it was left, not the top
     if (S.view === "sheets") showWho();
     if (S.view === "sheets" && S.sheetBack) { const y = S.sheetY || 0; S.sheetBack = false; window.scrollTo(0, 0); requestAnimationFrame(() => window.scrollTo(0, y)); } else { S.sheetBack = false; window.scrollTo(0, 0); } },
@@ -1768,15 +1806,20 @@ const ACT = {
     try { navigator.clipboard.writeText(text).then(() => toast("Copied."), () => { S.textOut = text; render(); }); } catch (e) { S.textOut = text; return; }
     return "norender"; },
   "plan-done"(){ const l = docs[S.lessonId], s = studentOf(l);
-    S.forId = s.id && !s.example ? s.id : null; S.box = [s.name ? s.name + " today" : "", l.review.title].concat(l.plan.words.map(w => w.hanzi)).filter(Boolean).join("\n") + "\n"; S.view = "new"; S.focusBox = true; window.scrollTo(0, 0); },
+    openNotes(s.id && !s.example ? s.id : null, "", [s.name ? s.name + " today" : "", l.review.title].concat(l.plan.words.map(w => w.hanzi)).filter(Boolean).join("\n") + "\n"); },
   "prep-idea"(i){ const s = docs[S.studentId], l = s && lessonsOf(s.id).find(x => !x.prep), x = l && (l.nextIdeas || [])[+i]; if (x) S.prepTopic = x; },
-  "sheet-for"(id){ S.forId = id; S.view = "new"; S.justAdded = null; S.focusBox = true; },
+  "sheet-for"(id){ S.justAdded = null; if (String(S.box || "").trim() && !S.forId) { ACT.for(id); S.view = "new"; S.focusBox = true; return; } openNotes(id, "", ""); },
   "import-for"(id){ S.imp.forId = docs[id] && docs[id].example ? null : id; S.view = "import"; S.justAdded = null; },
   student(id){ S.studentId = id; S.view = "student"; S.profileOpen = false; S.billEdit = ""; S.waysOpen = ""; window.scrollTo(0, 0); },
   "bill-edit"(id){ S.billEdit = S.billEdit === id ? "" : id; if (!S.billEdit && !rateOf(docs[id] || {})) S.billEdit = ""; },
   "ways-toggle"(id){ S.waysOpen = S.waysOpen === id ? "" : id; },
   "profile-toggle"(){ if (S.justAdded === S.studentId) { S.justAdded = null; S.profileOpen = false; } else S.profileOpen = !S.profileOpen; },
-  for(id){ S.forId = id || null; },
+  for(id){ const was = String(S.box || ""); S.forId = id || null; const there = draftItems()[draftKey()];
+    if (there && there.text && there.text.trim() && draftKey() !== S.draftFrom) S.box = there.text.trim() === was.trim() || !was.trim() ? there.text : there.text.replace(/\s+$/, "") + "\n\n" + was;
+    if (String(S.box || "").trim()) keepDraft(); else S.draftFrom = draftKey(); },
+  "draft-open"(k){ const x = draftItems()[k]; if (!x) return; S.forId = x.forId && docs[x.forId] ? x.forId : null; S.forDate = x.forDate || ""; S.box = x.text; S.draftFrom = draftKey(); S.view = "new"; S.focusBox = true; window.scrollTo(0, 0); },
+  "draft-del"(k){ const x = draftItems()[k]; if (!x) return; dropDraft(k); if (S.draftFrom === k) { S.box = ""; S.draftFrom = ""; }
+    toastUndo("Notes discarded.", () => { draftsDoc().items[k] = x; draftMirror(); save("drafts"); toast("Notes are back."); render(); }); },
   make(){ make(); return "norender"; },
   "del-photo"(i){ const p = S.photos.splice(+i, 1)[0]; if (p) URL.revokeObjectURL(p.url); },
   ask(id){ S.confirm = id; S.confirmAt = Date.now(); return "keep"; },
@@ -2022,7 +2065,7 @@ const ACT = {
     else toast("It's back on."); const old = isoDay(new Date(Date.now() - 70 * 864e5)); s.skips = k.filter(d => d >= old); save(sid); },      // kept longer than billing looks back (45 days), so a cancelled class never comes back as one to charge
   "class-plan"(sid){ S.planFrom = S.view; S.studentId = sid; S.view = "plan"; S.prepTopic = ""; S.err = ""; window.scrollTo(0, 0); },
   "class-sheet"(key){ const [sid, date] = key.split("|"), s = docs[sid]; if (!s) return; const p = openPlan(s);
-    S.forId = sid; S.forDate = date; S.box = p ? [s.name + (date === today() ? " today" : ""), p.review.title].concat(p.plan.words.map(w => w.hanzi)).filter(Boolean).join("\n") + "\n" : ""; S.view = "new"; S.focusBox = true; window.scrollTo(0, 0); },
+    openNotes(sid, date, p ? [s.name + (date === today() ? " today" : ""), p.review.title].concat(p.plan.words.map(w => w.hanzi)).filter(Boolean).join("\n") + "\n" : ""); },
   "cal-export"(){ const t = icsText(); if (!t) { toast("Add a class time first."); return "norender"; }
     if (!downloads) { toast("Saving files isn't available here."); return "norender"; }
     downloads.save({ filename: "My classes.ics", data: t }).then(() => toast("Open the file and choose Add All."), e => { if (!e || e.code !== "declined") toast("Couldn't hand the file to your phone."); }); return "norender"; },
@@ -2146,7 +2189,7 @@ document.addEventListener("keydown", ev => { if (!ADDR.box) return;
 document.addEventListener("input", ev => {
   const el = tgt(ev); if (!el.hasAttribute) return;
   if (el.hasAttribute("data-addr")) addrLook(el);
-  if (el.hasAttribute("data-box")) { S.box = el.value; return; }
+  if (el.hasAttribute("data-box")) { S.box = el.value; keepDraft(); return; }
   if (el.hasAttribute("data-ibox")) { S.imp.text = el.value; return; }
   if (el.hasAttribute("data-q") || el.hasAttribute("data-fs")) { if (el.hasAttribute("data-q")) S.q = el.value; else S.fKind = el.value; const box = $("#sheetrows"); if (box) box.innerHTML = sheetRows(); return; }
   if (el.hasAttribute("data-revise")) { S.revise = el.value; return; }

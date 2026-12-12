@@ -34,6 +34,7 @@ run "PayPal, answered by a stand-in PayPal" node tools/tests/paypal-test.js
 run "PayPal requests on the Money page" node tools/tests/paypal-ui-test.js
 run "Messages, and the Write back page" node tools/tests/talk-test.js
 run "No sheets or plans for a student" node tools/tests/nosheets-test.js
+run "Class notes are never lost" node tools/tests/notes-test.js
 run "files on a phone"                     node tools/tests/share-test.js
 run "leaving the app while a sheet is written" node tools/tests/away-test.js
 for who in tutor md mc; do run "random tapping as $who" node tools/tests/monkey-run.js $who 600 71 72; done
