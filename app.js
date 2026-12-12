@@ -969,7 +969,9 @@ function classes(from, to){
 }
 const sheetFor = c => lessonsOf(c.s.id).some(l => !l.prep && !l.extra && l.date === c.date);
 const openPlan = s => { const l = lessonsOf(s.id).find(x => !x.extra); return l && l.prep ? l : null; };
-const toWrite = () => classes(-7, 0).filter(c => !c.off && c.end < new Date() && !sheetFor(c));
+// A student the tutor writes no sheets or plans for (a small child, say): their classes are on the schedule and billed, never asked about.
+const noSheets = s => !!(s && s.noSheets === true);
+const toWrite = () => classes(-7, 0).filter(c => !c.off && c.end < new Date() && !sheetFor(c) && !noSheets(c.s));
 /* ---------- invoices: kewai keeps who to bill, how much, and which classes are done. It sends nothing and holds no bank key:
    the tutor sends each invoice from their own invoicing page, whatever that is, with the details handed over ready to paste. ---------- */
 const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
@@ -1347,7 +1349,7 @@ function viewToday(){
       <ol class="steps3"><li><span>Add your students. A name is enough.</span></li><li><span>Give each one their class time, and this page shows your week.</span></li><li><span>After a class, put in your notes and the review sheet is written for you to check.</span></li></ol>
       <div class="actions"><button class="btn primary" data-act="nav" data-id="students">Add a student</button><button class="btn" data-act="nav" data-id="import">Bring in a list</button></div></div></div>`;
   const who = c => `<button class="w" data-act="student" data-id="${c.s.id}">${ini(c.s)}<span><b>${esc(c.s.name)}</b><span>${LENGTHS[c.mins] || c.mins + " min"}${c.xid ? ((c.s.extras || []).some(x => x.id === c.xid && x.from) ? ", moved, this time only" : ", one-off") : ""}</span></span></button>`;
-  const planned = {}; all.filter(c => !c.off && c.end > now).forEach(c => { if (!(c.s.id in planned)) planned[c.s.id] = c.key; });
+  const planned = {}; all.filter(c => !c.off && c.end > now && !noSheets(c.s)).forEach(c => { if (!(c.s.id in planned)) planned[c.s.id] = c.key; });
   const moveForm = (c, inline) => inline ? `<div class="mv"><label class="f">Day<input type="date" id="mvi-date" min="${today()}" value="${c.date >= today() ? c.date : today()}"></label><label class="f">Time${timeSel('id="mvi-time"', `${pad2(c.start.getHours())}:${pad2(c.start.getMinutes())}`)}</label>
     <button class="btn sm" data-act="class-move-row" data-id="${c.key}">Save new time</button></div>` : `<div class="mv"><label class="f">New day<input type="date" id="mv-date" min="${today()}" value="${c.end > now && c.date >= today() ? c.date : isoDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1))}"></label><label class="f">Time${timeSel('id="mv-time"', `${pad2(c.start.getHours())}:${pad2(c.start.getMinutes())}`)}</label>
     <button class="btn sm primary" data-act="class-move-save" data-id="${c.key}">Move it</button><button class="btn sm quiet" data-act="class-move" data-id="">Never mind</button></div>`;
@@ -1360,11 +1362,11 @@ function viewToday(){
   const nx = all.find(c => !c.off && c.end > now);
   const acts = c => { const live = c.start <= now && c.end > now, over = c.end <= now, mine = planned[c.s.id] === c.key, p = mine ? openPlan(c.s) : null, done = sheetFor(c);
     return c.off ? `<button class="btn sm" data-act="class-skip" data-id="${c.key}">Put it back</button>`
-      : over ? (done ? "" : `<button class="btn sm primary" data-act="class-sheet" data-id="${c.key}">Write the sheet</button><button class="btn sm" data-act="class-move" data-id="${c.key}">Move</button><button class="btn sm" data-act="class-skip" data-id="${c.key}">Didn't happen</button>`) + (c.where === "person" && c.place ? `<button class="btn sm" data-act="map" data-id="${esc(c.place)}">Map</button>` : "")
-      : `${live ? `<button class="btn sm primary" data-act="class-sheet" data-id="${c.key}">Write the sheet</button>` : ""}${p ? `<button class="btn sm" data-act="lesson" data-id="${p.id}">Open the plan</button>` : mine ? `<button class="btn sm" data-act="class-plan" data-id="${c.s.id}">Plan it</button>` : ""}${c.where === "person" && c.place ? `<button class="btn sm" data-act="map" data-id="${esc(c.place)}">Map</button>` : ""}${placeBtn(c)}${live ? "" : `<button class="btn sm warn" data-act="class-skip" data-id="${c.key}">${c.xid ? "Remove this class" : "Cancel this class"}</button>`}`; };
+      : over ? (done ? "" : `${noSheets(c.s) ? "" : `<button class="btn sm primary" data-act="class-sheet" data-id="${c.key}">Write the sheet</button>`}<button class="btn sm" data-act="class-move" data-id="${c.key}">Move</button><button class="btn sm" data-act="class-skip" data-id="${c.key}">Didn't happen</button>`) + (c.where === "person" && c.place ? `<button class="btn sm" data-act="map" data-id="${esc(c.place)}">Map</button>` : "")
+      : `${live && !noSheets(c.s) ? `<button class="btn sm primary" data-act="class-sheet" data-id="${c.key}">Write the sheet</button>` : ""}${p ? `<button class="btn sm" data-act="lesson" data-id="${p.id}">Open the plan</button>` : mine ? `<button class="btn sm" data-act="class-plan" data-id="${c.s.id}">Plan it</button>` : ""}${c.where === "person" && c.place ? `<button class="btn sm" data-act="map" data-id="${esc(c.place)}">Map</button>` : ""}${placeBtn(c)}${live ? "" : `<button class="btn sm warn" data-act="class-skip" data-id="${c.key}">${c.xid ? "Remove this class" : "Cancel this class"}</button>`}`; };
   const row = (c, i, list) => {
     const live = c.start <= now && c.end > now, over = c.end <= now, mine = planned[c.s.id] === c.key, done = sheetFor(c), placing = S.placeFor === c.key && S.placeAt !== "hero", open = S.openRow === c.key || placing || (S.move === c.key && !(nx && nx.key === c.key && S.moveAt === "hero"));
-    const state = c.off ? "Cancelled" : live ? "On now" : over ? (done ? "Sheet written" : "To write up") : mine && openPlan(c.s) ? "Plan ready" : "";
+    const state = c.off ? "Cancelled" : live ? "On now" : over ? (done ? "Sheet written" : noSheets(c.s) ? "" : "To write up") : mine && openPlan(c.s) ? "Plan ready" : "";
     const same = i > 0 && list[i - 1].date === c.date;
     return `<div class="ar${live ? " now" : ""}${c.off ? " off" : ""}${open ? " open" : ""}"><div class="art"><button class="arh" data-act="class-open" data-id="${c.key}" aria-expanded="${open}">
         <span class="chip${c.n === 0 ? " today" : ""}${same ? " same" : ""}" aria-hidden="${same}"><small>${DAYS[c.d.getDay()].slice(0, 3)}</small><b>${c.d.getDate()}</b></span>
@@ -1378,7 +1380,7 @@ function viewToday(){
   const live = nx && nx.start <= now, nxPlan = nx ? openPlan(nx.s) : null, when = !nx ? "" : live ? "Until " + fmtTime(nx.end) : (nx.n === 0 ? "Today" : dayLabel(nx.d, nx.n)) + " at " + fmtTime(nx.start);
   const hero = !nx ? "" : `<div class="heroT${live ? " live" : ""}"><button class="hgo" data-act="${nxPlan ? "lesson" : "student"}" data-id="${nxPlan ? nxPlan.id : nx.s.id}" aria-label="${nxPlan ? "Open the plan for " + esc(nx.s.name) + "'s class" : "Open " + esc(nx.s.name) + "'s page"}"><span class="lab">${live ? "On now" : "Next class"}</span>
       <span class="hw">${ini(nx.s)}<span class="grow"><b>${esc(nx.s.name)}</b><span>${when}${!live && inWords(nx.start - now) ? ", " + inWords(nx.start - now) : ""}</span><span>${nx.where === "person" ? "In person" + (nx.place ? " at " + esc(nx.place) : "") : ftOf(nx.place) ? "On FaceTime" : "Online"}</span></span>${ico("chev")}</span></button>
-      <div class="actions">${live ? `<button class="btn primary" data-act="class-sheet" data-id="${nx.key}">Write the sheet</button>` : nxPlan ? `<button class="btn primary" data-act="lesson" data-id="${nxPlan.id}">Open the plan</button>` : `<button class="btn primary" data-act="class-plan" data-id="${nx.s.id}">Plan this class</button>`}
+      <div class="actions">${noSheets(nx.s) ? "" : live ? `<button class="btn primary" data-act="class-sheet" data-id="${nx.key}">Write the sheet</button>` : nxPlan ? `<button class="btn primary" data-act="lesson" data-id="${nxPlan.id}">Open the plan</button>` : `<button class="btn primary" data-act="class-plan" data-id="${nx.s.id}">Plan this class</button>`}
         ${nx.where !== "person" && /^https:\/\/\S+$/.test(nx.place) ? `<a class="btn" href="${esc(nx.place)}" target="_blank" rel="noopener noreferrer">Join</a>` : nx.where !== "person" && ftOf(nx.place) && ftOf(nx.place).to ? `<a class="btn" href="facetime://${esc(ftOf(nx.place).to)}">Start FaceTime</a>` : nx.where === "person" && nx.place ? `<button class="btn" data-act="map" data-id="${esc(nx.place)}">Map</button>` : ""}
         <button class="btn" data-act="class-move-hero" data-id="${nx.key}">Move</button>${placeBtn(nx, true)}${live ? "" : `<button class="btn" data-act="class-skip" data-id="${nx.key}">${nx.xid ? "Remove" : "Cancel"}</button>`}<button class="btn quiet" data-act="student" data-id="${nx.s.id}">${esc(nx.s.name)}'s page</button></div>
       ${S.move === nx.key && S.moveAt === "hero" ? moveForm(nx) : ""}${S.placeFor === nx.key && S.placeAt === "hero" ? placeForm(nx) : ""}</div>`;
@@ -1389,7 +1391,7 @@ function viewToday(){
   const owed = {}; due.forEach(c => { owed[c.key] = { c, write: true }; }); toBill().forEach(c => { (owed[c.key] = owed[c.key] || { c }).bill = true; });
   Object.keys(owed).map(k => owed[k]).sort((a, b) => a.c.start - b.c.start).forEach(o => { const c = o.c, more = S.needMore === c.key, billing = S.bill === c.key;
     needs.push(`<div class="need"><span class="nw">${ini(c.s)}<span><b>${esc(c.s.name)}</b><span class="hint">${c.n === 0 ? "Today" : c.n === -1 ? "Yesterday" : DAYS[c.d.getDay()].slice(0, 3) + " " + c.d.getDate() + " " + MONTHS[c.d.getMonth()]}, ${LENGTHS[c.mins] || c.mins + " min"}</span></span></span>
-      <span class="acts">${o.write ? `<button class="btn sm primary" data-act="class-sheet" data-id="${c.key}">Write the sheet</button>` : ""}${o.bill ? `<button class="btn sm${o.write || billing ? "" : " primary"}" data-act="bill-open" data-id="${c.key}" aria-expanded="${billing}">${billing ? "Close" : HOW_DO[howOf(c.s)] + " " + money(amountFor(c))}</button>` : ""}${!o.write ? "" : more ? `<button class="btn sm quiet" data-act="class-move" data-id="${c.key}">Move</button><button class="btn sm quiet" data-act="class-skip" data-id="${c.key}">Didn't happen</button>` : `<button class="btn sm quiet" data-act="need-more" data-id="${c.key}" aria-label="More for ${esc(c.s.name)}'s class">More</button>`}</span></div>${S.move === c.key ? moveForm(c) : ""}${billing && o.bill ? billForm(c) : ""}`); });
+      <span class="acts">${o.write ? `<button class="btn sm primary" data-act="class-sheet" data-id="${c.key}">Write the sheet</button>` : ""}${o.bill ? `<button class="btn sm${o.write || billing ? "" : " primary"}" data-act="bill-open" data-id="${c.key}" aria-expanded="${billing}">${billing ? "Close" : HOW_DO[howOf(c.s)] + " " + money(amountFor(c))}</button>` : ""}${!o.write ? "" : more ? `<button class="btn sm quiet" data-act="class-move" data-id="${c.key}">Move</button><button class="btn sm quiet" data-act="class-skip" data-id="${c.key}">Didn't happen</button><button class="btn sm quiet" data-act="no-sheets" data-id="${c.s.id}">No sheets for ${esc(c.s.name)}</button>` : `<button class="btn sm quiet" data-act="need-more" data-id="${c.key}" aria-label="More for ${esc(c.s.name)}'s class">More</button>`}</span></div>${S.move === c.key ? moveForm(c) : ""}${billing && o.bill ? billForm(c) : ""}`); });
   all.filter(c => !c.off && c.end > now && c.start - now < 24 * 3600e3 && planned[c.s.id] === c.key && !openPlan(c.s) && !(nx && nx.key === c.key)).forEach(c =>
     needs.push(`<div class="need"><span><b>No plan yet for ${esc(c.s.name)}</b>, ${dayLabel(c.d, c.n).toLowerCase()} at ${fmtTime(c.start)}</span><span class="acts"><button class="btn sm" data-act="class-plan" data-id="${c.s.id}">Plan it</button></span></div>`));
   ss.forEach(s => { const ns = unreadNotes(s.id); if (!ns.length) return;
@@ -1578,13 +1580,14 @@ function viewStudent(){
       <div class="f">Material they've asked for${(s.likes || []).length ? `<ul class="mem">${s.likes.map((m, i) => `<li><span>${esc(m)}</span><button class="x" data-act="unlike" data-id="${i}" aria-label="Remove this">×</button></li>`).join("")}</ul>` : ""}
         ${S.likeBusy ? working("Reading the example…") : `<div class="likeadd"><input id="like-new" maxlength="300" placeholder="Such as: sentences broken into labelled parts" aria-label="A kind of material they asked for"><button class="btn primary" data-act="like-add">Add</button></div>${canPhoto ? `<label class="btn sm quiet likeph" for="lk">${ico("photo")}Or add a photo of an example</label><input id="lk" type="file" accept="image/*" hidden>` : ""}`}
         ${S.likeErr ? `<p class="err">${esc(S.likeErr)}</p>` : ""}<p class="hint">Every new sheet for ${esc(s.name)} makes room for these. Only you see this.</p></div>
+      <div class="f">Sheets and plans<div class="actions" style="margin-top:4px"><button class="btn sm" data-act="no-sheets" data-id="${s.id}" aria-pressed="${noSheets(s)}">${noSheets(s) ? "Turn sheets and plans back on" : "Don't ask me for sheets or plans for " + esc(s.name)}</button></div><p class="hint">For a young child, or anyone you teach without a write-up. Their classes stay on Home and in Money.</p></div>
       <p class="hint">Changes save as you type.</p></div>`}
     ${s.example ? "" : scheduleCard(s)}
-    <div class="card"><h2>Next class</h2>${S.busy && S.busy.prep === s.id ? working("Planning the class…") : `
+    ${noSheets(s) ? `<div class="card"><h2>Sheets and plans</h2><p class="hint">Off for ${esc(s.name)}. kewai won't ask you to write a sheet or plan a class for them; their classes still show on Home and for getting paid. You can still make a sheet any time with New sheet.</p><div class="actions"><button class="btn sm" data-act="no-sheets" data-id="${s.id}">Turn back on</button></div></div>` : `<div class="card"><h2>Next class</h2>${S.busy && S.busy.prep === s.id ? working("Planning the class…") : `
       ${ideas.length ? `<div class="chips">${ideas.map((x, i) => `<button class="pick idea" data-act="prep-idea" data-id="${i}">${esc(x)}</button>`).join("")}</div>` : ""}
       <textarea id="pt" data-prep rows="2" placeholder="A topic: at the pharmacy, review of 了" aria-label="What to cover next class">${esc(S.prepTopic)}</textarea>
       <div class="actions"><button class="btn primary" data-act="prep" data-id="${s.id}">Plan the class</button></div>
-      <p class="hint">A plan only you see: what to cover, in what order, and what to watch for. Leave the box empty to follow on from the last class.</p>${S.err ? `<p class="err">${esc(S.err)}</p>` : ""}`}</div>
+      <p class="hint">A plan only you see: what to cover, in what order, and what to watch for. Leave the box empty to follow on from the last class.</p>${S.err ? `<p class="err">${esc(S.err)}</p>` : ""}`}</div>`}
     ${talkCard(s)}
     ${sendCard(s, ls)}
     ${portalCard(s, ls)}
@@ -1924,6 +1927,10 @@ const ACT = {
   "bill-undo"(key){ const c = billable().find(c => c.key === key); if (!c || !own(billedOf(c.s), bkey(c))) return;
     if (isObj(billedOf(c.s)[bkey(c)]) && billedOf(c.s)[bkey(c)].pp && S.pp) return ppTakeBack(c.s, bkey(c));
     const m = Object.assign({}, c.s.billed); delete m[bkey(c)]; c.s.billed = m; save(c.s.id); toast("Back on the list."); },
+  "no-sheets"(sid){ const s = docs[sid]; if (!s || s.kind !== "student") return "norender";
+    if (noSheets(s)) { delete s.noSheets; toast("Sheets and plans are back on for " + (s.name || "them") + "."); }
+    else { s.noSheets = true; S.needMore = ""; toast("Done. kewai won't ask for sheets or plans for " + (s.name || "them") + "."); }
+    save(s.id); },
   "talk-go"(sid){ if (!docs[sid]) return; S.studentId = sid; S.view = "student"; S.profileOpen = false; S.talkScroll = true; talkOpen(sid); window.scrollTo(0, 0); },
   "talk-all"(sid){ S.talkAll = sid; },
   "talk-send"(sid){ const el = document.getElementById("tk-text"), text = ((el && el.value) || "").trim().slice(0, 4000);
