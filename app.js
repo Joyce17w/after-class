@@ -175,12 +175,15 @@ async function load(){
   const back = new URLSearchParams(location.search).get("student");      // coming back from a student's side
   if (back && docs[back] && docs[back].kind === "student") { S.studentId = back; S.view = "student"; }
   if (back) history.replaceState(null, "", location.pathname);
+  const tg = /^#talk-(.+)$/.exec(location.hash || ""); let tsid = ""; try { tsid = tg ? decodeURIComponent(tg[1]) : ""; } catch (e) {}
+  if (tsid && docs[tsid] && docs[tsid].kind === "student") { S.studentId = tsid; S.view = "student"; S.talkScroll = true; }
   S.ready = true; render();
   if (portal()) {
     const get = u => net(u).then(r => (r.ok ? r.json() : null)).catch(() => null);
     get("api/bill").then(b => { if (b && (b.on || b.mercury || b.paypal)) { S.mail = !!b.on; S.merc = !!b.mercury; S.pp = !!b.paypal; renderSoon(); }
       if (b && (b.mercury || b.paypal)) get("api/bill?paid=1").then(p => { if (p && p.paid) { S.bankPaid = p.paid; renderSoon(); } }); });
     get("api/pay").then(p => { if (p && p.on) { S.card = true; S.paid = p.paid || {}; renderSoon(); } });
+    loadTalk();
     Promise.all([get("api/invite?student=_all"), get("api/calendar?link=1")]).then(([a, c]) => { if (a && a.notes) S.inbox = a.notes; if (c && c.k) S.calKey = c.k; renderSoon(); });
   }
 }
@@ -1105,7 +1108,7 @@ function mailPreview(remind){
   const body = parts.map(p => { const b = p.indexOf("{button}") >= 0, rest = p.replace(/\{button\}/g, "").trim();
     return (rest ? `<p>${esc(fill(rest)).replace(/\n/g, "<br>")}</p>` : "") + (b && word ? `<p><span class="mwbtn">${esc(word)}</span></p>` : ""); }).join("");
   const subj = (remind ? "Reminder: " : "") + fill(String(st.askSubj || "").replace(/\s+/g, " ").trim() || MAILW.subj);
-  return `<div class="mwsub"><span class="hint">Subject</span> ${esc(subj)}</div>${body}<p class="mwfoot">Sent for ${esc(me)} by kewai. Reply to this email and it goes straight to ${esc(me)}.</p>`;
+  return `<div class="mwsub"><span class="hint">Subject</span> ${esc(subj)}</div>${body}${portal() ? `<p>Questions about this? Write back to ${esc(me)}: <u>Write back</u></p><p class="mwfoot">Sent for ${esc(me)} by kewai.</p>` : `<p class="mwfoot">Sent for ${esc(me)} by kewai. Reply to this email and it goes straight to ${esc(me)}.</p>`}`;
 }
 function mailWords(){
   const st = settings(), r = S.mWordsFor === "remind", key = r ? "remindMsg" : "askMsg";
@@ -1244,9 +1247,40 @@ function setReply(ref, patchIt){
   save(s.id); return true;
 }
 function noteZone(){ try { const z = Intl.DateTimeFormat().resolvedOptions().timeZone, st = settings(); if (z && st.tz !== z) { st.tz = z; save("settings"); } } catch (e) {} }
-const unreadAll = () => students().reduce((n, s) => n + unreadNotes(s.id).length, 0);
+const unreadAll = () => students().reduce((n, s) => n + unreadNotes(s.id).length + (talkUnread(s.id) ? 1 : 0), 0);
+// Messages with each student, or whoever pays for them, kept in kewai (api/_talk.js). S.threads has a line per thread;
+// S.talk holds the one open on a student's page.
+const talkUnread = sid => { const t = (S.threads || {})[sid]; return t && t.unread > 0 && !(S.talk && S.talk.sid === sid && S.view === "student") ? t.unread : 0; };
+function loadTalk(){
+  if (!portal()) return; S.talkAt = Date.now();
+  net("api/talk?all=1").then(r => (r.ok ? r.json() : null)).then(a => { if (!a || !a.threads) return; const was = JSON.stringify(S.threads || {}); S.threads = a.threads;
+    const t = S.talk, on = t && S.view === "student" && S.studentId === t.sid && a.threads[t.sid];
+    if (on && t.items && (on.n !== t.items.length || on.unread)) talkOpen(t.sid);      // a reply came in while the page is open
+    if (JSON.stringify(a.threads) !== was) renderSoon(); }, () => {});
+}
+function talkOpen(sid){
+  if (!portal()) return;
+  if (!S.talk || S.talk.sid !== sid) S.talk = { sid, items: null, to: "", mail: false };
+  net("api/talk?student=" + encodeURIComponent(sid)).then(r => (r.ok ? r.json() : null)).then(j => { if (!j || !S.talk || S.talk.sid !== sid) return;
+    S.talk = { sid, items: Array.isArray(j.items) ? j.items : [], to: j.to || "", mail: !!j.mail }; if (S.threads && S.threads[sid]) S.threads[sid].unread = 0; renderSoon(); talkEnd();
+    if (S.talkScroll) { S.talkScroll = false; setTimeout(() => { const e = document.getElementById("talk"); if (e) e.scrollIntoView({ block: "start" }); }, 60); } }, () => {});
+}
+const talkEnd = () => setTimeout(() => { const l = document.querySelector("#talk .talk"); if (l) l.scrollTop = l.scrollHeight; }, 30);      // newest in view
+function talkWhen(at){ const d = new Date(at); if (!at || isNaN(d)) return ""; return (d.toDateString() === new Date().toDateString() ? "Today" : d.getDate() + " " + MONTHS[d.getMonth()]) + ", " + fmtTime(d); }
+function talkCard(s){
+  if (!portal() || s.example || !s.id) return "";
+  const t = S.talk && S.talk.sid === s.id ? S.talk : null, name = esc(s.name || "them"), items = t && t.items, to = t ? t.to : "";
+  const shown = items ? (S.talkAll === s.id ? items : items.slice(-20)) : [];
+  const list = !items ? `<p class="hint">Loading…</p>` : !items.length ? `<p class="hint">Write to ${name} here. It goes to them by email with a Write back button, and their answer comes back to this page and to Home.</p>`
+    : `${items.length > shown.length ? `<div class="actions" style="margin-top:0"><button class="btn sm quiet" data-act="talk-all" data-id="${s.id}">Show ${items.length - shown.length} earlier</button></div>` : ""}<div class="talk">${shown.map(x => `<div class="tm ${x.by === "me" ? "me" : "them"}"><div class="tb">${esc(x.text)}</div><div class="tw">${x.by === "me" ? "You" : name}${talkWhen(x.at) ? ", " + talkWhen(x.at) : ""}</div></div>`).join("")}</div>`;
+  const where = !t || !items ? "" : !to ? `<p class="hint">Add ${name}'s email under Getting paid to write to them here.</p>` : !t.mail ? `<p class="hint">Email isn't set up here, so messages are kept but not sent.</p>` : `<p class="hint">Goes to ${esc(to)} by email, with a Write back button. Their answer comes back here.</p>`;
+  return `<div class="card" id="talk"><h2>Messages</h2>${list}
+    <textarea id="tk-text" rows="3" maxlength="4000" aria-label="Message to ${name}" placeholder="Write to ${name}"${t && items && !to ? " disabled" : ""}></textarea>
+    <div class="actions"><button class="btn primary" data-act="talk-send" data-id="${s.id}"${S.talking || (t && items && !to) ? " disabled" : ""}>${S.talking ? "Sending…" : "Send"}</button></div>${where}</div>`;
+}
 function loadInbox(){
   if (!portal()) return;
+  loadTalk();
   net("api/invite?student=_all").then(r => (r.ok ? r.json() : null)).then(a => {
     if (!a || !a.notes) return; const was = unreadAll(); S.inbox = a.notes;
     if (unreadAll() !== was) renderSoon();
@@ -1304,6 +1338,7 @@ function classForm(ss, lock){
     <div class="actions"><button class="btn sm primary" data-act="class-add-save">Add it</button><button class="btn sm quiet" data-act="class-add">Never mind</button></div></div>`;
 }
 function viewToday(){
+  if (S.ready && portal() && Date.now() - (S.talkAt || 0) > 5000) setTimeout(loadTalk);      // Home always shows who wrote back
   const now = new Date(), ss = students().filter(s => !s.example),
     // a weekly class that was moved shows once, at its new time, not also as a cancelled row at the old one
     all = classes(0, 7).filter(c => !(c.off && (c.s.extras || []).some(x => x.from === c.date))), due = toWrite();
@@ -1359,6 +1394,8 @@ function viewToday(){
     needs.push(`<div class="need"><span><b>No plan yet for ${esc(c.s.name)}</b>, ${dayLabel(c.d, c.n).toLowerCase()} at ${fmtTime(c.start)}</span><span class="acts"><button class="btn sm" data-act="class-plan" data-id="${c.s.id}">Plan it</button></span></div>`));
   ss.forEach(s => { const ns = unreadNotes(s.id); if (!ns.length) return;
     needs.push(`<div class="need"><span><b>${esc(s.name)} sent ${ns.length > 1 ? ns.length + " notes" : ns[0].kind === "hw" ? "an answer" : "a question"}</b>: ${esc(String(ns[0].text || "").slice(0, 90))}${String(ns[0].text || "").length > 90 ? "…" : ""}</span><span class="acts"><button class="btn sm primary" data-act="inbox-open" data-id="${s.id}">Read</button></span></div>`); });
+  ss.forEach(s => { const t = (S.threads || {})[s.id]; if (!talkUnread(s.id)) return; const last = t.last && t.last.by === "them" ? String(t.last.text || "") : "";
+    needs.unshift(`<div class="need"><span><b>${esc(s.name)} wrote back</b>${last ? ": " + esc(cut(last.replace(/\s+/g, " "), 90)) : ""}</span><span class="acts"><button class="btn sm primary" data-act="talk-go" data-id="${s.id}">Read</button></span></div>`); });
   const week = all.map(row).join(""), far = classes(8, 90).filter(c => c.xid), later = far.map(row).join("");
   const addForm = S.addClass ? classForm(ss) : "";
   return `<div class="page narrow">${head}
@@ -1523,6 +1560,7 @@ function viewPlanClass(){
 }
 function viewStudent(){
   const s = docs[S.studentId]; if (!s) return viewStudents();
+  if (portal() && !s.example && s.id && (!S.talk || S.talk.sid !== s.id)) setTimeout(() => talkOpen(s.id));
   const ls = lessonsOf(s.id), bank = knownWords(s.id, null), ideas = ((ls.find(l => !l.prep) || {}).nextIdeas || []).slice(0, 3);
   const b = f => `id="s-${f}" data-sbind="${f}" data-sid="${s.id}"`;
   return `<div class="page narrow"><div class="toprow"><button class="btn sm quiet" data-act="nav" data-id="students">${ico("back")}Students</button></div>
@@ -1547,6 +1585,7 @@ function viewStudent(){
       <textarea id="pt" data-prep rows="2" placeholder="A topic: at the pharmacy, review of 了" aria-label="What to cover next class">${esc(S.prepTopic)}</textarea>
       <div class="actions"><button class="btn primary" data-act="prep" data-id="${s.id}">Plan the class</button></div>
       <p class="hint">A plan only you see: what to cover, in what order, and what to watch for. Leave the box empty to follow on from the last class.</p>${S.err ? `<p class="err">${esc(S.err)}</p>` : ""}`}</div>
+    ${talkCard(s)}
     ${sendCard(s, ls)}
     ${portalCard(s, ls)}
     ${s.example ? "" : billCard(s)}
@@ -1645,7 +1684,7 @@ window.addEventListener("popstate", ev => { const k = ev.state && ev.state.k; if
   if (v === "lesson") { if (!docs[id]) return; S.lessonId = id; }
   if (v === "student" || v === "plan") { if (!docs[id]) return; S.studentId = id; }
   S.view = v; S.confirm = null; S.undo = null; navKey = k; render(); window.scrollTo(0, 0); });
-const HELD = '#sx-title,#sx-text,#like-new,input[id^="rp-"]'; let heldAt = "";
+const HELD = '#sx-title,#sx-text,#like-new,#tk-text,input[id^="rp-"]'; let heldAt = "";
 function render(){
   try { syncReminders(); } catch (e) {}
   try { syncWidget(); } catch (e) {}
@@ -1885,6 +1924,20 @@ const ACT = {
   "bill-undo"(key){ const c = billable().find(c => c.key === key); if (!c || !own(billedOf(c.s), bkey(c))) return;
     if (isObj(billedOf(c.s)[bkey(c)]) && billedOf(c.s)[bkey(c)].pp && S.pp) return ppTakeBack(c.s, bkey(c));
     const m = Object.assign({}, c.s.billed); delete m[bkey(c)]; c.s.billed = m; save(c.s.id); toast("Back on the list."); },
+  "talk-go"(sid){ if (!docs[sid]) return; S.studentId = sid; S.view = "student"; S.profileOpen = false; S.talkScroll = true; talkOpen(sid); window.scrollTo(0, 0); },
+  "talk-all"(sid){ S.talkAll = sid; },
+  "talk-send"(sid){ const el = document.getElementById("tk-text"), text = ((el && el.value) || "").trim().slice(0, 4000);
+    if (!text) { toast("Write your message first."); return "norender"; } if (S.talking) return "norender";
+    S.talking = true; render();
+    net("api/talk", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ student: sid, text }) })
+      .then(r => r.json().catch(() => ({})).then(j => ({ r, j }))).then(({ r, j }) => { S.talking = false;
+        if (!r.ok || !j.ok) { toast(r.status === 429 ? "That's the most messages for one day. Try again tomorrow." : r.status === 401 ? "You're signed out. Sign in and send it again." : "It didn't send. Try again."); render(); return; }
+        const e2 = document.getElementById("tk-text"); if (e2) e2.value = "";
+        if (S.talk && S.talk.sid === sid && S.talk.items) S.talk.items.push(j.item);
+        if (S.threads) S.threads[sid] = Object.assign({}, S.threads[sid], { n: ((S.threads[sid] || {}).n || 0) + 1, last: j.item, unread: 0 });
+        talkEnd(); toast(j.mailed ? "Sent to " + j.to + "." : j.why === "demo" ? "Saved. The demo doesn't send email." : j.why === "no_email" ? "Saved here. Add their email to send it." : "Saved here, but the email didn't go. Try again in a minute.");
+        render(); }, () => { S.talking = false; toast("It didn't send. Check your connection and try again."); render(); });
+    return "norender"; },
   "inbox-open"(sid){ S.studentId = sid; S.view = "student"; window.scrollTo(0, 0); },
   "note-reply"(i){ const el = document.getElementById("rp-" + i), text = ((el && el.value) || "").trim().slice(0, 1000); if (!text) { toast("Write your reply first."); return "norender"; } el.value = "";
     if (setReply(i, { text, seen: true }) === false) return "norender"; toast("Reply sent. They'll see it on their side."); },
@@ -2118,7 +2171,8 @@ document.addEventListener("input", ev => {
 });
 
 const h0 = (location.hash || "").slice(1); if (["new", "sheets", "students", "money", "import", "style"].includes(h0)) S.view = h0;
-window.addEventListener("hashchange", () => { const h = (location.hash || "").slice(1); if (["today", "new", "sheets", "students", "money", "import", "style"].includes(h) && h !== S.view) { S.view = h; render(); } });
+window.addEventListener("hashchange", () => { const h = (location.hash || "").slice(1);
+  if (/^talk-/.test(h) && S.ready) { let sid = ""; try { sid = decodeURIComponent(h.slice(5)); } catch (e) {} if (docs[sid] && docs[sid].kind === "student") { ACT["talk-go"](sid); render(); } return; } if (["today", "new", "sheets", "students", "money", "import", "style"].includes(h) && h !== S.view) { S.view = h; render(); } });
 render();
 load();
 })();

@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#FBF7EE">
+<meta name="robots" content="noindex">
+<link rel="icon" href="icons/icon-192.png?v=4">
+<title>Messages, kewai 课外</title>
+<style>
+:root{--paper:#FBF7EE;--ink:#1A1915;--mut:#6B665B;--line:#E4DCCB;--card:#FFFDF8;--red:#B4331A}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--paper);color:var(--ink);font:17px/1.55 "Avenir Next","Segoe UI","Helvetica Neue",Arial,"PingFang SC",sans-serif}
+main{max-width:40rem;margin:0 auto;padding:40px 18px 60px}
+h1{font-size:26px;line-height:1.2;margin:0 0 6px;font-weight:600}
+p{margin:0 0 12px}
+.top{font-size:15px;color:var(--mut);margin-bottom:22px}
+.hint{color:var(--mut);font-size:15px}
+.list{display:flex;flex-direction:column;gap:10px;margin:22px 0}
+.msg{max-width:85%;padding:10px 14px;border-radius:16px;white-space:pre-wrap;overflow-wrap:anywhere}
+.msg.me{align-self:flex-end;background:var(--ink);color:var(--paper);border-bottom-right-radius:4px}
+.msg.them{align-self:flex-start;background:var(--card);border:1px solid var(--line);border-bottom-left-radius:4px}
+.when{font-size:12px;color:var(--mut);margin:0 4px}
+.when.me{align-self:flex-end}
+textarea{width:100%;min-height:110px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--card);font:inherit;color:inherit;resize:vertical}
+textarea:focus{outline:2px solid var(--ink);outline-offset:1px}
+button{margin-top:10px;padding:12px 22px;border:0;border-radius:12px;background:var(--ink);color:var(--paper);font:inherit;font-weight:600;cursor:pointer}
+button:disabled{opacity:.55;cursor:default}
+.err{color:var(--red)}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<p class="top">kewai 课外</p>
+<section id="load"><p class="hint">Opening your messages…</p></section>
+<section id="gone" hidden><h1>This link doesn't work</h1><p>It may have been copied only in part. Open the newest email from your tutor and press Write back again.</p></section>
+<section id="busy" hidden><h1>Please wait a moment</h1><p>There were too many tries from here. Try again in a few minutes.</p></section>
+<section id="fail" hidden><h1>Something went wrong</h1><p>Nothing was lost. Please try again in a minute.</p></section>
+<section id="talk" hidden>
+  <h1 id="title"></h1>
+  <p class="hint" id="sub"></p>
+  <div class="list" id="list" aria-live="polite"></div>
+  <form id="form">
+    <label for="text" class="hint" id="lab"></label>
+    <textarea id="text" maxlength="4000" required></textarea>
+    <button type="submit" id="go">Send</button>
+    <p class="hint" id="note" role="status"></p>
+  </form>
+</section>
+</main>
+<script src="m.js"></script>
+</body>
+</html>

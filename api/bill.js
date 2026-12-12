@@ -16,6 +16,7 @@ const { findCharge, EMAIL, stripeOn, usd, issueLink } = require("./_bill");
 const merc = require("./_mercury");
 const paypal = require("./_paypal");
 const { compose } = require("./_words");
+const talk = require("./_talk");
 const PER_DAY = 40;
 // Local testing only: MAIL_FAKE=1 pretends every email went, and is ignored on Vercel.
 const fake = () => !process.env.VERCEL && process.env.MAIL_FAKE === "1";
@@ -75,7 +76,10 @@ module.exports = async (req, res) => {
     if (!claim.rowCount) return send(res, 409, { error: remind ? "reminded" : "already" });
     const undo = () => pool.query("update docs set data = data #- " + (remind ? "array['billed', $3::text, 'reminded']" : "array['billed', $3::text]") + ", updated_at = now() where owner = $1 and id = $2", [me, sid, key]).catch(() => {});
 
+    // The student's "Write back" page, so a question about the bill comes back into kewai instead of the tutor's inbox.
+    const back = await talk.linkFor(pool, sid).catch(() => "");
     if (viaPayPal) {
+      c.talk = back;
       try { if (remind) await paypal.remind(pool, me, sid, key); else await paypal.request(pool, me, c, to, day); }
       // A request an earlier try already got through is found by its number in _paypal.js and counts as sent.
       catch (e) { await undo(); if (e.paypal) return send(res, 502, { error: "paypal", why: String(e.why || "").slice(0, 160) }); throw e; }
@@ -100,7 +104,7 @@ module.exports = async (req, res) => {
     const payLine = card ? "You can pay here with Apple Pay or a card:" : bankUrl ? "The invoice is here:" : "You can pay here:";
     // The words are the tutor's own if they have written some (see _words.js). The message goes as a web page too, so the link shows as a short
     // button: some mail apps (Outlook) rewrite a bare link in plain text into a very long one.
-    const { subject, text, html } = compose(st, remind, { name: first, date: when, minutes: mins, amount: money, class: what, me: tutor }, payUrl ? { url: payUrl, word: payWord, line: payLine } : null);
+    const { subject, text, html } = compose(st, remind, { name: first, date: when, minutes: mins, amount: money, class: what, me: tutor }, payUrl ? { url: payUrl, word: payWord, line: payLine } : null, back);
     let sent = false;
     if (fake()) sent = true;
     else try {

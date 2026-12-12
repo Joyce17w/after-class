@@ -17,6 +17,10 @@
       "destination": "/api/student?route=say"
     },
     {
+      "source": "/api/talk",
+      "destination": "/api/student?route=talk"
+    },
+    {
       "source": "/api/ai/sheets",
       "destination": "/api/student?route=ai&p=sheets"
     },
@@ -85,6 +89,10 @@
       "destination": "/paid.html"
     },
     {
+      "source": "/m",
+      "destination": "/m.html"
+    },
+    {
       "source": "/:slug([a-z0-9][a-z0-9-]+)",
       "destination": "/student.html"
     }
@@ -143,6 +151,15 @@
     },
     {
       "source": "/student.html",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex"
+        }
+      ]
+    },
+    {
+      "source": "/m.html",
       "headers": [
         {
           "key": "X-Robots-Tag",

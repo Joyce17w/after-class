@@ -51,6 +51,7 @@ const forget = () => { const k = "pp:tutor1\nchecked"; rows.delete(k); };
   ok("the link to the request is kept", one.url === "https://www.paypal.com/invoice/p/#INV2-1" && (await P.sent(pool, me, "s1", "2026-12-04|x1")).url === one.url, one);
   ok("the keys are only ever sent to get a token", pp.calls.filter((x) => x.auth === BASIC).every((x) => x.url === "/v1/oauth2/token"));
   ok("one token serves several calls", pp.tokens === 1, pp.tokens);
+  ok("with no Write back page, the note is just thanks", inv1.detail.note === "Thank you, Joyce.", inv1.detail.note);
 
   // ---- the same class twice never makes a second request
   const again = await P.request(pool, me, c(), "bill@example.com", "2026-12-05");
@@ -107,6 +108,12 @@ const forget = () => { const k = "pp:tutor1\nchecked"; rows.delete(k); };
   const chk = await P.check();
   ok("the check says whether PayPal answers, without showing the keys", chk.token.ok && chk.invoices.ok && !JSON.stringify(chk).includes(SECRET) && !JSON.stringify(chk).includes(ID), chk);
 
+  // ---- the Write back page in the note (last, so it doesn't move the requests counted above)
+  pp.mode = "ok";
+  await P.request(pool, me, c({ key: "talk|1", talk: "https://kewai.app/m#abcdefghijklmnopqrstuvwx" }), "bill@example.com", "2026-12-05");
+  ok("the note points to the Write back page when there is one", pp.inv[pp.inv.length - 1].detail.note === "Thank you, Joyce. Questions? Write to Joyce here: https://kewai.app/m#abcdefghijklmnopqrstuvwx", pp.inv[pp.inv.length - 1].detail.note);
+  await P.request(pool, me, c({ key: "talk|2", talk: "javascript:alert(1)" }), "bill@example.com", "2026-12-05");
+  ok("anything that isn't a web address is left out of the note", pp.inv[pp.inv.length - 1].detail.note === "Thank you, Joyce.", pp.inv[pp.inv.length - 1].detail.note);
   console.log(pass + " passed, " + fail + " failed");
   srv.close(); process.exit(fail ? 1 : 0);
 })().catch((e) => { console.log("crash", e); process.exit(1); });

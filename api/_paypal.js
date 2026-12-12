@@ -75,7 +75,7 @@ async function request(pool, me, c, email, day) {
   const name = tidy((c.bill || c.s.bill || {}).name) || tidy(c.s.name), parts = name.split(" ");
   const body = (n) => ({
     detail: { invoice_number: n, invoice_date: day, currency_code: "USD", payment_term: { due_date: plus(day, days) },
-      note: tidy("Thank you" + (c.tutor ? ", " + c.tutor : "") + ".", 300) },
+      note: tidy("Thank you" + (c.tutor ? ", " + c.tutor : "") + "." + (/^https:\/\/\S+$/.test(String(c.talk || "")) ? " Questions? Write to " + (c.tutor || "your tutor") + " here: " + c.talk : ""), 1000) },
     primary_recipients: [{ billing_info: Object.assign({ email_address: email }, name ? { name: parts.length > 1 ? { given_name: parts[0], surname: parts.slice(1).join(" ") } : { given_name: parts[0] } } : {}) }],
     items: [{ name: tidy(c.what, 200) || "Class", description: tidy(c.when + " (" + c.mins + " minutes)", 1000), quantity: "1", unit_amount: { currency_code: "USD", value: (Math.round(c.amount * 100) / 100).toFixed(2) }, unit_of_measure: "QUANTITY" }],
     configuration: { allow_tip: false, tax_inclusive: false, partial_payment: { allow_partial_payment: false } } });

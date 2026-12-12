@@ -8,20 +8,24 @@ const clean = (v, max) => String(v == null ? "" : v).replace(/\r\n?/g, "\n").rep
 const fill = (t, vars) => (vars.name ? t : t.replace(/[ \t]*\{name\}/g, "")).replace(/\{(name|date|minutes|amount|class|me)\}/g, (m, k) => String(vars[k] == null ? "" : vars[k]));
 const h = (v) => String(v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
-// vars: { name, date, minutes, amount, class, me }. pay: { url, word, line } or null. Returns { subject, text, html }.
-function compose(st, remind, vars, pay) {
+// vars: { name, date, minutes, amount, class, me }. pay: { url, word, line } or null. talk: the "Write back" page for this
+// student, or "" (see _talk.js). Returns { subject, text, html }.
+function compose(st, remind, vars, pay, talk) {
   const own = clean(remind ? st.remindMsg : st.askMsg, 1500).trim(), tpl = own || (remind ? REMIND : ASK);
   let parts = tpl.split(/\n[ \t]*\n+/).map((p) => p.trim()).filter(Boolean);
   const has = parts.some((p) => p.indexOf("{button}") >= 0);
   if (pay && !has) parts.push("{button}");                                   // the way to pay is never left out
   parts = parts.map((p) => p.indexOf("{button}") >= 0 ? (pay ? { button: true, rest: p.replace(/\{button\}/g, "").trim() } : { rest: p.replace(/\{button\}/g, "").trim() }) : { rest: p })
     .filter((p) => p.button || p.rest);
-  const foot = "Sent for " + vars.me + " by kewai. Reply to this email and it goes straight to " + vars.me + ".";
-  const text = parts.map((p) => [p.rest ? fill(p.rest, vars) : "", p.button ? pay.line + " " + pay.url : ""].filter(Boolean).join("\n")).concat(["--\n" + foot]).join("\n\n");
+  talk = /^https:\/\/[^\s"<>]+$/.test(String(talk || "")) ? String(talk) : "";
+  const foot = talk ? "Sent for " + vars.me + " by kewai." : "Sent for " + vars.me + " by kewai. Reply to this email and it goes straight to " + vars.me + ".";
+  const ask = talk ? "Questions about this? Write back to " + vars.me + ":" : "";
+  const text = parts.map((p) => [p.rest ? fill(p.rest, vars) : "", p.button ? pay.line + " " + pay.url : ""].filter(Boolean).join("\n")).concat(talk ? [ask + " " + talk] : []).concat(["--\n" + foot]).join("\n\n");
   const P = 'style="margin:0 0 16px"';
   const html = '<div style="font:16px/1.5 -apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#1c1b19;max-width:520px">'
     + parts.map((p) => (p.rest ? "<p " + P + ">" + h(fill(p.rest, vars)).replace(/\n/g, "<br>") + "</p>" : "")
       + (p.button ? "<p " + P + '><a href="' + h(pay.url) + '" style="display:inline-block;background:#1c1b19;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:8px;font-weight:600">' + h(pay.word) + "</a></p>" : "")).join("")
+    + (talk ? '<p style="margin:8px 0 0;font-size:15px">' + h(ask) + ' <a href="' + h(talk) + '" style="color:#1c1b19;font-weight:600">Write back</a></p>' : "")
     + '<p style="margin:24px 0 0;font-size:13px;color:#77746c">' + h(foot) + "</p></div>";
   const subj = fill(clean(st.askSubj, 150).replace(/\s+/g, " ").trim() || SUBJECT, vars).replace(/\s+/g, " ").trim().slice(0, 200);
   return { subject: (remind ? "Reminder: " : "") + subj, text, html };

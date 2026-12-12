@@ -38,7 +38,7 @@ http.createServer((req, res) => {
   if (AI) { api = ["", "student"]; u.searchParams.set("route", "ai"); u.searchParams.set("p", AI); }
   if (u.pathname === "/oauth/authorize") u.pathname = "/connect.html";
   if (api) {
-    const via = { stripe: ["pay", "stripe"], push: ["session", "push"], order: ["student", "order"], say: ["student", "say"] }[api[1]];      // the same two rewrites as vercel.json
+    const via = { stripe: ["pay", "stripe"], push: ["session", "push"], order: ["student", "order"], say: ["student", "say"], talk: ["student", "talk"] }[api[1]];      // the same two rewrites as vercel.json
     if (via) { api[1] = via[0]; u.searchParams.set("route", via[1]); }
     const file = path.join(root, "api", api[1] + ".js");
     if (!fs.existsSync(file)) { res.statusCode = 404; return res.end("{}"); }
@@ -52,7 +52,7 @@ http.createServer((req, res) => {
     });
     return;
   }
-  if (u.pathname === "/privacy" || u.pathname === "/support" || u.pathname === "/paid") u.pathname += ".html";
+  if (u.pathname === "/privacy" || u.pathname === "/support" || u.pathname === "/paid" || u.pathname === "/m") u.pathname += ".html";
   if (u.pathname === "/s" || (/^\/[a-z0-9][a-z0-9-]+$/.test(u.pathname) && !fs.existsSync(path.join(root, u.pathname)))) u.pathname = "/student.html";
   let p = path.normalize(path.join(root, decodeURIComponent(u.pathname)));
   if (!p.startsWith(root) || /\/(api|node_modules|tools)\/|\/\.env/.test(p)) { res.statusCode = 404; return res.end(); }

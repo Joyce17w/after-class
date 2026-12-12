@@ -14,6 +14,7 @@ const { SHAPE, LIMIT, KNOWN, mergeProgress } = require("./_shape");
 module.exports = async (req, res) => {
   if (req.query && req.query.route === "order") return require("./_order")(req, res);      // /api/order arrives here (vercel.json): the plan allows twelve functions
   if (req.query && req.query.route === "say") return require("./_say")(req, res);          // /api/say: Chinese read aloud by a neural voice
+  if (req.query && req.query.route === "talk") return require("./_talk")(req, res);        // /api/talk: messages with a student or whoever pays
   if (req.query && req.query.route === "ai") return require("./_ai")(req, res);            // a student's sheets for their own AI assistant: /api/ai, /mcp, /oauth/*
   if (!ownRequest(req)) return send(res, 403, { error: "forbidden" });
   try {

@@ -49,6 +49,8 @@ module.exports = async (req, res) => {
         await pool.query("delete from student_links where student_id = $1", [id]);
         await pool.query("delete from docs where owner = $1", ["s:" + id]);
         await pool.query("delete from push_tokens where who = $1", ["s:" + id]);
+        // and their messages, which also retires the Write back link
+        await pool.query("delete from docs where (owner = 'talk' and id = $1) or (owner = 'talklog' and (id = $2 or id = $3 or id = $4))", [id, id + "|me", id + "|them", id + "|told"]);
       }
       return send(res, 200, { ok: true });
     }

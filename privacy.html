@@ -58,7 +58,8 @@ th{font-weight:600;white-space:nowrap}
 <tr><th>Neon</th><td>Stores the database.</td></tr>
 <tr><th>Anthropic</th><td>When the tutor drafts a sheet or plan, her class notes are sent to Anthropic's language model to produce a draft she then edits. When a student imports a word list with missing pinyin or meanings, the words on that list are sent to be completed. Nothing else about the student is sent.</td></tr>
 <tr><th>Duolingo</th><td>Only if a student connects it: their Duolingo username is used to look up their public streak and points.</td></tr>
-<tr><th>coss.com</th><td>Only if the tutor asks the page to email a payment request: the student's email address, first name, the class date and the amount are sent to coss.com, an email delivery service, to deliver that one message.</td></tr>
+<tr><th>coss.com</th><td>Only when the tutor emails a payment request or a message: the student's email address, first name, and what the email says (for a payment request, the class date and the amount) are sent to coss.com, an email delivery service, to deliver that one message. When the student writes back on the page the email links to, the tutor gets an email with what they wrote.</td></tr>
+<tr><th>PayPal</th><td>Only if the tutor sends a student a payment request through her PayPal account: the student's name and email address, the class date and the amount are sent to PayPal, which writes the request and emails it. The payment itself happens in PayPal; kewai never sees card or bank details.</td></tr>
 <tr><th>Mercury</th><td>Only if the tutor invoices a student through their Mercury account: the student's name and email address, the class date and the amount are sent to Mercury, a banking service, which writes the invoice and emails it.</td></tr>
 <tr><th>Microsoft Azure</th><td>When someone taps a listen button, the Chinese word or sentence being read (and its pinyin) is sent to Microsoft's speech service to make the recording, which kewai then keeps so the same line is not sent again. Nothing about who tapped it is sent.</td></tr>
 <tr><th>Photon</th><td>When the tutor types the address of an in-person class, the words she types are sent to Photon, an address lookup built on OpenStreetMap, to suggest matching places. Nothing about a student is sent with them.</td></tr>
@@ -67,7 +68,7 @@ th{font-weight:600;white-space:nowrap}
 </table>
 
 <h2>How long it is kept</h2>
-<p>For as long as the student is taking classes. When the tutor removes a student, their page, word list, practice record, notes and check-ins are deleted with them.</p>
+<p>For as long as the student is taking classes. When the tutor removes a student, their page, word list, practice record, notes, check-ins and messages are deleted with them, and the link to write back stops working.</p>
 
 <h2>Your choices</h2>
 <ul>
