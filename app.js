@@ -1309,7 +1309,7 @@ function talkCard(s){
   if (!portal() || s.example || !s.id) return "";
   const t = S.talk && S.talk.sid === s.id ? S.talk : null, name = esc(s.name || "them"), items = t && t.items, to = t ? t.to : "";
   const shown = items ? (S.talkAll === s.id ? items : items.slice(-20)) : [];
-  const list = !items ? `<p class="hint">Loading…</p>` : !items.length ? `<p class="hint">Write to ${name} here. It goes to them by email with a Write back button, and their answer comes back to this page and to Home.</p>`
+  const list = !items ? `<p class="hint">Loading…</p>` : !items.length ? `<p class="hint">Write to ${name} here.${t && !t.to && t.page ? " It shows on their page." : t && t.to ? " It goes to them by email with a Write back button" + (t.page ? ", and shows on their page" : "") + "." : ""} Their answer comes back to this page and to Home.</p>`
     : `${items.length > shown.length ? `<div class="actions" style="margin-top:0"><button class="btn sm quiet" data-act="talk-all" data-id="${s.id}">Show ${items.length - shown.length} earlier</button></div>` : ""}<div class="talk">${shown.map(x => `<div class="tm ${x.by === "me" ? "me" : "them"}"><div class="tb">${esc(x.text)}</div><div class="tw">${x.by === "me" ? "You" : name}${talkWhen(x.at) ? ", " + talkWhen(x.at) : ""}</div></div>`).join("")}</div>`;
   const off = !!(t && items && !to && !t.page);      // nowhere to reach them yet
   const where = !t || !items ? "" : off ? `<p class="hint">To write to ${name} here, add their email under Getting paid, or make their page under ${name}'s side.</p>`

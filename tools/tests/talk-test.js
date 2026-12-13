@@ -104,6 +104,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   await put("tk-page", { id: "tk-page", kind: "student", name: "Page Only", level: "hsk1", script: "simplified", pinyin: "all", lang: "English", about: "", memory: [], bill: { how: "cash" } });
   const link0 = await (await ctx.request.post(B + "/api/invite?student=tk-page", { data: {}, headers: H })).json();
   await p.goto(B + "/?student=tk-page"); await p.waitForSelector("#talk"); await p.waitForTimeout(900);
+  ok("page but no email: the box never says it goes by email", !/by email/.test(await text("#talk")), await text("#talk"));
   ok("page but no email: the box says it shows on their page, and Send is on", /Shows on Page Only's page, since there's no email/.test(await text("#talk")) && !(await p.isDisabled('[data-act="talk-send"]')), await text("#talk"));
   await p.fill("#tk-text", "Hi! Class is at 4:10 on Thursday."); await p.click('[data-act="talk-send"]'); await p.waitForTimeout(700);
   ok("sending says it's on their page", /It's on Page Only's page/.test(await toast()), await text("#toast"));
