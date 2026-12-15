@@ -413,7 +413,9 @@ const ERR = { not_granted: "Drafting is turned off for this page. Allow it in th
   bad_key: "Anthropic doesn't recognise the saved API key. It may have been deleted or copied incompletely. Paste a new one in Settings, under This device.",
   key_denied: "The saved API key isn't allowed to do this. Check the key at console.anthropic.com.",
   no_credit: "The API account is out of credit. Top it up at console.anthropic.com.",
-  offline: "No connection. Drafting needs the internet." };
+  offline: "No connection. Drafting needs the internet.",
+  unverified: "AI drafting starts once you confirm your email: open the link kewai emailed you, or send it again from the note at the bottom of the page.",
+  busy: "Two drafts are already being written. Try again when one is done." };
 const prog = u => { const el = $("#prog"); if (el) el.textContent = Math.round(u.text.length / 6) + " words so far"; };
 // Signed in, the drafting key lives on the server, so there is nothing for the person to paste or top up.
 const ERR_CLOUD = { no_key: 1, bad_key: 1, key_denied: 1, no_credit: 1 };
@@ -2029,7 +2031,7 @@ const ACT = {
     (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(() => toast("Message copied. Paste it wherever you text them."), () => toast("Couldn't copy the message.")); return "norender"; },
   // kewai's server sends the email. It decides the recipient and the amount from what is saved, and refuses a class already sent.
   "bill-mail"(key){ const c = billable().find(c => c.key === key); if (!c || S.mailing) return "norender"; S.mailing = key; render();
-    const WHY = { paid: "That class is already paid by card.", no_card: "Card payments aren't switched on for kewai.", not_usd: "Card links are in US dollars only.", no_email: "Add their email first.", no_reply: "Add your own email in Settings first.", too_many: "That's the daily limit for emails. Try again tomorrow.", not_sent: "The email didn't go. Nothing was marked; try again.", no_class: "Save the class first, then try again.", no_rate: "Set their rate first.", signed_out: "You've been signed out. Sign in and try again." };
+    const WHY = { paid: "That class is already paid by card.", no_card: "Card payments aren't switched on for kewai.", not_usd: "Card links are in US dollars only.", no_email: "Add their email first.", no_reply: "Add your own email in Settings first.", too_many: "That's the daily limit for emails. Try again tomorrow.", not_sent: "The email didn't go. Nothing was marked; try again.", no_class: "Save the class first, then try again.", no_rate: "Set their rate first.", unverified: "Confirm your email first: open the link kewai emailed you (or send it again from the note at the bottom of the page). Nothing was sent.", signed_out: "You've been signed out. Sign in and try again." };
     const fin = (msg, mark) => { S.mailing = ""; if (mark) { const m = Object.assign({}, billedOf(c.s)); m[bkey(c)] = mark; c.s.billed = m; save(c.s.id); S.bill = ""; } toast(msg); render(); };
     settle(c.s.id).then(() => net("api/bill", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ student: c.s.id, date: c.date, time: pad2(c.start.getHours()) + ":" + pad2(c.start.getMinutes()), second: !!c.at2, xid: c.xid || "", day: today() }) }))
       .then(r => r.json().then(j => ({ r, j }), () => ({ r, j: {} })))
@@ -2075,7 +2077,7 @@ const ACT = {
         const e2 = document.getElementById("tk-text"); if (e2) e2.value = "";
         if (S.talk && S.talk.sid === sid && S.talk.items) S.talk.items.push(j.item);
         if (S.threads) S.threads[sid] = Object.assign({}, S.threads[sid], { n: ((S.threads[sid] || {}).n || 0) + 1, last: j.item, unread: 0 });
-        talkEnd(); toast(j.mailed ? "Sent to " + j.to + "." : j.page && j.why !== "demo" ? "Sent. It's on " + ((docs[sid] || {}).name || "their") + "'s page." : j.why === "demo" ? "Saved. The demo doesn't send email." : j.why === "no_email" ? "Saved here. Add their email to send it." : "Saved here, but the email didn't go. Try again in a minute.");
+        talkEnd(); toast(j.mailed ? "Sent to " + j.to + "." : j.page && j.why !== "demo" ? "Sent. It's on " + ((docs[sid] || {}).name || "their") + "'s page." : j.why === "demo" ? "Saved. The demo doesn't send email." : j.why === "no_email" ? "Saved here. Add their email to send it." : j.why === "unverified" ? "Saved here. It will be emailed once you confirm your email: open the link kewai emailed you." : "Saved here, but the email didn't go. Try again in a minute.");
         render(); }, () => { S.talking = false; toast("It didn't send. Check your connection and try again."); render(); });
     return "norender"; },
   "inbox-open"(sid){ S.studentId = sid; S.view = "student"; window.scrollTo(0, 0); },
