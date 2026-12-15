@@ -114,6 +114,7 @@ function setSaved(t){ savedText = t; const el = $("#saved"); if (el) el.textCont
   const b = $("#unsaved"); if (b) { const bad = !!t && t !== "Saved" && t !== "Saving…" && t !== "Saved on this device only"; b.hidden = !bad; b.textContent = bad ? t : ""; } }
 function persistLocal(){ try { const out = {}; for (const k in docs) if (!docs[k].example) out[k] = docs[k]; localStorage.setItem("kehou", JSON.stringify(out)); } catch (e) {} }
 function save(id){
+  clsMemo = {};
   const d = docs[id]; if (!d || d.example) return;
   // After a failed load this page holds blanks, not the saved copy: writing them would wipe what is saved.
   if (S.loadErr) { setSaved("Not saved: your sheets haven't loaded. Use Try again first."); return; }
@@ -1030,27 +1031,35 @@ const openPlan = s => { const l = lessonsOf(s.id).find(x => !x.extra); return l 
 /* ---------- one class, from plan to paid. A class is found by its key: "<student>|<date>" (and "|<id>" for a one-off,
    "|@hh:mm" for a second weekly class that day). Its plan is the one made for it; for the student's next class, also the
    plan made for "the next class". Its sheet is the student's sheet of that day. */
-const findClass = key => { const sid = String(key || "").split("|")[0]; if (!docs[sid]) return null; return classes(-60, 120).find(c => c.key === key) || null; };
-const nextOf = s => classes(0, 60).find(x => x.s.id === s.id && !x.off && x.end > new Date()) || null;
+// classes() is worked out from every student's schedule; within one render it is asked the same thing many times, so
+// answers are kept until the next render or save (either can change a schedule).
+let clsMemo = {};
+const classesM = (from, to) => clsMemo[from + ":" + to] || (clsMemo[from + ":" + to] = classes(from, to));
+const findClass = key => { const sid = String(key || "").split("|")[0]; if (!docs[sid]) return null; return classesM(-60, 120).find(c => c.key === key) || null; };
+const nextOf = s => classesM(0, 60).find(x => x.s.id === s.id && !x.off && x.end > new Date()) || null;
+const prevOf = c => classesM(-60, 0).filter(x => x.s.id === c.s.id && !x.off && x.start < c.start).pop() || null;
 const sheetOf = c => lessonsOf(c.s.id).find(l => !l.prep && !l.extra && l.date === c.date) || null;
+// The plan for "the next class": the newest plan not tied to a class, made since the student's last sheet.
+const nextPlan = s => { const ls = lessonsOf(s.id), last = ls.find(l => !l.prep && !l.extra); return ls.find(l => l.prep && !l.forClass && (!last || l.date >= last.date)) || null; };
+const studentPlan = s => { const nx = nextOf(s); return nx ? planOf(nx) : nextPlan(s); };
 const planOf = c => { const ls = lessonsOf(c.s.id).filter(l => l.prep), tied = ls.find(l => l.forClass === c.key); if (tied) return tied;
-  const p = openPlan(c.s), nx = nextOf(c.s);
-  if (p && !p.forClass && nx && nx.key === c.key) return p;
-  // a past class: the plan made for "the next class" in the week before it
-  if (c.end <= new Date()) { const from = isoDay(new Date(c.d.getFullYear(), c.d.getMonth(), c.d.getDate() - 7)); return ls.find(l => !l.forClass && l.date <= c.date && l.date > from) || null; }
-  return null; };
+  if (c.end > new Date()) { const nx = nextOf(c.s); return nx && nx.key === c.key ? nextPlan(c.s) : null; }
+  // a past class: a plan not tied to a class, made after the class before it and by this one's day
+  const pv = prevOf(c); return ls.find(l => !l.forClass && l.date <= c.date && (!pv || l.date > pv.date)) || null; };
 const billsOn = c => !!(rateOf(c.s) && billOf(c.s).since && c.date >= billOf(c.s).since);
+// Billing looks back 45 days (billable()); an unbilled class older than that is left alone here too.
 const payOf = c => { if (!billsOn(c) || c.off) return null; const k = bkey(c), r = billedOf(c.s)[k];
-  if (!r) return { state: c.end < new Date() ? "due" : "later", amt: amountFor(c) };
+  if (!r) return c.end >= new Date() ? { state: "later", amt: amountFor(c) } : c.date >= isoDay(new Date(Date.now() - 45 * 864e5)) && billable(c.s.id).some(x => x.key === c.key) ? { state: "due", amt: amountFor(c) } : null;
   if (r.skip) return { state: "skip" };
-  const on = paidOn(c.s, k, r); return on ? { state: "paid", on, amt: amountFor(c) } : { state: "sent", on: String(r.on || ""), amt: amountFor(c) }; };
+  const amt = +r.amt || amountFor(c), how = own(HOWS, r.how) ? r.how : howOf(c.s), on = paidOn(c.s, k, r);
+  return on ? { state: "paid", on, amt, how } : { state: "sent", on: String(r.on || ""), amt, how }; };
 // Where a class is, and the one thing to do next about it.
 const stepOf = c => { const now = new Date(), live = c.start <= now && c.end > now, over = c.end <= now, sheets = !noSheets(c.s), pay = payOf(c);
-  if (c.off) return { label: "Cancelled" };
+  if (c.off) return { label: "Cancelled", act: ["class-skip", c.key, "Put it back"] };
   if (live) return { label: "On now", pen: true, act: sheets ? ["class-sheet", c.key, "Write the sheet"] : null };
   if (!over) { const p = sheets ? planOf(c) : null; return p ? { label: "Plan ready", act: ["lesson", p.id, "Open the plan"] } : sheets ? { label: "No plan yet", act: ["class-plan-for", c.key, "Plan it"] } : { label: "" }; }
   // a past class can owe both: the sheet first, and the invoice next to it (invoicing never waits for the sheet)
-  if (sheets && !sheetOf(c)) return { label: "Write the sheet", pen: true, act: ["class-sheet", c.key, "Write the sheet"], act2: pay && pay.state === "due" ? ["class-bill", c.key, HOW_DO[howOf(c.s)] + " " + money(pay.amt)] : null };
+  if (sheets && !sheetOf(c) && c.end > new Date(Date.now() - 7 * 864e5)) return { label: "Write the sheet", pen: true, act: ["class-sheet", c.key, "Write the sheet"], act2: pay && pay.state === "due" ? ["class-bill", c.key, HOW_DO[howOf(c.s)] + " " + money(pay.amt)] : null };
   if (pay && pay.state === "due") return { label: "To invoice", pen: true, act: ["class-bill", c.key, HOW_DO[howOf(c.s)] + " " + money(pay.amt)] };
   if (pay && pay.state === "sent") return { label: "Waiting to be paid" };
   if (pay && pay.state === "paid") return { label: "Paid" };
@@ -1502,23 +1511,23 @@ function viewClass(){
   const where = c.where === "person" ? "In person" + (c.place ? " at " + esc(c.place) : ", no place yet") : ftOf(c.place) ? "On FaceTime" : "Online" + (c.place ? "" : ", no link yet");
   const join = c.where !== "person" && /^https:\/\/\S+$/.test(c.place) ? `<a class="btn" href="${esc(c.place)}" target="_blank" rel="noopener noreferrer">Join</a>` : c.where !== "person" && ftOf(c.place) && ftOf(c.place).to ? `<a class="btn" href="facetime://${esc(ftOf(c.place).to)}">Start FaceTime</a>` : c.where === "person" && c.place ? `<button class="btn" data-act="map" data-id="${esc(c.place)}">Map</button>` : "";
   // the steps across the top: done, now, or still to come
-  const steps = [["Plan", !sheets ? "skip" : plan || over || live ? "done" : "now"], ["Teach", c.off ? "skip" : over ? "done" : live ? "now" : "later"],
+  const steps = [["Plan", !sheets ? "skip" : plan ? "done" : over || live ? "later" : "now"], ["Teach", c.off ? "skip" : over ? "done" : live ? "now" : "later"],
     ["Sheet", !sheets ? "skip" : sheet ? "done" : over || live ? "now" : "later"]].concat(pay && pay.state !== "skip" ? [["Paid", pay.state === "paid" ? "done" : pay.state === "due" || pay.state === "sent" ? "now" : "later"]] : []);
   const bar = c.off ? "" : `<ol class="stepbar" aria-label="Where this class is">${steps.filter(x => x[1] !== "skip").map(x => `<li class="${x[1]}"${x[1] === "now" ? ' aria-current="step"' : ""}><span aria-hidden="true">${x[1] === "done" ? "✓" : ""}</span>${x[0]}</li>`).join("")}</ol>`;
   const planCard = !sheets ? "" : `<div class="card"><h2>Plan</h2>${plan ? `<button class="planrow" data-act="lesson" data-id="${plan.id}"><span class="m"><b>${esc(bare(plan.review.title) || "Class plan")}</b><span>Your plan, made ${esc(fmtDate(plan.date))}${plan.plan && plan.plan.words && plan.plan.words.length ? " · " + plan.plan.words.length + (plan.plan.words.length === 1 ? " word" : " words") : ""}</span></span>${ico("chev")}</button>`
     : over ? `<p class="hint">No plan was made for this class.</p>` : `<p class="hint">A plan only you see: what to cover, in what order, and what to watch for.</p><div class="actions"><button class="btn${st.act && st.act[0] === "class-plan-for" ? " primary" : ""}" data-act="class-plan-for" data-id="${esc(c.key)}">Plan this class</button></div>`}</div>`;
   const sheetCard = !sheets ? "" : `<div class="card"><h2>Review sheet</h2>${sheet ? `<button class="planrow" data-act="lesson" data-id="${sheet.id}"><span class="m"><b>${esc(bare(sheet.review.title) || "Review sheet")}</b><span>${sheet.shared ? "On " + esc(c.s.name) + "'s side" : "Only you see it so far"}</span></span>${ico("chev")}</button>`
     : over || live ? `<p class="hint">Put in your notes from the class and the sheet is written for you to check.</p><div class="actions"><button class="btn primary" data-act="class-sheet" data-id="${esc(c.key)}">Write the sheet</button><button class="btn quiet" data-act="no-sheets" data-id="${c.s.id}">No sheets for ${esc(c.s.name)}</button></div>` : `<p class="hint">After the class, write the review sheet here.</p>`}</div>`;
-  const payCard = !pay || pay.state === "later" ? "" : `<div class="card"><h2>Payment</h2>${pay.state === "due" ? billForm(c)
-    : pay.state === "sent" ? `<p>${esc(money(pay.amt))}, ${esc(HOW_DONE[howOf(c.s)] || "Invoiced").toLowerCase()}${pay.on ? " " + esc(shortDay(pay.on)) : ""}. Waiting to be paid.</p><div class="actions"><button class="btn sm" data-act="nav" data-id="money">Open Money</button></div>`
+  const payCard = !pay || pay.state === "later" ? "" : `<div class="card" id="pay"><h2>Payment</h2>${pay.state === "due" ? billForm(c)
+    : pay.state === "sent" ? `<p>${esc(money(pay.amt))}, ${esc(HOW_DONE[pay.how] || "Invoiced").toLowerCase()}${pay.on ? " " + esc(shortDay(pay.on)) : ""}. Waiting to be paid.</p><div class="actions"><button class="btn sm" data-act="nav" data-id="money">Open Money</button></div>`
     : pay.state === "paid" ? `<p>${esc(money(pay.amt))}, paid ${esc(shortDay(pay.on))}.</p>` : `<p class="hint">Not billed.</p>`}</div>`;
-  const change = c.off ? `<div class="card"><h2>Cancelled</h2><p class="hint">This class was cancelled.</p></div>` : `<div class="card"><h2>This class</h2><p>${where}</p>
-    <div class="actions">${over ? "" : `<button class="btn sm" data-act="class-move" data-id="${esc(c.key)}">Move</button>${placeBtn(c)}`}${live ? "" : over ? (sheet ? "" : `<button class="btn sm" data-act="class-skip" data-id="${esc(c.key)}">Didn't happen</button>`) : `<button class="btn sm" data-act="class-skip" data-id="${esc(c.key)}">${c.xid ? "Remove" : "Cancel"}</button>`}</div>
-    ${S.move === c.key && !over ? moveForm(c) : ""}${S.placeFor === c.key && !over ? placeForm(c) : ""}</div>`;
+  const change = c.off ? `<div class="card"><h2>Cancelled</h2><p class="hint">This class was cancelled${c.end <= now ? ", or didn't happen. It isn't charged" : ""}.</p><div class="actions"><button class="btn" data-act="class-skip" data-id="${esc(c.key)}">Put it back</button></div></div>` : `<div class="card"><h2>This class</h2><p>${where}</p>
+    <div class="actions">${over && sheet ? "" : `<button class="btn sm" data-act="class-move" data-id="${esc(c.key)}">Move</button>`}${over ? "" : placeBtn(c)}${live ? "" : over ? (sheet ? "" : `<button class="btn sm" data-act="class-skip" data-id="${esc(c.key)}">Didn't happen</button>`) : `<button class="btn sm" data-act="class-skip" data-id="${esc(c.key)}">${c.xid ? "Remove" : "Cancel"}</button>`}</div>
+    ${S.move === c.key && !(over && sheet) ? moveForm(c) : ""}${S.placeFor === c.key && !over ? placeForm(c) : ""}</div>`;
   return `<div class="page narrow classpage"><div class="toprow">${back}</div>
     <div class="planhead">${ini(c.s)}<div class="grow"><h1>${esc(c.s.name)}</h1><p>${when}${live ? " · on now" : ""}</p><p class="hint">${where}</p></div></div>
     ${bar}
-    ${st.act && !c.off ? `<div class="actions">${stepBtn(st, " primary").replace("btn sm primary", "btn primary")}${join}</div>` : join ? `<div class="actions">${join}</div>` : ""}
+    ${st.act && !c.off && st.act[0] !== "class-bill" ? `<div class="actions">${stepBtn(Object.assign({}, st, { act2: null }), " primary").replace("btn sm primary", "btn primary")}${join}</div>` : join ? `<div class="actions">${join}</div>` : ""}
     ${planCard}${sheetCard}${payCard}${change}
     <div class="actions"><button class="btn quiet" data-act="student" data-id="${c.s.id}">${esc(c.s.name)}'s page</button></div></div>`;
 }
@@ -1550,7 +1559,7 @@ function viewToday(){
     return `<div class="ar wk${live ? " now" : ""}${c.off ? " off" : ""}"><div class="art"><button class="arh" data-act="class-go" data-id="${esc(c.key)}" aria-label="${esc(c.s.name)}, ${DAYS[c.d.getDay()]} ${c.d.getDate()} ${MONTHS[c.d.getMonth()]} at ${fmtTime(c.start)}${st.label ? ": " + esc(st.label) : ""}">
         <span class="chip${c.n === 0 ? " today" : ""}${same ? " same" : ""}" aria-hidden="${same}"><small>${DAYS[c.d.getDay()].slice(0, 3)}</small><b>${c.d.getDate()}</b></span>
         <span class="m"><b>${esc(c.s.name)}</b><span>${c.n === 0 ? "Today, " : c.n === 1 ? "Tomorrow, " : c.n === -1 ? "Yesterday, " : c.n > 7 ? MONTHS[c.d.getMonth()] + ", " : ""}${fmtTime(c.start)}, ${LENGTHS[c.mins] || c.mins + " min"}${c.where === "person" ? ", in person" : ""}</span></span>
-        ${st.label ? `<span class="tag${st.pen ? " pen" : ""}">${esc(st.label)}</span>` : ""}</button>${c.off ? "" : stepBtn(st, st.pen ? " primary" : "")}</div></div>`;
+        ${st.label ? `<span class="tag${st.pen ? " pen" : ""}">${esc(st.label)}</span>` : ""}</button>${stepBtn(st, st.pen && !c.off ? " primary" : "")}</div></div>`;
   };
   // The next class leads the page: who, when, and the one thing to do about it.
   const live = nx && nx.start <= now, nxSt = nx ? stepOf(nx) : null, when = !nx ? "" : live ? "Until " + fmtTime(nx.end) : (nx.n === 0 ? "Today" : dayLabel(nx.d, nx.n)) + " at " + fmtTime(nx.start);
@@ -1568,8 +1577,9 @@ function viewToday(){
     needs.unshift(`<div class="need"><span><b>Unfinished notes${who ? " for " + esc(who) : ""}</b>${when ? ", " + esc(when) : ""}<br><span class="hint">${esc(draftLine(x))}</span></span><span class="acts"><button class="btn sm primary" data-act="draft-open" data-id="${esc(x.key)}">Continue</button><button class="btn sm quiet" data-act="draft-del" data-id="${esc(x.key)}">Discard</button></span></div>`); });
   ss.forEach(s => { const t = (S.threads || {})[s.id]; if (!talkUnread(s.id)) return; const last = t.last && t.last.by === "them" ? String(t.last.text || "") : "";
     needs.unshift(`<div class="need"><span><b>${esc(s.name)} wrote back</b>${last ? ": " + esc(cut(last.replace(/\s+/g, " "), 90)) : ""}</span><span class="acts"><button class="btn sm primary" data-act="talk-go" data-id="${s.id}">Read</button></span></div>`); });
-  // This week: what is still open from the last seven days, then today and the next seven days.
-  const back7 = classes(-7, -1).filter(c => !c.off && !(c.s.extras || []).some(x => x.from === c.date) && stepOf(c).act);
+  // This week: what is still owed from before (a sheet within a week, an invoice within 45 days), then today and the
+  // next seven days.
+  const back7 = classesM(-45, -1).filter(c => !c.off && stepOf(c).act);
   const weekList = back7.concat(all), week = weekList.map(row).join(""), far = classes(8, 90).filter(c => c.xid), later = far.map(row).join("");
   const addForm = S.addClass ? classForm(ss) : "";
   return `<div class="page narrow">${head}
@@ -1776,12 +1786,12 @@ function viewStudent(){
       <div class="f">Sheets and plans<div class="actions" style="margin-top:4px"><button class="btn sm" data-act="no-sheets" data-id="${s.id}" aria-pressed="${noSheets(s)}">${noSheets(s) ? "Turn sheets and plans back on" : "Don't ask me for sheets or plans for " + esc(s.name)}</button></div><p class="hint">For a young child, or anyone you teach without a write-up. Their classes stay on Home and in Money.</p></div>
       <p class="hint">Changes save as you type.</p></div>`}
     ${s.example ? "" : scheduleCard(s)}
-    ${noSheets(s) ? `<div class="card"><h2>Sheets and plans</h2><p class="hint">Off for ${esc(s.name)}. kewai won't ask you to write a sheet or plan a class for them; their classes still show on Home and for getting paid. You can still make a sheet any time with New sheet.</p><div class="actions"><button class="btn sm" data-act="no-sheets" data-id="${s.id}">Turn back on</button></div></div>` : `<div class="card"><h2>Next class</h2>${openPlan(s) && !(S.busy && S.busy.prep === s.id) && S.replanFor !== s.id ? (pl => `<button class="planrow" data-act="lesson" data-id="${pl.id}"><span class="m"><b>${esc(bare(pl.review.title) || "Class plan")}</b><span>Your plan, made ${esc(fmtDate(pl.date))}${pl.plan && pl.plan.words && pl.plan.words.length ? " · " + pl.plan.words.length + (pl.plan.words.length === 1 ? " word" : " words") : ""}</span></span>${ico("chev")}</button>
+    ${noSheets(s) ? `<div class="card"><h2>Sheets and plans</h2><p class="hint">Off for ${esc(s.name)}. kewai won't ask you to write a sheet or plan a class for them; their classes still show on Home and for getting paid. You can still make a sheet any time with New sheet.</p><div class="actions"><button class="btn sm" data-act="no-sheets" data-id="${s.id}">Turn back on</button></div></div>` : `<div class="card"><h2>Next class</h2>${studentPlan(s) && !(S.busy && S.busy.prep === s.id) && S.replanFor !== s.id ? (pl => `<button class="planrow" data-act="lesson" data-id="${pl.id}"><span class="m"><b>${esc(bare(pl.review.title) || "Class plan")}</b><span>Your plan, made ${esc(fmtDate(pl.date))}${pl.plan && pl.plan.words && pl.plan.words.length ? " · " + pl.plan.words.length + (pl.plan.words.length === 1 ? " word" : " words") : ""}</span></span>${ico("chev")}</button>
       <div class="actions"><button class="btn primary" data-act="lesson" data-id="${pl.id}">Open the plan</button><button class="btn quiet" data-act="replan-new" data-id="${s.id}">Plan a different class</button></div>
-      <p class="hint">After the class, open the plan and tap “Class done” to write the review sheet from it.</p>`)(openPlan(s)) : S.busy && S.busy.prep === s.id ? working("Planning the class…") : `
+      <p class="hint">After the class, open the plan and tap “Class done” to write the review sheet from it.</p>`)(studentPlan(s)) : S.busy && S.busy.prep === s.id ? working("Planning the class…") : `
       ${ideas.length ? `<div class="chips">${ideas.map((x, i) => `<button class="pick idea" data-act="prep-idea" data-id="${i}">${esc(x)}</button>`).join("")}</div>` : ""}
       <textarea id="pt" data-prep rows="2" placeholder="A topic: at the pharmacy, review of 了" aria-label="What to cover next class">${esc(S.prepTopic)}</textarea>
-      <div class="actions"><button class="btn primary" data-act="prep" data-id="${s.id}">Plan the class</button>${S.replanFor === s.id && openPlan(s) ? `<button class="btn quiet" data-act="replan-back">Keep the plan I have</button>` : ""}</div>
+      <div class="actions"><button class="btn primary" data-act="prep" data-id="${s.id}">Plan the class</button>${S.replanFor === s.id && studentPlan(s) ? `<button class="btn quiet" data-act="replan-back">Keep the plan I have</button>` : ""}</div>
       <p class="hint">A plan only you see: what to cover, in what order, and what to watch for. Leave the box empty to follow on from the last class.</p>${S.err ? `<p class="err">${esc(S.err)}</p>` : ""}`}</div>`}
     ${classesCard(s)}
     ${talkCard(s)}
@@ -1879,7 +1889,8 @@ let navKey = null;
 const navNow = () => S.view + ":" + (S.view === "lesson" ? S.lessonId || "" : S.view === "student" || S.view === "plan" ? S.studentId || "" : S.view === "messages" ? S.msgSid || "" : S.view === "class" ? S.classKey || "" : "");
 function navMark(){ const k = navNow(); if (k === navKey) return;
   const hash = "#" + ({ lesson: "sheet", student: "student", plan: "plan" }[S.view] || S.view);
-  try { if (navKey === null) history.replaceState({ k }, "", hash); else history.pushState({ k }, "", hash); } catch (e) {}
+  try { if (navKey === null || S.navReplace) history.replaceState({ k }, "", hash); else history.pushState({ k }, "", hash); } catch (e) {}
+  S.navReplace = false;
   navKey = k; }
 window.addEventListener("popstate", ev => { const k = ev.state && ev.state.k; if (!k || !S.ready) return;
   const i = k.indexOf(":"), v = k.slice(0, i), id = k.slice(i + 1); if (!VIEWS[v]) return;
@@ -1887,9 +1898,11 @@ window.addEventListener("popstate", ev => { const k = ev.state && ev.state.k; if
   if (v === "student" || v === "plan") { if (!docs[id]) return; S.studentId = id; }
   if (v === "messages") { S.msgSid = docs[id] ? id : ""; if (S.msgSid) talkOpen(S.msgSid); }
   if (v === "class") { if (!findClass(id)) return; S.classKey = id; S.move = ""; S.placeFor = ""; }
+  if (v !== "plan") S.planFor = "";
   S.view = v; S.confirm = null; S.undo = null; navKey = k; render(); window.scrollTo(0, 0); });
 const HELD = '#sx-title,#sx-text,#like-new,#tk-text,input[id^="rp-"]'; let heldAt = "";
 function render(){
+  clsMemo = {};
   try { syncReminders(); } catch (e) {}
   try { syncWidget(); } catch (e) {}
   const held = {}, at = S.view + "|" + (S.studentId || ""), rps = document.querySelectorAll('input[id^="rp-"]').length;
@@ -1956,7 +1969,7 @@ use("desktop").then(async d => {
 /* ---------- actions ---------- */
 const ACT = {
   undo(){ const f = undoFn; undoFn = null; $("#toast").hidden = true; if (f) f(); },
-  nav(id){ S.newMenu = false; S.fileReady = null; S.undo = null; S.setOpen = ""; S.view = VIEWS[id] ? id : "new"; if (!String(S.box || "").trim()) S.forDate = ""; S.err = ""; S.textOut = ""; S.justAdded = null;
+  nav(id){ S.planFor = ""; S.bill = ""; S.newMenu = false; S.fileReady = null; S.undo = null; S.setOpen = ""; S.view = VIEWS[id] ? id : "new"; if (!String(S.box || "").trim()) S.forDate = ""; S.err = ""; S.textOut = ""; S.justAdded = null;
     // back from a sheet to the list: to the place it was left, not the top
     if (S.view === "sheets") showWho();
     if (S.view === "sheets" && S.sheetBack) { const y = S.sheetY || 0; S.sheetBack = false; window.scrollTo(0, 0); requestAnimationFrame(() => window.scrollTo(0, y)); } else { S.sheetBack = false; window.scrollTo(0, 0); } },
@@ -1982,7 +1995,7 @@ const ACT = {
   "prep-idea"(i){ const s = docs[S.studentId], l = s && lessonsOf(s.id).find(x => !x.prep), x = l && (l.nextIdeas || [])[+i]; if (x) S.prepTopic = x; },
   "sheet-for"(id){ S.justAdded = null; if (String(S.box || "").trim() && !S.forId) { ACT.for(id); S.view = "new"; S.focusBox = true; return; } openNotes(id, "", ""); },
   "import-for"(id){ S.imp.forId = docs[id] && docs[id].example ? null : id; S.view = "import"; S.justAdded = null; },
-  student(id){ S.replanFor = null; S.studentId = id; S.view = "student"; S.profileOpen = false; S.billEdit = ""; S.waysOpen = ""; window.scrollTo(0, 0); },
+  student(id){ S.replanFor = null; S.planFor = ""; S.bill = ""; S.studentId = id; S.view = "student"; S.profileOpen = false; S.billEdit = ""; S.waysOpen = ""; window.scrollTo(0, 0); },
   "bill-edit"(id){ S.billEdit = S.billEdit === id ? "" : id; if (!S.billEdit && !rateOf(docs[id] || {})) S.billEdit = ""; },
   "ways-toggle"(id){ S.waysOpen = S.waysOpen === id ? "" : id; },
   "profile-toggle"(){ if (S.justAdded === S.studentId) { S.justAdded = null; S.profileOpen = false; } else S.profileOpen = !S.profileOpen; },
@@ -2046,7 +2059,7 @@ const ACT = {
       const nid = newId("k"); movedTo = sid + "|" + nd + "|" + nid;
       (s.extras = s.extras || []).push({ id: nid, date: nd, time: nt, mins: +slot.mins || 50, from: date, where: slot.where === "person" ? "person" : "online", place: (s.spots && s.spots[date]) || slot.place || "" });
     }
-    save(sid); S.move = ""; S.moveAt = ""; S.openRow = ""; if (S.view === "class" && S.classKey === key) { S.classKey = movedTo;
+    save(sid); S.move = ""; S.moveAt = ""; S.openRow = ""; if (S.view === "class" && S.classKey === key) { S.classKey = movedTo; S.navReplace = true;
       // the plan made for this class goes with it
       lessonsOf(sid).filter(l => l.prep && l.forClass === key).forEach(l => { l.forClass = movedTo; save(l.id); }); }
     const [y2, m2, d2] = nd.split("-").map(Number);
@@ -2245,14 +2258,17 @@ const ACT = {
     if (xid) { const x = (s.extras || []).find(x => x.id === xid); s.extras = (s.extras || []).filter(x => x.id !== xid); save(sid); S.openRow = "";
       if (x) { const [y, m, d] = String(x.date).split("-").map(Number); S.undo = { sid, x, label: DAYS[new Date(y, m - 1, d).getDay()] + " " + d + " " + MONTHS[m - 1] }; } toast("Class removed."); return; }
     const k = s.skips || [], i = k.indexOf(date); if (i < 0) k.push(date); else k.splice(i, 1);
+    if (i < 0) lessonsOf(sid).filter(l => l.prep && l.forClass === key && !(lessonsOf(sid).some(x => !x.prep && x.date === date))).forEach(l => { delete l.forClass; save(l.id); });
     if (i < 0) toastUndo(date < isoDay(new Date()) ? "Marked as not happened. It won't be charged." : "Cancelled for that day only. Other weeks are unchanged.", () => { s.skips = (s.skips || []).filter(d => d !== date); save(sid); toast("It's back on."); });
     else toast("It's back on."); const old = isoDay(new Date(Date.now() - 70 * 864e5)); s.skips = k.filter(d => d >= old); save(sid); },      // kept longer than billing looks back (45 days), so a cancelled class never comes back as one to charge
   "class-plan"(sid){ S.planFrom = S.view; S.planFor = ""; S.studentId = sid; S.view = "plan"; S.prepTopic = ""; S.err = ""; window.scrollTo(0, 0); },
   // planning one class in particular: the plan is tied to it
   "class-plan-for"(key){ const c = findClass(key); if (!c) return; S.planFrom = S.view === "class" ? "class" : S.view; S.planFor = key; S.studentId = c.s.id; S.view = "plan"; S.prepTopic = ""; S.err = ""; window.scrollTo(0, 0); },
-  "class-go"(key){ if (!findClass(key)) return; S.classFrom = S.view === "student" ? "student" : "today"; S.classKey = key; S.view = "class"; S.move = ""; S.placeFor = ""; S.bill = ""; S.err = ""; window.scrollTo(0, 0); },
-  "class-bill"(key){ if (!findClass(key)) return; S.classFrom = S.view === "student" ? "student" : "today"; S.classKey = key; S.view = "class"; S.move = ""; S.placeFor = ""; S.bill = key; window.scrollTo(0, 0); },
-  "class-sheet"(key){ const [sid, date] = key.split("|"), s = docs[sid]; if (!s) return; const p = openPlan(s);
+  "class-go"(key){ if (!findClass(key)) return; if (!(S.view === "plan" && S.classKey === key)) S.classFrom = S.view === "student" ? "student" : "today";
+    S.classKey = key; S.view = "class"; S.planFor = ""; S.move = ""; S.placeFor = ""; S.bill = ""; S.err = ""; window.scrollTo(0, 0); },
+  "class-bill"(key){ if (!findClass(key)) return; S.classFrom = S.view === "student" ? "student" : "today"; S.classKey = key; S.view = "class"; S.planFor = ""; S.move = ""; S.placeFor = ""; S.bill = "";
+    setTimeout(() => { const el = document.getElementById("pay"); if (el) el.scrollIntoView({ block: "start" }); }, 0); },
+  "class-sheet"(key){ const [sid, date] = key.split("|"), s = docs[sid]; if (!s) return; const c = findClass(key), p = c ? planOf(c) : openPlan(s);
     openNotes(sid, date, p ? [s.name + (date === today() ? " today" : ""), p.review.title].concat(p.plan.words.map(w => w.hanzi)).filter(Boolean).join("\n") + "\n" : ""); },
   "cal-export"(){ const t = icsText(); if (!t) { toast("Add a class time first."); return "norender"; }
     if (!downloads) { toast("Saving files isn't available here."); return "norender"; }
