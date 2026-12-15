@@ -61,6 +61,10 @@
   var meId = "", WHO = "kehou-who";
   function api(path, o) { o = o || {}; var h = {}; if (space) h["X-Space"] = space; if (meId) h["X-Tutor"] = meId; o.headers = Object.assign(h, o.headers); return fetch(path, Object.assign({ credentials: "same-origin", cache: "no-store" }, o)); }
   function setMe(id) { meId = id || ""; try { id ? localStorage.setItem(WHO, id) : localStorage.removeItem(WHO); } catch (e) {} }
+  // Which account this page holds, for what the app keeps on the device per account (unsent class notes): "" until known.
+  window.kewaiWho = function () { return meId ? (space === "demo" ? "demo:" : "") + meId : ""; };
+  // Signing out (or deleting the account) leaves nothing of the account on this device: its copy, and its unsent notes.
+  function forgetHere() { try { localStorage.removeItem(MIRROR); var k = window.kewaiWho(); if (k) localStorage.removeItem("kewai-drafts:" + k); } catch (e) {} }
   window.addEventListener("storage", function (e) { if (e.key === WHO && meId && e.newValue !== meId) location.reload(); });
   // A short note at the bottom of the page (a confirmed email, a link that didn't work).
   function notice(text, keep) {
@@ -262,7 +266,7 @@
           var b = ev.target.closest && ev.target.closest("[data-r]"); if (!b) return;
           if (b.getAttribute("data-r") === "stay") { history.replaceState(null, "", location.pathname + location.search); box.remove(); stay(true); return; }
           b.disabled = true;
-          send("DELETE", "api/session").then(function () { flag(false); setMe(""); try { localStorage.removeItem(MIRROR); } catch (e) {} location.reload(); },
+          send("DELETE", "api/session").then(function () { flag(false); forgetHere(); setMe(""); location.reload(); },
             function () { b.disabled = false; box.querySelector(".err").textContent = "No connection. Check the internet and try again."; });
         });
       }
@@ -295,7 +299,9 @@
       return askSignIn();
     }, function () {
       var kept = false; try { kept = localStorage.getItem(SIGNED) === "1" && !!mirror(); } catch (e) {}
-      if (kept) return true;                                      // offline: open the last copy this device saw
+      // offline: open the last copy this device saw, for the account it was signed in as (so requests still say which,
+      // and a sign-in in another tab still restarts this one)
+      if (kept) { try { meId = localStorage.getItem(WHO) || ""; } catch (e) {} return true; }
       if (!hosted()) return false;
       if (tries > 0) return new Promise(function (go) { setTimeout(go, 1200); }).then(function () { return checkSession(tries - 1); });
       return cantReach();
@@ -632,20 +638,20 @@
     if (act === "del-go") {
       var pwd = document.getElementById("ac-del");
       send("POST", "api/account", { action: "delete", password: pwd.value }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j || {} }; }, function () { return { ok: r.ok, j: {} }; }); })
-        .then(function (x) { if (x.ok && x.j.deleted) { flag(false); try { localStorage.removeItem(MIRROR); } catch (e) {} location.reload(); } else repaint(acctSay[x.j.error] || "Couldn't delete it. Try again."); }, function () { repaint("No connection. Try again."); });
+        .then(function (x) { if (x.ok && x.j.deleted) { flag(false); forgetHere(); setMe(""); location.reload(); } else repaint(acctSay[x.j.error] || "Couldn't delete it. Try again."); }, function () { repaint("No connection. Try again."); });
     }
     if (act === "signout-all") {
       if (window.kewaiNative && kewaiNative.widget) kewaiNative.widget(null);
       (window.kewaiNative && kewaiNative.clear && kewaiNative.clear(), window.kewaiNative && kewaiNative.forget ? kewaiNative.forget() : Promise.resolve()).then(function () { return send("POST", "api/session", { everywhere: true }); }).then(function (r) {
         if (!r.ok) { repaint("Couldn't do that. Check the connection."); return; }
-        flag(false); try { localStorage.removeItem(MIRROR); } catch (e) {}
+        flag(false); forgetHere(); setMe("");
         location.reload();
       }, function () { repaint("Couldn't do that. Check the connection."); });
     }
     if (act === "signout") {
       if (window.kewaiNative && kewaiNative.widget) kewaiNative.widget(null);
       (window.kewaiNative && kewaiNative.clear && kewaiNative.clear(), window.kewaiNative && kewaiNative.forget ? kewaiNative.forget() : Promise.resolve()).then(function () { return send("DELETE", "api/session"); }).then(function () {
-        flag(false); setMe(""); try { localStorage.removeItem(MIRROR); } catch (e) {}
+        flag(false); forgetHere(); setMe("");
         location.reload();
       }, function () { repaint("Couldn't sign out. Check the connection."); });
     }

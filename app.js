@@ -459,12 +459,15 @@ function remember(s, learned){
 // Notes for a sheet are kept per class (student and day) in one record, "drafts", saved to the account like everything
 // else, and copied on this device at once. Closing the app, a reload, or opening another class never loses them.
 // A draft goes when its sheet is made, or when the tutor discards it. Photos are not kept: they stay only while the page is open.
+// The copy on this device is kept per account ("kewai-drafts:<account>"), so notes written while one tutor was signed in
+// are never put into another tutor's account on the same browser. (Without a server, there is no account: "kewai-drafts".)
 const DRAFTS_LOCAL = "kewai-drafts";
+const draftsHere = () => { const w = window.kewaiWho ? window.kewaiWho() : ""; return w ? DRAFTS_LOCAL + ":" + w : portal() ? "" : DRAFTS_LOCAL; };
 const draftKey = () => (S.forId || "") + "|" + (S.forDate || "");
 const draftItems = () => (docs.drafts && isObj(docs.drafts.items) ? docs.drafts.items : {});
 function draftsDoc(){ const d = docs.drafts; if (!d || d.kind !== "drafts" || !isObj(d.items)) docs.drafts = { id: "drafts", kind: "drafts", items: d && isObj(d.items) ? d.items : {} }; return docs.drafts; }
 const draftList = () => { const it = draftItems(); return Object.keys(it).map(k => Object.assign({ key: k }, it[k])).filter(x => typeof x.text === "string" && x.text.trim()).sort((a, b) => (b.at || 0) - (a.at || 0)); };
-const draftMirror = () => { try { localStorage.setItem(DRAFTS_LOCAL, JSON.stringify(draftItems())); } catch (e) {} };
+const draftMirror = () => { const k = draftsHere(); if (!k) return; try { localStorage.setItem(k, JSON.stringify(draftItems())); } catch (e) {} };
 function keepDraft(){
   const d = draftsDoc(), k = draftKey(), text = String(S.box || "");
   if (S.draftFrom && S.draftFrom !== k) delete d.items[S.draftFrom];      // the notes moved to another student or day
@@ -479,7 +482,10 @@ function openNotes(forId, forDate, prefill){
 }
 // On opening the app: anything this device wrote that never reached the account (the app closed first) is put back.
 function draftsFromDevice(){
-  let mine = {}; try { mine = JSON.parse(localStorage.getItem(DRAFTS_LOCAL) || "{}"); } catch (e) {} if (!isObj(mine)) return;
+  const k = draftsHere(); if (!k) return;
+  let mine = {}; try { mine = JSON.parse(localStorage.getItem(k) || "{}"); } catch (e) {} if (!isObj(mine)) mine = {};
+  // Notes kept before copies were kept per account were the first tutor's (kewai had one tutor then): theirs alone.
+  if (k === DRAFTS_LOCAL + ":tutor") { try { const old = JSON.parse(localStorage.getItem(DRAFTS_LOCAL) || "{}"); if (isObj(old)) Object.keys(old).forEach(x => { if (!mine[x]) mine[x] = old[x]; }); localStorage.removeItem(DRAFTS_LOCAL); } catch (e) {} }
   const it = draftItems(); let changed = false;
   Object.keys(mine).forEach(k => { const x = mine[k]; if (isObj(x) && typeof x.text === "string" && x.text.trim() && (!it[k] || (Number(x.at) || 0) > (Number(it[k].at) || 0))) { draftsDoc().items[k] = x; changed = true; } });
   if (changed) save("drafts");

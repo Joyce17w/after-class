@@ -48,6 +48,7 @@ run "files on a phone"                     node tools/tests/share-test.js
 run "leaving the app while a sheet is written" node tools/tests/away-test.js
 run "tutor accounts kept apart"            node tools/tests/accounts-test.js
 run "making an account in the browser"      node tools/tests/signup-test.js
+run "class notes stay with their tutor"    node tools/tests/device-notes-test.js
 run "what the AI costs, and the alerts"     node tools/tests/usage-test.js
 run "accounts: limits and hard edges"      node tools/tests/security-test.js
 run "AI cost set aside, slow email, notices" node tools/tests/security-server-test.js
