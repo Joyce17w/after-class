@@ -3,7 +3,7 @@
 // GET ?paid=1                           ->  { paid }  requested classes Mercury or PayPal says are paid, by "<student>|<class>"
 // A student who is invoiced gets a real Mercury invoice when Mercury is connected (see _mercury.js); one who pays by PayPal
 // gets a real PayPal payment request when PayPal is connected (see _paypal.js); otherwise a plain email.
-// POST { ..., cancel: true }            ->  { ok, cancelled | paid | none }   takes back a PayPal request, in PayPal too
+// POST { ..., cancel: true }            ->  { ok, via, cancelled | paid | processing | none }   takes back a Mercury invoice or PayPal request, there too
 // POST { student, date, time, xid }     ->  { ok, to, amount }
 // POST { ..., remind: true }            ->  { ok, to, amount }   a reminder for a class already requested and not yet paid: once a day at most
 // It works only when MAIL_KEY (a coss.com key with sending access only, which can do nothing but send email) and MAIL_FROM (the address it sends from) are set.
@@ -39,10 +39,15 @@ module.exports = async (req, res) => {
     if (!ready && !bank && !ppOn) return send(res, 503, { error: "not_set_up" });
 
     const c = await findCharge(pool, me, req.body), { s, st, bill, sid, key, amount, mins } = c;
-    // Taking back a PayPal request cancels it in PayPal, whatever the student's details say now.
+    // Taking back a Mercury invoice or a PayPal request cancels it there too, whatever the student's details say now.
+    // Which one it was is what kewai kept when it was sent, not anything in the request.
     if (req.body && req.body.cancel === true) {
-      if (!ppOn) return send(res, 400, { error: "not_paypal" });
-      try { const r = await paypal.cancel(pool, me, sid, key); return send(res, 200, Object.assign({ ok: true }, r)); }
+      if (bank && await merc.sent(pool, me, sid, key)) {
+        try { const r = await merc.cancel(pool, me, sid, key); return send(res, 200, Object.assign({ ok: true, via: "mercury" }, r)); }
+        catch (e) { if (e.mercury) return send(res, 502, { error: "mercury", why: String(e.why || "").slice(0, 160) }); throw e; }
+      }
+      if (!ppOn) return send(res, 200, { ok: true, none: true });
+      try { const r = await paypal.cancel(pool, me, sid, key); return send(res, 200, Object.assign({ ok: true, via: "paypal" }, r)); }
       catch (e) { if (e.paypal) return send(res, 502, { error: "paypal", why: String(e.why || "").slice(0, 160) }); throw e; }
     }
     const to = String(bill.email || "").trim(), reply = String(st.replyTo || "").trim();

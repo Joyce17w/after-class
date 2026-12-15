@@ -1,16 +1,17 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-light>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#FBF7EE">
 <link rel="icon" href="icons/icon-192.png?v=4">
 <title>Privacy, kewai 课外</title>
+<link rel="stylesheet" href="/ui.css">
 <style>
-:root{--paper:#FBF7EE;--ink:#1A1915;--mut:#6B665B;--line:#E4DCCB;--red:#E8421A}
+:root{--paper:var(--bg);--ink:var(--ink);--mut:var(--muted);--line:var(--line);--red:var(--accent-ink)}
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%;touch-action:manipulation}
-body{margin:0;background:var(--paper);color:var(--ink);font:17px/1.6 "Avenir Next","Segoe UI","Helvetica Neue",Arial,"PingFang SC",sans-serif}
+body{margin:0;background:var(--paper);color:var(--ink);font:17px/1.6 var(--ui)}
 main{max-width:66ch;margin:0 auto;padding:36px 20px 80px}
 h1{font-size:32px;line-height:1.15;margin:0 0 6px;font-weight:600}
 h2{font-size:20px;margin:36px 0 8px;font-weight:600}

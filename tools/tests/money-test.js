@@ -97,6 +97,32 @@ let pass = 0, fail = 0; const ok = (name, cond, extra) => { if (cond) pass++; el
     ok("it waits under Waiting as an invoice", /One[\s\S]*Invoice sent/.test(await text("#m-wait")), await text("#m-wait"));
     const dup = await ctx.request.post(B + "/api/bill", { data: { student: "mb", date: day(1), time: "11:00", xid: "xm" }, headers: H });
     ok("the same class can't be invoiced twice", dup.status() === 409, dup.status());
+    await p.click('#m-wait .need:has-text("One") [data-act="money-undo"]'); await p.waitForTimeout(1500);
+    ok("Undo cancels the invoice in Mercury and says so", /Cancelled in Mercury and taken off the list/.test(await text("#toast")) && !Object.keys((await doc("mb")).billed || {}).length, await text("#toast"));
+    await p.click('#m-ask [data-act="money-ask"]:has-text("Send invoice for $35.00")'); await p.waitForTimeout(2000);
+    ok("invoicing again after Undo sends a new invoice", Object.keys((await doc("mb")).billed || {}).length === 1 && /One[\s\S]*Invoice sent/.test(await text("#m-wait")), await text("#m-wait"));
+    // what Undo says for each answer Mercury can give, with the answer faked on the way back to the page
+    const undoWith = async (answer) => { await p.route("**/api/bill", (rt) => rt.request().method() === "POST" && /"cancel":true/.test(rt.request().postData() || "") ? rt.fulfill(answer) : rt.continue());
+      await p.click('#m-wait .need:has-text("One") [data-act="money-undo"]'); await p.waitForTimeout(1200); await p.unroute("**/api/bill"); return text("#toast"); };
+    const still = async () => Object.keys((await doc("mb")).billed || {}).length === 1 && /One/.test(await text("#m-wait"));
+    let t = await undoWith({ status: 502, contentType: "application/json", body: JSON.stringify({ error: "mercury", why: "Only unpaid invoices can be canceled" }) });
+    ok("Mercury refusing: says so with Mercury's reason, and nothing changes", /^Mercury didn't cancel it: Only unpaid invoices can be canceled\. Nothing changed\.$/.test(t) && await still(), t);
+    t = await undoWith({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, via: "mercury", processing: true }) });
+    ok("a payment on its way: says it can't be cancelled, and nothing changes", /Mercury says their payment is already on its way/.test(t) && await still(), t);
+    t = await undoWith({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "failed" }) });
+    ok("kewai failing: nothing changes, try again", /^Couldn't cancel it\. Nothing changed; try again\.$/.test(t) && await still(), t);
+    t = await undoWith({ status: 200, contentType: "text/html", body: "<html>gateway</html>" });
+    ok("a garbled answer: nothing changes", /Nothing changed/.test(t) && await still(), t);
+    await p.route("**/api/bill", (rt) => rt.request().method() === "POST" ? rt.abort() : rt.continue());
+    await p.click('#m-wait .need:has-text("One") [data-act="money-undo"]'); await p.waitForTimeout(1200); await p.unroute("**/api/bill"); t = await text("#toast");
+    ok("no connection: nothing changes", /^Couldn't reach kewai\. Nothing changed; try again\.$/.test(t) && await still(), t);
+    // a slow answer: the button says Cancelling… and a second tap does nothing
+    let posts = 0; await p.route("**/api/bill", async (rt) => { if (rt.request().method() === "POST") { posts++; await new Promise((r) => setTimeout(r, 1500)); return rt.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, via: "mercury", processing: true }) }); } return rt.continue(); });
+    await p.click('#m-wait .need:has-text("One") [data-act="money-undo"]'); await p.waitForTimeout(300);
+    const busy = await text("#m-wait"); await p.click('#m-wait .need:has-text("One") [data-act="money-undo"]', { force: true, timeout: 1000 }).catch(() => {}); await p.waitForTimeout(2200); await p.unroute("**/api/bill");
+    ok("while it's cancelling the button says so, and a second tap sends nothing more", /Cancelling…/.test(busy) && posts === 1, { busy, posts });
+    t = await undoWith({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, via: "mercury", paid: true }) });
+    ok("already paid: kept, as paid, and moved to History", /Mercury says that one is already paid/.test(t) && !/One/.test(await text("#m-wait")) && /One/.test(await text("#m-got")) && Object.values((await doc("mb")).billed || {}).some((r) => r.paid), t);
     await p.goto(B + "/?m=3#money"); await p.waitForSelector("#m-got"); await p.waitForTimeout(2000);
     ok("once Mercury says it's paid, it moves to History by itself", /One[\s\S]*by invoice/.test(await text("#m-got")) && !/One/.test(await text("#m-wait")), { got: await text("#m-got"), wait: await text("#m-wait") }); }
 

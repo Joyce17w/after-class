@@ -391,24 +391,26 @@ function vToday() {
   if (cs.length) { const full = cs.filter((c) => c.m), from = full.length ? full : cs, w = from[Math.floor(startOfDay() / 864e5) % from.length];
     C.word = `<div class="box"><p class="small mut">Word of the day</p><p class="zh" lang="zh" style="font-size:54px;line-height:1.15">${esc(w.h)}</p><p><span style="color:var(--red)">${esc(w.p)}</span> ${esc(w.m)}</p>${canSay ? `<div><button class="say" data-act="say-word" data-id="${esc(w.say || w.h)}">Listen</button></div>` : ""}</div>`; }
   const P = homePrefs(), nr = D.admin ? [] : newReplies();
+  // A new message from the tutor goes first, open, and stays there for this visit once read; otherwise Messages is a folded row in its place.
+  const top = !D.admin && (talkNew().length > 0 || S.talkTop); if (top) { S.talkTop = true; C.talk = talkBox(true); }
   const said = nr.length ? `<div class="box said"><h2>Your tutor replied</h2>${nr.slice(0, 3).map((n) => `<div><p class="small mut">You wrote: ${esc(String(n.text).slice(0, 80))}${String(n.text).length > 80 ? "…" : ""}</p>${replyHtml(n)}</div>`).join("")}<div><button class="btn plain" data-act="replies-seen">OK</button></div></div>` : "";
   // A first visit, before any sheet or word: a welcome that shows what this page will be, in place of a row of empty boxes.
   if (!cs.length && !last && !S.custom) { const nz = noZh(), nums = D.student.pinyin === "numbers", py = nums ? kewaiTones("huānyíng") : "huānyíng", who = String(D.student.name || "").trim().split(/\s+/)[0];
     const n = (zh, d) => `<i aria-hidden="true">${nz ? d : zh}</i>`;
-    return (said ? `<div class="stack">${said}</div>` : "") + `<div class="box due hello"><div class="hw" lang="zh">${nz ? `<b class="py">${esc(py)}</b>` : `<b class="zh">欢迎</b>`}</div>
+    return (said || top ? `<div class="stack">${top ? C.talk : ""}${said}</div>` : "") + `<div class="box due hello"><div class="hw" lang="zh">${nz ? `<b class="py">${esc(py)}</b>` : `<b class="zh">欢迎</b>`}</div>
         <div class="ht"><p class="small mut">Your first word${nz ? "" : `: <span style="color:var(--red)">${esc(py)}</span>`}, welcome</p><h1>${who ? "Welcome, " + esc(who) : "Welcome"}</h1>
           <p>This is your own page${D.tutor.brand ? " from " + esc(D.tutor.brand) : " for Mandarin"}. After each class, your sheet and new words land here, ready to pick up where we left off.</p>
           ${canSay ? `<div><button class="say" data-act="say-word" data-id="欢迎">Listen</button></div>` : ""}</div></div>
-      <div class="stack${C.class ? " home first" : ""}">${C.class || ""}${C.talk}
+      <div class="stack${C.class ? " home first" : ""}">${C.class || ""}
         <div class="box"><h2>How it works</h2>
           <div class="step">${n("一", 1)}<div><b>After each class, a review sheet</b><p class="mut">The words, sentences and notes from that lesson, under Sheets.</p></div></div>
           <div class="step">${n("二", 2)}<div><b>A few minutes of practice a day</b><p class="mut">Words from your sheets come back here just before you'd forget them.</p></div></div>
-          <div class="step">${n("三", 3)}<div><b>Your own words, too</b><p class="mut">Heard something outside class? Add it and it joins your practice.</p><div style="margin-top:8px"><button class="btn plain" data-act="tab" data-id="mine">Add a word</button></div></div></div></div></div>
+          <div class="step">${n("三", 3)}<div><b>Your own words, too</b><p class="mut">Heard something outside class? Add it and it joins your practice.</p><div style="margin-top:8px"><button class="btn plain" data-act="tab" data-id="mine">Add a word</button></div></div></div></div>${top ? "" : C.talk}</div>
       ${dl ? "" : `<p class="small mut" style="margin-top:16px">Use Duolingo too? <button class="back" style="padding:0;min-height:0;text-decoration:underline;color:inherit" data-act="tab" data-id="mine">Connect it</button> and your streak shows here.</p>`}`; }
   if (S.custom) return head + `<p class="sub">Drag to put your Home in the order you like, and hide what you don't use. It's the same on your phone and your laptop.</p><div style="margin:12px 0"><button class="btn go" data-act="custom">Done</button></div><div class="stack" id="hlist">${P.order.map((k) => { const off = P.hidden.indexOf(k) >= 0;
       return `<div class="box hrow" data-k="${k}" style="${off ? "opacity:.55" : ""}"><button class="grip" aria-label="Move ${HOME[k]}. Drag, or use the up and down arrow keys.">⠿</button><b class="grow">${HOME[k]}</b><button class="btn plain" data-act="home-hide" data-id="${k}" style="min-width:76px">${off ? "Show" : "Hide"}</button></div>`; }).join("")}</div>
 `;
-  return head + (said ? `<div class="stack">${said}</div>` : "") + `<div class="stack home">${P.order.filter((k) => C[k] && P.hidden.indexOf(k) < 0).map((k) => C[k]).join("")}</div><p style="margin-top:14px"><button class="back" data-act="custom">Customise this page</button></p>`;
+  return head + (said || top ? `<div class="stack">${top ? C.talk : ""}${said}</div>` : "") + `<div class="stack home">${P.order.filter((k) => C[k] && P.hidden.indexOf(k) < 0 && !(top && k === "talk")).map((k) => C[k]).join("")}</div><p style="margin-top:14px"><button class="back" data-act="custom">Customise this page</button></p>`;
 }
 // The student's next class. The tutor types class times on her own clock, so each one is worked out in her time zone
 // and then shown in the student's.
@@ -459,12 +461,19 @@ function syncWidget() {
 // What the tutor said back to one of the student's notes.
 const replyHtml = (n) => { const r = D.replies[String(n.id).slice(0, 40)]; return !r ? "" : r.text ? `<p class="reply"><b>Your tutor:</b> ${esc(r.text)}</p>` : r.seen ? `<p class="reply mut small">Seen by your tutor</p>` : ""; };
 const newReplies = () => D.own.notes.items.filter((n) => { const r = D.replies[String(n.id).slice(0, 40)]; return r && r.text && r.at > (D.own.prefs.replySeen || 0); });
-const HOME = { talk: "Messages", due: "Today's session", class: "Next class", week: "My week", latest: "Latest from class", word: "Word of the day", duo: "Duolingo" };
+// Messages sits last and folded: the page leads with the student's own classes and words. A new message from the tutor
+// lifts it, open, to the top instead (see vHome).
+const HOME = { due: "Today's session", class: "Next class", week: "My week", latest: "Latest from class", word: "Word of the day", duo: "Duolingo", talk: "Messages" };
+// The order Home had when Messages came first. Saving prefs for other reasons wrote it down without the student choosing
+// it, so an order exactly like this one is not theirs and the new default applies; one they rearranged is kept.
+const OLD_HOME = ["talk", "due", "class", "week", "latest", "word", "duo"];
 // Messages with the tutor (api/_talk.js). In the thread "me" is the tutor and "them" this student.
 const talkItems = () => (Array.isArray(D.talk) ? D.talk : []).filter((x) => x && typeof x === "object" && typeof x.text === "string");
 const talkNew = () => talkItems().filter((x) => x.by === "me" && (Number(x.at) || 0) > (Number(D.own.prefs.talkSeen) || 0));
-function talkBox() {
+function talkBox(open) {
   const items = talkItems(), fresh = talkNew(), shown = S.talkAll ? items : items.slice(-4), tut = D.tutor.name || "Your tutor";
+  if (!open && !S.talkOpen) { const last = items[items.length - 1], line = last ? (last.by === "me" ? tut + ": " : "You: ") + String(last.text).replace(/\s+/g, " ").slice(0, 90) : D.admin ? "Nothing yet." : "Write to " + tut + " here.";
+    return `<div class="box" id="talk"><button class="fold" data-act="talk-open" aria-expanded="false"><span class="grow"><b>Messages</b><span class="small mut">${esc(line)}</span></span><span aria-hidden="true">›</span></button></div>`; }
   const at = (ms) => { const d = new Date(ms); return isNaN(d) ? "" : when(ms) + ", " + d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }); };
   setTimeout(() => { const l = document.querySelector("#talk .talk"); if (l && !S.talkAll) l.scrollTop = l.scrollHeight; }, 0);      // newest in view
   if (fresh.length && !D.admin) setTimeout(() => { D.own.prefs.talkSeen = Math.max(...items.map((x) => Number(x.at) || 0)); const P = homePrefs(); D.own.prefs.order = P.order; D.own.prefs.hidden = P.hidden; keep("prefs", true); }, 1500);
@@ -476,7 +485,8 @@ function talkBox() {
 function homePrefs() {
   const p = D.own.prefs, keys = Object.keys(HOME);
   const has = (k) => typeof k === "string" && Object.prototype.hasOwnProperty.call(HOME, k);
-  const order = (Array.isArray(p.order) ? p.order : []).filter((k, n, a) => has(k) && a.indexOf(k) === n);
+  const saved = (Array.isArray(p.order) ? p.order : []).filter((k, n, a) => has(k) && a.indexOf(k) === n);
+  const order = p.arranged || saved.some((k, n) => k !== OLD_HOME[n]) ? saved : [];
   // A card added to the app later slots in where it sits by default, not at the bottom of a saved order.
   keys.forEach((k, n) => { if (order.indexOf(k) < 0) { const before = keys.slice(0, n).reverse().find((x) => order.indexOf(x) >= 0); order.splice(before ? order.indexOf(before) + 1 : 0, 0, k); } });
   return { order, hidden: (Array.isArray(p.hidden) ? p.hidden : []).filter(has) };
@@ -758,7 +768,24 @@ function crash() {
   $("#tabs").hidden = true;
   $("#app").innerHTML = `<h1>Something went wrong</h1><p class="sub">What you've done is saved. Reload the page to carry on.</p><div class="stack"><div><button class="btn" data-act="reload">Reload</button></div></div>`;
 }
+// Motion (ui-motion.js) plays only when something new is shown: another tab, the next card, an answer just given.
+// Redrawing the same thing (typing, a toggle) never replays it.
+let drawnKey = "", drawnAns = "";
 function draw() {
+  const km = window.kewaiMotion, P = S.P, inP = S.view === "practice" && P && P.i < P.queue.length;
+  const key = S.view + "|" + (S.sheet || "") + "|" + (inP ? P.turn + ":" + P.i : P ? "done" : "");
+  const ans = inP && P.a ? key : "", moved = key !== drawnKey, answered = ans && ans !== drawnAns;
+  const segs = km ? km.segSnap() : null;
+  drawnKey = key; drawnAns = ans;
+  paintView();
+  if (!km) return;
+  try {
+    const app = $("#app");
+    if (moved) { km.enterView(app); km.grow(app); } else km.segThumb(segs);
+    if (answered) { const ok = P.a && P.a.right; km[ok ? "good" : "bad"](app.querySelector(ok ? ".opt.right, .q" : ".opt.wrong, .q")); }
+  } catch (e) {}
+}
+function paintView() {
   const zh = trad ? { today: "首頁", sheets: "講義", practice: "練習", mine: "自學" } : { today: "首页", sheets: "讲义", practice: "练习", mine: "自学" };
   const en = { today: "Home", sheets: "Sheets", practice: "Practice", mine: "On my own" };
   const P = S.P, inSession = S.view === "practice" && P && P.i < P.queue.length;
@@ -996,6 +1023,7 @@ const ACT = {
   "words-wipe-ask"() { S.wipeAsk = !S.wipeAsk; },
   "words-wipe"() { const n = D.own.cards.items.length; D.own.cards.items = []; S.wipeAsk = false; S.wordsOpen = false; keep("cards", true); toast("Removed " + WORDS(n) + "."); },
   "talk-all"() { S.talkAll = true; return "keep"; },
+  "talk-open"() { S.talkOpen = true; setTimeout(() => { const t = $("#t-text"); if (t) t.focus({ preventScroll: true }); const b = document.getElementById("talk"); if (b) b.scrollIntoView({ block: "nearest" }); }, 30); return "keep"; },
   "talk-send"() { const el = $("#t-text"), text = ((el && el.value) || "").trim().slice(0, 4000); if (!text) { toast("Write something first."); return false; } if (S.talking) return false;
     S.talking = true; render("keep");
     call("PUT", ME + (ME.indexOf("?") < 0 ? "?" : "&") + "doc=talk", { text }).then((r) => r.json().catch(() => ({})).then((j) => ({ r, j }))).then(({ r, j }) => { S.talking = false;
@@ -1155,7 +1183,7 @@ const ACT = {
 // out of the way. The arrow keys do the same from the keyboard.
 let drag = null;
 const calm = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
-function saveOrder() { const P = homePrefs(); D.own.prefs.order = [].map.call(document.querySelectorAll("#hlist .hrow"), (r) => r.dataset.k); D.own.prefs.hidden = P.hidden; keep("prefs", true); }
+function saveOrder() { const P = homePrefs(); D.own.prefs.order = [].map.call(document.querySelectorAll("#hlist .hrow"), (r) => r.dataset.k); D.own.prefs.hidden = P.hidden; D.own.prefs.arranged = true; keep("prefs", true); }
 // Move `row` in the list, sliding every other row from where it was to where it lands. Returns how far `row` itself shifted.
 function slide(list, row, move) {
   const rows = [].slice.call(list.children), was = rows.map((r) => r.getBoundingClientRect().top), top0 = row.offsetTop;

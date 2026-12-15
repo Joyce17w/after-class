@@ -2,9 +2,9 @@
 // home-screen icon follow it, and so does the app's accent colour. It is remembered on this device.
 // Loaded in the page head, so the right icon is in place before anyone taps Add to Home Screen.
 (function () {
-  var LIST = [["vermilion", "Vermilion", "#E8421A"], ["lacquer", "Lacquer red", "#A3201E"], ["indigo", "Indigo", "#1F2F5C"], ["pine", "Pine", "#14503F"], ["plum", "Plum", "#4A1D4F"], ["ink", "Ink", "#1A1614"]];
+  var LIST = [["orange", "Orange", "#F2651C"], ["vermilion", "Vermilion", "#E8421A"], ["lacquer", "Lacquer red", "#A3201E"], ["indigo", "Indigo", "#1F2F5C"], ["pine", "Pine", "#14503F"], ["plum", "Plum", "#4A1D4F"], ["ink", "Ink", "#1A1614"]];
   var THEMES = ["auto", "light", "dark"];
-  function get() { var v = ""; try { v = localStorage.getItem("kewai-accent") || ""; } catch (e) {} return LIST.some(function (x) { return x[0] === v; }) ? v : "vermilion"; }
+  function get() { var v = ""; try { v = localStorage.getItem("kewai-accent") || ""; } catch (e) {} return LIST.some(function (x) { return x[0] === v; }) ? v : "pine"; }
   function theme() { var v = ""; try { v = localStorage.getItem("kewai-theme") || ""; } catch (e) {} return THEMES.indexOf(v) > 0 ? v : "auto"; }
   function hex(id) { return LIST.filter(function (x) { return x[0] === id; })[0][2]; }
   function icon(size) { return "icons/a/" + get() + "-" + (size || 192) + ".png?v=1"; }
@@ -35,17 +35,17 @@
     var old = document.getElementById("kewai-maps"); if (old) old.remove();
     var dark = getComputedStyle(document.documentElement).colorScheme === "dark" || document.documentElement.getAttribute("data-theme") === "dark";
     var back = document.createElement("div"); back.id = "kewai-maps"; back.setAttribute("role", "dialog"); back.setAttribute("aria-modal", "true"); back.setAttribute("aria-label", "Choose your maps app");
-    back.style.cssText = "position:fixed;inset:0;z-index:2000;background:rgba(20,18,14,.45);display:grid;place-items:end center;padding:16px;padding-bottom:calc(16px + env(safe-area-inset-bottom))";
+    back.style.cssText = "position:fixed;inset:0;z-index:2000;background:rgba(10,10,9,.32);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);display:grid;place-items:end center;padding:16px;padding-bottom:calc(16px + env(safe-area-inset-bottom))";
     var box = document.createElement("div");
-    box.style.cssText = "width:100%;max-width:380px;border-radius:16px;padding:18px;display:grid;gap:10px;font:inherit;box-shadow:0 12px 40px rgba(0,0,0,.25);background:" + (dark ? "#24221D" : "#FBF7EE") + ";color:" + (dark ? "#F4EFE3" : "#1A1915");
-    var h = document.createElement("div"); h.textContent = "Which maps app do you use?"; h.style.cssText = "font-weight:650;font-size:17px";
+    box.style.cssText = "width:100%;max-width:380px;border-radius:24px;padding:20px;display:grid;gap:10px;font:inherit;box-shadow:var(--sh-3,0 12px 40px rgba(0,0,0,.25));background:var(--raised," + (dark ? "#1C1C1A" : "#fff") + ");color:var(--ink," + (dark ? "#F2F2EF" : "#111110") + ")";
+    var h = document.createElement("div"); h.textContent = "Which maps app do you use?"; h.style.cssText = "font:600 19px/1.2 var(--display,inherit);letter-spacing:-.02em";
     var p = document.createElement("div"); p.textContent = "Places will open there from now on. You can change it later in your settings."; p.style.cssText = "font-size:14px;opacity:.72;margin-bottom:4px";
     box.appendChild(h); box.appendChild(p);
     var close = function () { back.remove(); document.removeEventListener("keydown", esc); };
     var esc = function (e) { if (e.key === "Escape") close(); };
     MAPS.forEach(function (m) {
       var b = document.createElement("button"); b.type = "button"; b.textContent = m[1];
-      b.style.cssText = "font:inherit;font-weight:600;padding:13px 14px;border-radius:11px;cursor:pointer;border:1.5px solid " + (dark ? "#4A463D" : "#CFC8B8") + ";background:" + (dark ? "#2E2B25" : "#fff") + ";color:inherit";
+      b.style.cssText = "font:inherit;font-weight:600;padding:14px;border-radius:14px;cursor:pointer;border:0;box-shadow:inset 0 0 0 1px var(--line," + (dark ? "#33332F" : "#ECECE8") + ");background:var(--soft," + (dark ? "#1E1E1C" : "#F4F4F1") + ");color:inherit";
       b.addEventListener("click", function () { try { localStorage.setItem("kewai-maps", m[0]); } catch (e) {} close(); go(mapUrl(place, m[0])); });
       box.appendChild(b);
     });

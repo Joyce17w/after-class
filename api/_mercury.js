@@ -16,12 +16,18 @@ const FAKE = { n: 0, inv: [] };
 
 function pretend(method, path, body) {
   if (method === "GET" && path === "/accounts") return { accounts: [{ id: "acc-fake", kind: "checking", status: "active" }] };
-  if (method === "POST" && path === "/ar/customers") return { id: "cust-fake-" + (++FAKE.n), name: body.name, email: body.email };
+  if (method === "POST" && path === "/ar/customers") { FAKE.cust = FAKE.cust || [];
+    if (FAKE.cust.some((x) => x.name === body.name && x.email === body.email)) throw Object.assign(new Error("mercury 400: exists"), { mercury: true, status: 400, why: "A customer with this email and name already exists for this organization." });
+    const cu = { id: "cust-fake-" + (++FAKE.n), name: body.name, email: body.email }; FAKE.cust.push(cu); return cu; }
+  if (method === "GET" && path.indexOf("/ar/customers") === 0) return { customers: FAKE.cust || [], page: {} };
   if (method === "POST" && path.indexOf("/ar/customers/") === 0) return { id: path.split("/")[3], name: body.name, email: body.email };
-  if (method === "GET" && path.indexOf("/ar/customers") === 0) return { customers: [], page: {} };
   if (method === "POST" && path === "/ar/invoices") {
     if (FAKE.inv.some((i) => i.invoiceNumber === body.invoiceNumber)) throw Object.assign(new Error("mercury 400: invoice number already used"), { mercury: true, status: 400 });
     const inv = { id: "inv-fake-" + (++FAKE.n), slug: "slug" + FAKE.n, status: "Unpaid", invoiceNumber: body.invoiceNumber, amount: body.lineItems[0].unitPrice, sent: body }; FAKE.inv.push(inv); return inv; }
+  const one = /^\/ar\/invoices\/([^/?]+)(\/cancel)?$/.exec(path), it = one && FAKE.inv.find((i) => i.id === decodeURIComponent(one[1]));
+  if (one && !it) throw Object.assign(new Error("mercury 404: not found"), { mercury: true, status: 404, why: "invoiceId not found" });
+  if (one && method === "POST" && one[2]) { it.status = "Cancelled"; return {}; }
+  if (one && method === "GET") return it;
   if (method === "GET" && path.indexOf("/ar/invoices") === 0) return { invoices: FAKE.inv.map((i) => Object.assign({}, i, { status: "Paid" })), page: {} };   // the stand-in pays every invoice by the next look
   throw new Error("mercury fake: " + method + " " + path);
 }
@@ -121,6 +127,24 @@ async function invoice(pool, me, c, email, day) {
 }
 const payPage = async (pool, me, sid, key) => { const r = await row(pool, me, sid + "|" + key); return r && /^[A-Za-z0-9_-]{4,80}$/.test(r.slug || "") ? "https://app.mercury.com/pay/" + r.slug : ""; };
 
+// The invoice kewai wrote for this class, if Mercury has one: { inv, slug, number, paid? }.
+const sent = async (pool, me, sid, key) => { const r = await row(pool, me, sid + "|" + key); return r && (r.inv || r.number) ? r : null; };
+// Cancels the invoice in Mercury, so it can no longer be paid, and forgets it here, so sending again writes a new one
+// (to the name and amount saved by then). One that is paid, or whose payment is on its way, is left alone and says so.
+async function cancel(pool, me, sid, key) {
+  const r = await sent(pool, me, sid, key); if (!r) return { none: true };
+  if (r.paid === true) return { paid: true };
+  let inv = null;
+  if (r.inv) { try { inv = await mercury("GET", "/ar/invoices/" + encodeURIComponent(r.inv)); } catch (e) { if (!(e.mercury && e.status === 404)) throw e; } }
+  if (!inv) inv = ((await mercury("GET", "/ar/invoices?limit=200&order=desc")).invoices || []).find((i) => i.invoiceNumber === r.number) || null;
+  const status = String((inv && inv.status) || "");
+  if (/^paid$/i.test(status)) { await keep(pool, me, sid + "|" + key, Object.assign({}, r, { paid: true, at: new Date().toISOString() })); return { paid: true }; }
+  if (/processing/i.test(status)) return { processing: true };
+  if (inv && inv.id && !/cancel/i.test(status)) await mercury("POST", "/ar/invoices/" + encodeURIComponent(inv.id) + "/cancel");
+  await pool.query("delete from docs where owner = $1 and id = $2", [owner(me), sid + "|" + key]);
+  return { cancelled: true };
+}
+
 // Which invoiced classes Mercury says are paid: { "<student>|<class>": { at, amt } }. Mercury is asked at most every 20 minutes, and only while something is unpaid.
 async function paid(pool, me) {
   const { rows } = await pool.query("select id, data from docs where owner = $1 and id like '%|%' and updated_at > now() - interval '400 days'", [owner(me)]);
@@ -153,4 +177,4 @@ async function check() {
   return out;
 }
 
-module.exports = { mercuryOn, invoice, paid, payPage, check };
+module.exports = { mercuryOn, invoice, cancel, sent, paid, payPage, check };
