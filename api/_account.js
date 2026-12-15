@@ -221,7 +221,9 @@ module.exports = async (req, res) => {
       const c = await pool.connect();
       try {
         await c.query("begin");
-        const sids = (await c.query("select id from docs where owner = $1 and data->>'kind' = 'student'", [me])).rows.map((r) => r.id);
+        // The account's students: those it has a record for, and those it made a link for (a record may since have been
+        // changed or deleted, while the student's own things, messages and notifications are still kept under their id).
+        const sids = (await c.query("select id from docs where owner = $1 and data->>'kind' = 'student' union select student_id from student_links where owner = $1", [me])).rows.map((r) => r.id);
         for (const q of STUDENT_ROWS) await c.query(q, [sids]);
         await c.query("delete from docs where owner = $1 or owner = $3 or (owner = 'sys' and id = $2)", [me, "calendar:" + me, "log:" + me]);
         // links the account made, whatever has become of the student's record since
