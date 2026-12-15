@@ -16,6 +16,9 @@ export ORDER_FAKE="VERDICT: OK NOTE: Both orders work here."   # no AI key on th
 MAIL_FAKE=1 MERCURY_FAKE=1 TIDY_FAKE=1 SAY_FAKE=1 AZURE_SPEECH_KEY=fake AZURE_SPEECH_REGION=fake PORT=4199 node tools/dev.js > "$LOG" 2>&1 & SERVER=$!
 trap 'kill $SERVER 2>/dev/null' EXIT
 sleep 2; curl -sf -o /dev/null http://localhost:4199/ || { echo "The test server did not start:"; cat "$LOG"; exit 1; }
+# On a brand-new database the tables appear on kewai's first database call. Make that call now, before any test seeds
+# sample data straight into the tables (a wrong password is enough; it is cleared from login_fails before each test).
+curl -s -o /dev/null -X POST -H "Content-Type: application/json" -H "Origin: http://localhost:4199" -d '{"password":"warm-up"}' http://localhost:4199/api/session
 clear() { psql "$DATABASE_URL" -qc "delete from login_fails; delete from demo_login_fails" 2>/dev/null; }
 bad=0
 run() { name=$1; shift; clear; out=$("$@" 2>&1); code=$?; last=$(printf '%s\n' "$out" | grep -E "passed|checks over|problems|card gone" | tail -1)
