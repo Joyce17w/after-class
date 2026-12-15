@@ -5,7 +5,7 @@
 # contains "stress" or "test", plus SESSION_SECRET, TUTOR_PASSWORD and DEMO_PASSWORD made up for testing.
 # To run a second copy alongside (another checkout), give it its own port and database:
 #   KEWAI_TEST_PORT=4188 KEWAI_TEST_DATABASE_URL=postgres://localhost:5499/other_test sh tools/check.sh
-# Some suites start their own server just below that port (1, 2 and 5 below), so leave those free too.
+# Some suites start their own server just below that port (1, 2, 3 and 5 below), so leave those free too.
 cd "$(dirname "$0")/.." || exit 2
 [ -f tools/.env.test ] || { echo "tools/.env.test is missing; see the top of tools/check.sh"; exit 2; }
 set -a; . tools/.env.test; set +a
@@ -49,6 +49,8 @@ run "leaving the app while a sheet is written" node tools/tests/away-test.js
 run "tutor accounts kept apart"            node tools/tests/accounts-test.js
 run "making an account in the browser"      node tools/tests/signup-test.js
 run "what the AI costs, and the alerts"     node tools/tests/usage-test.js
+run "accounts: limits and hard edges"      node tools/tests/security-test.js
+run "AI cost set aside, slow email, notices" node tools/tests/security-server-test.js
 for who in tutor md mc; do run "random tapping as $who" node tools/tests/monkey-run.js $who 600 71 72; done
 [ $bad -eq 0 ] && echo "All clear." || echo "Something failed: do not deploy."
 exit $bad
