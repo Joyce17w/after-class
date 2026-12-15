@@ -40,6 +40,18 @@ let pass = 0, fail = 0; const ok = (name, cond, extra) => { if (cond) pass++; el
   ok("a demo space counts nothing", await (async () => { await usage.record({ demo: true, query: () => { throw new Error("no"); } }, T, "x", { output_tokens: 1e6 }); return true; })());
   ok("a broken count never throws", await usage.record({ query: () => Promise.reject(new Error("down")) }, T, "x", { output_tokens: 1 }).then(() => true, () => false));
 
+  // set aside before an answer, settled after: cut off part-way, the output is what was streamed, not the whole allowance
+  const R = "t_" + "reservetest".padEnd(26, "x"), held = async () => Number((await pool.query("select (data->>'cents')::numeric as c from docs where owner = 'usage' and id = $1", [m + "|" + R])).rows[0].c);
+  let h = await usage.reserve(pool, R, usage.estimate("claude-opus-5-5", "x".repeat(2000), 64000));
+  ok("an answer sets aside its input and its whole output allowance", h && Math.abs(await held() - (h.input + 128)) < 1e-6, h);
+  ok("another that would pass the $2 a month is refused", (await usage.reserve(pool, R, usage.estimate("claude-opus-5-5", "x", 64000))) === null);
+  await usage.settle(pool, h, "claude-opus-5-5", null, { partial: true, out: 100 });
+  ok("cut off before Anthropic said anything: the estimated input and the 100 tokens streamed", Math.abs(await held() - (h.input + 0.2)) < 1e-6, await held());
+  const b0 = await held(); h = await usage.reserve(pool, R, usage.estimate("claude-opus-5-5", "x".repeat(2000), 64000));
+  await usage.settle(pool, h, "claude-opus-5-5", { input_tokens: 1000, output_tokens: 1 }, { partial: true, out: 0 });
+  ok("cut off after it started: the input Anthropic reported, and nothing streamed", Math.abs(await held() - b0 - 0.4) < 1e-6, await held() - b0);
+  const b1 = await held(); h = await usage.reserve(pool, R, usage.estimate("claude-opus-5-5", "x".repeat(2000), 64000));
+  ok("never settled (its function was stopped): the whole amount stays", Math.abs(await held() - b1 - h.held) < 1e-6);
   await pool.query("delete from docs where owner = 'usage'");
   if (before) await pool.query("update docs set data = $1 where owner = 'tutor' and id = 'settings'", [JSON.stringify(before)]);
   else await pool.query("delete from docs where owner = 'tutor' and id = 'settings'");

@@ -69,10 +69,10 @@ module.exports = async (req, res) => {
       if (!process.env.ANTHROPIC_API_KEY) { await refund(); return send(res, 503, { error: "no_key" }); }
       const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
       const maxOut = Math.min(16000, rows.length * 90 + 400), content = ask(lang) + "\n\nThe rows:\n" + rows.map((r) => [r.n + 1, r.h, r.p, r.m].join("\t")).join("\n");
-      // A couple at a time per tutor, and paid for before it starts.
+      // At most four of a tutor's students' AI answers at a time, and paid for before it starts.
       const slot = await usage.enter(pool, me.owner, "student", 4);
       if (!slot) { await refund(); return send(res, 429, { error: "busy" }); }
-      let hold = null, seen = null;
+      let hold = null, seen = null, got = 0;
       try {
         hold = await usage.reserve(pool, me.owner, usage.estimate(MODEL, content, maxOut));
         if (!hold) { await refund(); return send(res, 429, { error: "month_limit" }); }
@@ -85,12 +85,14 @@ module.exports = async (req, res) => {
           messages: [{ role: "user", content }],
         });
         stream.on("streamEvent", (ev, snap) => { if (snap && snap.usage) seen = snap.usage; });
+        stream.on("text", (d) => { got += d.length; });
         res.on("close", () => { if (!res.writableEnded) { try { stream.abort(); } catch (e) {} } });   // nobody is waiting any more
         const msg = await stream.finalMessage();
         await usage.settle(pool, hold, MODEL, msg.usage);
         if (msg.stop_reason === "refusal") { await refund(); return send(res, 502, { error: "failed" }); }
         text = msg.content.filter((b) => b.type === "text").map((b) => b.text).join("");
-      } catch (e) { await usage.settle(pool, hold, MODEL, seen, seen ? { partial: true } : { refused: !!(e && typeof e.status === "number") }); await refund(); throw e; }
+      } catch (e) { const refused = !seen && !!(e && typeof e.status === "number");      // cut off: input as known, output from what came
+        await usage.settle(pool, hold, MODEL, seen, refused ? { refused: true } : { partial: true, out: Math.ceil(got / 2) }); await refund(); throw e; }
       finally { await usage.settle(pool, hold, MODEL, null); await slot.leave(); }
     }
     // Lines are matched back to the rows by number. The characters may only lose clutter, never change.

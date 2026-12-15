@@ -86,8 +86,10 @@ let srv;
   let many = await Promise.all([1, 2, 3, 4, 5].map(() => T1.draft("HANG")));
   ok("$8.50 of $10 used: of five drafts at once, at most one starts", many.filter((x) => x.s === 200).length <= 1, many.map((x) => x.s));
   ok("the others are told the month's AI is used up", many.filter((x) => x.s !== 200).every((x) => x.s === 429 && /month_limit|busy/.test((x.j || {}).error)), many.map((x) => (x.j || {}).error));
+  const daily = (id) => Number(psql("select coalesce((data->>'n')::int, 0) from docs where owner = 'sys' and id = " + lit("drafts:" + id)) || 0);
+  ok("the refused ones don't use up the day's drafts", daily(T1.id) === many.filter((x) => x.s === 200).length, [daily(T1.id), many.map((x) => x.s)]);
   many.forEach((x) => x.stop()); await sleep(800);
-  ok("what the cut-off draft may have cost is charged", cents(T1.id) > 850, cents(T1.id));
+  ok("what the cut-off draft cost is charged", cents(T1.id) > 850, cents(T1.id));
 
   // ---- 3b. settled to the real cost; cut off part-way, it is still paid for; refused at once, it costs nothing
   const T2 = await tutor("Settles", true);
@@ -99,18 +101,25 @@ let srv;
   const T3 = await tutor("Cuts off", true);
   d = await T3.draft("HANG"); ok("a long draft starts", d.s === 200, d);
   await sleep(700); d.stop(); await sleep(1200);
-  ok("cut off part-way, it is still charged (at least what was set aside for it)", cents(T3.id) >= 100, cents(T3.id));
+  // Its input (1000 tokens = 0.4 cents) as reported, and its output reckoned from the few words streamed: well under a
+  // cent, nowhere near the $1.28 its whole output allowance would have cost.
+  ok("cut off part-way, it is charged its input and what was streamed, not its whole allowance", cents(T3.id) > 0.4 && cents(T3.id) < 1, cents(T3.id));
+  ok("and counted as one answer", psql("select data->>'calls' from docs where owner = 'usage' and id = " + lit(month + "|" + T3.id)) === "1");
+  const fc = cents("tutor"), fcut = await first.draft("HANG"); await sleep(700); fcut.stop(); await sleep(1200);
+  ok("the same for the first tutor: a cancelled draft adds about a cent to their cost, not $1.28", cents("tutor") - fc > 0.4 && cents("tutor") - fc < 1, cents("tutor") - fc);
   const T4 = await tutor("Refused", true);
   d = await T4.draft("FAIL"); const failed = d.rest ? await d.rest() : JSON.stringify(d.j);
   await sleep(300);
   ok("refused by Anthropic, it costs nothing", /bad_request/.test(failed) && cents(T4.id) === 0, [failed, cents(T4.id)]);
-  ok("nothing is left set aside", psql("select count(*) from docs where owner = 'aicall' and id like " + lit(T4.id + "|%")) === "0");
+  ok("nothing is left set aside: no cost held, no answer counted, no slot taken", cents(T4.id) === 0 && (psql("select coalesce(data->>'calls', '0') from docs where owner = 'usage' and id = " + lit(month + "|" + T4.id)) || "0") === "0"
+    && psql("select count(*) from docs where owner = 'aicall' and split_part(id, '|', 1) = " + lit(T4.id)) === "0");
 
   // ---- 3c. two AI answers at a time per tutor
   const T5 = await tutor("Busy", true);
   many = await Promise.all([1, 2, 3].map(() => T5.draft("HANG")));
   ok("of three drafts at once, two start", many.filter((x) => x.s === 200).length === 2, many.map((x) => x.s));
   ok("the third is told to wait", many.some((x) => x.s === 429 && (x.j || {}).error === "busy"), many.map((x) => (x.j || {}).error));
+  ok("and it doesn't use up one of the day's drafts", daily(T5.id) === 2, daily(T5.id));
   many.forEach((x) => x.stop()); await sleep(1200);
   d = await T5.draft("hello"); if (d.rest) await d.rest();
   ok("once they end, the next one starts", d.s === 200, d.s);

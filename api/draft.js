@@ -67,18 +67,21 @@ module.exports = async (req, res) => {
     // is their own. Each other tutor has their own, and all of them together have a cap, which the first tutor's
     // drafting never counts against or waits on.
     const today = new Date().toISOString().slice(0, 10);
-    const count = async (key) => (await pool.query(
-      `insert into docs (owner, id, data) values ('sys', $2, jsonb_build_object('day', $1::text, 'n', 1))
+    const counted = [];
+    const count = async (key, by) => { if (by > 0) counted.push(key); return (await pool.query(
+      `insert into docs (owner, id, data) values ('sys', $2, jsonb_build_object('day', $1::text, 'n', $3::int))
        on conflict (owner, id) do update set updated_at = now(), data = jsonb_build_object('day', $1::text, 'n',
-         case when docs.data->>'day' = $1::text then coalesce((docs.data->>'n')::int, 0) + 1 else 1 end)
-       returning (data->>'n')::int as n`, [today, key])).rows[0].n;
-    if (first) { if (await count("drafts") > (isDemo(req) ? DEMO_DAY : FIRST_DAY)) return send(res, 429, { error: "daily_limit" }); }
-    else if (await count("drafts:" + me) > TUTOR_DAY || await count("drafts:others") > OTHERS_DAY) return send(res, 429, { error: "daily_limit" });
+         greatest(case when docs.data->>'day' = $1::text then coalesce((docs.data->>'n')::int, 0) + $3::int else $3::int end, 0))
+       returning (data->>'n')::int as n`, [today, key, by])).rows[0].n; };
+    // A draft that doesn't start after all (too many at once, the month's allowance used) gives its count back.
+    const giveBack = async () => { for (const k of counted.splice(0)) await count(k, -1); };
+    if (first) { if (await count("drafts", 1) > (isDemo(req) ? DEMO_DAY : FIRST_DAY)) return send(res, 429, { error: "daily_limit" }); }
+    else if (await count("drafts:" + me, 1) > TUTOR_DAY || await count("drafts:others", 1) > OTHERS_DAY) return send(res, 429, { error: "daily_limit" });
     slot = await usage.enter(pool, me, "draft", 2);
-    if (!slot) return send(res, 429, { error: "busy" });
+    if (!slot) { await giveBack(); return send(res, 429, { error: "busy" }); }
     // Paid for before it starts: the most it can cost is set aside now, and settled to what it really cost at the end.
     if (!FAKE) { hold = await usage.reserve(pool, me, usage.estimate(MODEL, b.messages, MAX_OUT));
-      if (!hold) { await slot.leave(); return send(res, 429, { error: "month_limit" }); } }
+      if (!hold) { await slot.leave(); await giveBack(); return send(res, 429, { error: "month_limit" }); } }
   } catch (e) { if (slot) await slot.leave(); return send(res, 500, { error: "failed" }); }
 
   const jid = me + "|" + job;
@@ -127,10 +130,12 @@ module.exports = async (req, res) => {
     } catch (e) {
       end = aborted ? null : { error: code(e, aborted) };
       // Cut off or failed: charged what is known. Refused outright by Anthropic (an error answer before anything
-      // streamed), nothing was used. Otherwise its input is known once it started, and its output is not.
-      await usage.settle(pool, hold, MODEL, seen, seen ? { partial: true } : { refused: !!(e && typeof e.status === "number" && !aborted) });
+      // streamed), nothing was used. Otherwise its input (reported when it starts, else the estimate) and its output
+      // reckoned from what was streamed, generously at a token for every two characters. Only a function stopped before
+      // it gets here (the host ending it) leaves the whole amount set aside charged.
+      const refused = !seen && !aborted && !!(e && typeof e.status === "number");
+      await usage.settle(pool, hold, MODEL, seen, refused ? { refused: true } : { partial: true, out: Math.ceil(text.length / 2) });
     }
-    await usage.settle(pool, hold, MODEL, null);          // (a hold not settled above stays charged)
     await slot.leave();
     clearInterval(watch);
     if (end) line(end);

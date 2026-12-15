@@ -5,8 +5,10 @@
 // Each AI answer is paid for before it starts: reserve() sets aside the most it could cost, in one statement that also
 // checks the tutor's monthly allowance, so answers asked for at the same moment can't all pass it together. When the
 // answer ends, settle() puts in what it really cost. An answer cut off part-way is charged what is known of it (the
-// input, which Anthropic reports first) and the most its output could have been, since that isn't known.
-// enter() lets a tutor (other than the first) have only a couple of AI answers running at once; rows owner "aicall".
+// input, which Anthropic reports first) and its output reckoned from the text that was streamed. Only an answer whose
+// function was stopped before it could settle stays charged the whole amount set aside.
+// enter() caps how many AI answers a tutor (other than the first) has running at once (two drafts, four for their
+// students); rows owner "aicall".
 //
 // Prices are US dollars per million tokens, from https://platform.claude.com/docs/en/about-claude/pricing; set
 // AI_PRICES (JSON: {"model": [input, output]}) to change them without a release. Writing to the prompt cache costs
@@ -69,14 +71,15 @@ async function reserve(pool, tutor, est) {
 }
 
 // Puts in what an answer really cost, in place of what was set aside. `usage`: the answer's token counts; with
-// `partial` (cut off part-way) only its input counts are known, and its output is charged at the most it could be.
+// `partial` (cut off part-way) only its input counts are known (or none: then the estimate stands), and its output is
+// `out` tokens, reckoned by the caller from what was streamed.
 // With no usage at all the whole hold stays charged, except when Anthropic refused the request outright (`refused`):
 // then nothing was used and the hold is given back. Once per hold; never throws.
 async function settle(pool, hold, model, usage, how) {
   try {
     if (!hold || hold.done || hold.demo) return; hold.done = true;
     how = how || {};
-    const cents = how.refused ? 0 : !usage ? hold.held : how.partial ? centsOf(model, Object.assign({}, usage, { output_tokens: 0 })) + hold.output : centsOf(model, usage);
+    const cents = how.refused ? 0 : how.partial ? (usage ? centsOf(model, Object.assign({}, usage, { output_tokens: 0 })) : hold.input) + centsOf(model, { output_tokens: Number(how.out) || 0 }) : !usage ? hold.held : centsOf(model, usage);
     await pool.query(
       `update docs set updated_at = now(), data = data || jsonb_build_object('cents', greatest(coalesce((data->>'cents')::numeric, 0) + $2::numeric, 0),
          'calls', coalesce((data->>'calls')::int, 0) + $3::int) where owner = 'usage' and id = $1`, [hold.m + "|" + hold.tutor, cents - hold.held, how.refused ? 0 : 1]);
@@ -84,8 +87,8 @@ async function settle(pool, hold, model, usage, how) {
   } catch (e) {}
 }
 
-// Two AI answers at a time for a tutor with their own account (the first tutor's are not limited). `kind` keeps the
-// tutor's own drafting apart from their students' (tidying a list, "build the sentence"). Null: wait and try again.
+// At most `limit` AI answers at a time of one `kind` for a tutor with their own account (the first tutor's are not
+// limited): two drafts ("draft"), four for their students ("student": tidying a list, "build the sentence"). Null: wait.
 // A slot left behind by a function that was stopped mid-way stops counting after 15 minutes.
 async function enter(pool, tutor, kind, limit) {
   const none = { leave: async () => {} };
