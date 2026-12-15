@@ -1,7 +1,7 @@
 const { chromium } = require(process.env.PLAYWRIGHT || "/Users/joyce17w/Development/fusial-signer-reminders/node_modules/playwright-core");
 const { execSync } = require("child_process");
 const B = "http://localhost:4199", H = { Origin: B, "Content-Type": "application/json" };
-const sql = (q) => execSync(`psql kewai_stress -Atqc "${q}"`).toString().trim();
+const sql = (q) => execSync(`psql "${process.env.DATABASE_URL}" -Atqc "${q}"`).toString().trim();      // the database the test server uses, never whichever one psql reaches by default
 let pass = 0, fail = 0; const ok = (n, c, x) => { if (c) pass++; else { fail++; console.log("  FAIL " + n + " -> " + JSON.stringify(x)); } };
 const cookie = (r) => r.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
 (async () => {
@@ -25,7 +25,7 @@ const cookie = (r) => r.headers.getSetCookie().map((c) => c.split(";")[0]).join(
   sql("update demo_docs set updated_at = updated_at - interval '45 minutes'"); c = await inn(); ok("a deletion is repaired too", (await ids(c)) === made);
 
   // ---- tutor page: confirm steps, and two classes on one day
-  execSync(`python3 /Users/joyce17w/Developer/after-class/tools/monkey-seed.py | psql kewai_stress -q`);
+  execSync(`python3 ${require("path").join(__dirname, "../monkey-seed.py")} | psql "${process.env.DATABASE_URL}" -q`);
   const br = await chromium.launch(), ctx = await br.newContext({ viewport: { width: 1100, height: 900 } }); const errs = [];
   await ctx.request.post(B + "/api/session", { data: { password: process.env.TUTOR_PASSWORD }, headers: { Origin: B } });
   const wd = new Date().getDay();

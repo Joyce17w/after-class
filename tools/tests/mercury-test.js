@@ -86,6 +86,41 @@ const rows = new Map(), pool = { query: async (sql, a) => {
   const u3 = await M.invoice(pool, me, c({ sid: "s8", key: "2026-12-09|v" }), "eve@example.com", "2026-12-09"); bank.invoices.find((i) => i.id === u3.id).status = "Cancelled";
   const nCancel = bank.calls.filter((x) => /\/cancel$/.test(x.url)).length; r = await M.cancel(pool, me, "s8", "2026-12-09|v");
   ok("one already cancelled in Mercury by hand just comes off the list", r.cancelled && bank.calls.filter((x) => /\/cancel$/.test(x.url)).length === nCancel, r);
+  // Undo when Mercury can't or won't: nothing is forgotten here, so the tutor can try again
+  const w = await M.invoice(pool, me, c({ sid: "s7", key: "2026-12-10|w" }), "eve@example.com", "2026-12-10"), wInv = () => bank.invoices.find((i) => i.id === w.id);
+  bank.mode = "down"; let err = await M.cancel(pool, me, "s7", "2026-12-10|w").then(() => null, (x) => x); bank.mode = "ok";
+  ok("Mercury down during Undo: a Mercury error, the invoice stays open and remembered", err && err.mercury && err.status === 500 && wInv().status === "Unpaid" && !!(await M.sent(pool, me, "s7", "2026-12-10|w")), err && err.message);
+  bank.mode = "hang"; err = await M.cancel(pool, me, "s7", "2026-12-10|w").then(() => null, (x) => x); bank.mode = "ok";
+  ok("Mercury silent during Undo: a Mercury error too, nothing forgotten", err && err.mercury && err.status === 0 && !!(await M.sent(pool, me, "s7", "2026-12-10|w")), err && err.message);
+  const realKey = process.env.MERCURY_KEY; process.env.MERCURY_KEY = "x".repeat(30); err = await M.cancel(pool, me, "s7", "2026-12-10|w").then(() => null, (x) => x); process.env.MERCURY_KEY = realKey;
+  ok("a refused key during Undo carries Mercury's reason, nothing forgotten", err && err.mercury && err.status === 401 && /No matching token/.test(err.why) && !!(await M.sent(pool, me, "s7", "2026-12-10|w")), err && err.why);
+  r = await M.cancel(pool, me, "s7", "2026-12-10|w");
+  ok("and once Mercury answers again, Undo goes through", r.cancelled && wInv().status === "Cancelled" && !(await M.sent(pool, me, "s7", "2026-12-10|w")), r);
+  // an invoice kept from before ids were kept, or whose id Mercury no longer knows, is found by its number
+  const x1 = await M.invoice(pool, me, c({ sid: "s6", key: "2026-12-11|x" }), "eve@example.com", "2026-12-11"), kept = await M.sent(pool, me, "s6", "2026-12-11|x");
+  await pool.query("insert into docs", ["merc:" + me, "s6|2026-12-11|x", JSON.stringify(Object.assign({}, kept, { inv: "gone-id" }))]);
+  r = await M.cancel(pool, me, "s6", "2026-12-11|x");
+  ok("an id Mercury doesn't know: found by number and cancelled", r.cancelled && bank.invoices.find((i) => i.id === x1.id).status === "Cancelled", r);
+  const x2 = await M.invoice(pool, me, c({ sid: "s6", key: "2026-12-12|y" }), "eve@example.com", "2026-12-12"), kept2 = await M.sent(pool, me, "s6", "2026-12-12|y");
+  await pool.query("insert into docs", ["merc:" + me, "s6|2026-12-12|y", JSON.stringify({ number: kept2.number, slug: kept2.slug, cents: kept2.cents })]);
+  r = await M.cancel(pool, me, "s6", "2026-12-12|y");
+  ok("no id kept at all: found by number and cancelled", r.cancelled && bank.invoices.find((i) => i.id === x2.id).status === "Cancelled", r);
+  await pool.query("insert into docs", ["merc:" + me, "s6|2026-12-13|z", JSON.stringify({ number: "KNOTHERE", cents: 100 })]);
+  const nBefore = bank.calls.filter((x) => /\/cancel$/.test(x.url)).length; r = await M.cancel(pool, me, "s6", "2026-12-13|z");
+  ok("a number Mercury has never heard of: nothing to cancel there, it just comes off", r.cancelled && bank.calls.filter((x) => /\/cancel$/.test(x.url)).length === nBefore && !(await M.sent(pool, me, "s6", "2026-12-13|z")), r);
+  // marked paid here already (by the paid check): Mercury isn't even asked
+  await pool.query("insert into docs", ["merc:" + me, "s6|2026-12-14|p", JSON.stringify({ inv: "i1", number: "KP", paid: true })]);
+  const nCalls = bank.calls.length; r = await M.cancel(pool, me, "s6", "2026-12-14|p");
+  ok("one kewai already knows is paid is kept as paid without asking Mercury", r.paid && bank.calls.length === nCalls, r);
+  // two tutors: one tutor's Undo never touches the other's invoice for the same student and class
+  const t2 = await M.invoice(pool, "tutor3", c({ sid: "s5", key: "2026-12-15|q" }), "eve@example.com", "2026-12-15");
+  r = await M.cancel(pool, me, "s5", "2026-12-15|q");
+  ok("another tutor's invoice is never cancelled", r.none && bank.invoices.find((i) => i.id === t2.id).status === "Unpaid", r);
+  // the cancel call is exactly what Mercury documents: POST, no body, through the key
+  const cc = bank.calls.filter((x) => /\/cancel$/.test(x.url));
+  ok("cancel is a POST with no body, signed with the key", cc.length > 0 && cc.every((x) => x.m === "POST" && x.body === null && x.auth === "Bearer secret-token:" + "k".repeat(30)), cc);
+  bank.invoices.find((i) => i.id === t2.id).status = "Cancelled";
+  for (const k of [...rows.keys()]) if (/\ns[5-9]\|/.test(k) || k.indexOf("merc:tutor3") === 0) rows.delete(k);
   for (const k of [...rows.keys()]) if (/\ns[89]\|/.test(k)) rows.delete(k);
   bank.invoices.filter((i) => i.id === u.id || i.id === u2.id || i.id === u3.id).forEach((i) => { i.status = "Cancelled"; });
 
