@@ -82,11 +82,17 @@ const lessonsOf = sid => allLessons().filter(d => d.studentId === sid);
 const studentOf = l => docs[l.studentId] || { id: "", name: "", level: (l.guess && l.guess.level) || "hsk1", script: (l.guess && l.guess.script) || "simplified", pinyin: "all", lang: "", memory: [] };
 function tidy(d){
   if (d.kind === "student" && !Array.isArray(d.memory)) d.memory = [];
-  if (d.kind === "lesson" && d.prep && (!d.plan || Array.isArray(d.plan))) d.plan = { goal: (d.review && d.review.note) || "", warmup: [], words: ((d.review && d.review.vocab) || []).slice(), patterns: [], steps: (Array.isArray(d.plan) ? d.plan : []).map(x => ({ minutes: 0, do: String(x), say: "" })), watch: [], homework: (d.review && d.review.homework) || "" };
+  if (d.kind === "lesson" && d.prep && !isObj(d.plan)) d.plan = { goal: typeof d.plan === "string" || typeof d.plan === "number" ? String(d.plan) : (d.review && d.review.note) || "", warmup: [], words: ((d.review && d.review.vocab) || []).slice(), patterns: [], steps: (Array.isArray(d.plan) ? d.plan : []).map(x => ({ minutes: 0, do: String(x), say: "" })), watch: [], homework: (d.review && d.review.homework) || "" };
   // A plan missing a part (an older version, a save cut short) still opens: each part is filled in with an empty one.
-  if (d.kind === "lesson" && d.prep && isObj(d.plan)) { const P = d.plan; P.goal = typeof P.goal === "string" ? P.goal : ""; P.homework = typeof P.homework === "string" ? P.homework : "";
-    ["warmup", "words", "patterns", "steps", "watch"].forEach(k => { if (!Array.isArray(P[k])) P[k] = []; });
-    P.words = P.words.filter(isObj); P.steps = P.steps.filter(isObj); P.patterns = P.patterns.filter(x => isObj(x) || typeof x === "string"); }
+  // Nothing written is thrown away: a step or a word kept as plain text becomes one of the right kind.
+  if (d.kind === "lesson" && d.prep && isObj(d.plan)) { const P = d.plan, txt = v => v == null ? "" : typeof v === "string" ? v : typeof v === "object" ? "" : String(v);
+    const list = v => (Array.isArray(v) ? v : txt(v) ? [v] : []).filter(x => x != null && x !== "");
+    P.goal = txt(P.goal); P.homework = txt(P.homework);
+    P.warmup = list(P.warmup).map(x => isObj(x) ? txt(x.do || x.text) : txt(x)).filter(Boolean);
+    P.watch = list(P.watch).map(x => isObj(x) ? txt(x.do || x.text) : txt(x)).filter(Boolean);
+    P.words = list(P.words).map(x => isObj(x) ? x : { hanzi: txt(x), pinyin: "", meaning: "" }).filter(x => isObj(x));
+    P.steps = list(P.steps).map(x => isObj(x) ? x : { minutes: 0, do: txt(x), say: "" });
+    P.patterns = list(P.patterns).map(x => isObj(x) ? Object.assign(x, { examples: Array.isArray(x.examples) ? x.examples.filter(isObj) : [] }) : { pattern: txt(x), how: "", examples: [] }); }
   if (d.kind === "lesson") { d.review = Object.assign(emptyReview(), d.review); d.review.grammar.forEach(g => { if (!Array.isArray(g.examples)) g.examples = parseExamples(g.examples); }); }
   return d;
 }
@@ -1693,12 +1699,12 @@ function viewStudent(){
       <div class="f">Sheets and plans<div class="actions" style="margin-top:4px"><button class="btn sm" data-act="no-sheets" data-id="${s.id}" aria-pressed="${noSheets(s)}">${noSheets(s) ? "Turn sheets and plans back on" : "Don't ask me for sheets or plans for " + esc(s.name)}</button></div><p class="hint">For a young child, or anyone you teach without a write-up. Their classes stay on Home and in Money.</p></div>
       <p class="hint">Changes save as you type.</p></div>`}
     ${s.example ? "" : scheduleCard(s)}
-    ${noSheets(s) ? `<div class="card"><h2>Sheets and plans</h2><p class="hint">Off for ${esc(s.name)}. kewai won't ask you to write a sheet or plan a class for them; their classes still show on Home and for getting paid. You can still make a sheet any time with New sheet.</p><div class="actions"><button class="btn sm" data-act="no-sheets" data-id="${s.id}">Turn back on</button></div></div>` : `<div class="card"><h2>Next class</h2>${openPlan(s) && !(S.busy && S.busy.prep === s.id) && !S.replanFor ? (pl => `<button class="planrow" data-act="lesson" data-id="${pl.id}"><span class="m"><b>${esc(bare(pl.review.title) || "Class plan")}</b><span>Your plan, made ${esc(fmtDate(pl.date))}${pl.plan && pl.plan.words && pl.plan.words.length ? " · " + pl.plan.words.length + " words" : ""}</span></span>${ico("chev")}</button>
+    ${noSheets(s) ? `<div class="card"><h2>Sheets and plans</h2><p class="hint">Off for ${esc(s.name)}. kewai won't ask you to write a sheet or plan a class for them; their classes still show on Home and for getting paid. You can still make a sheet any time with New sheet.</p><div class="actions"><button class="btn sm" data-act="no-sheets" data-id="${s.id}">Turn back on</button></div></div>` : `<div class="card"><h2>Next class</h2>${openPlan(s) && !(S.busy && S.busy.prep === s.id) && S.replanFor !== s.id ? (pl => `<button class="planrow" data-act="lesson" data-id="${pl.id}"><span class="m"><b>${esc(bare(pl.review.title) || "Class plan")}</b><span>Your plan, made ${esc(fmtDate(pl.date))}${pl.plan && pl.plan.words && pl.plan.words.length ? " · " + pl.plan.words.length + " words" : ""}</span></span>${ico("chev")}</button>
       <div class="actions"><button class="btn primary" data-act="lesson" data-id="${pl.id}">Open the plan</button><button class="btn quiet" data-act="replan-new" data-id="${s.id}">Plan a different class</button></div>
       <p class="hint">After the class, open the plan and tap “Class done” to write the review sheet from it.</p>`)(openPlan(s)) : S.busy && S.busy.prep === s.id ? working("Planning the class…") : `
       ${ideas.length ? `<div class="chips">${ideas.map((x, i) => `<button class="pick idea" data-act="prep-idea" data-id="${i}">${esc(x)}</button>`).join("")}</div>` : ""}
       <textarea id="pt" data-prep rows="2" placeholder="A topic: at the pharmacy, review of 了" aria-label="What to cover next class">${esc(S.prepTopic)}</textarea>
-      <div class="actions"><button class="btn primary" data-act="prep" data-id="${s.id}">Plan the class</button></div>
+      <div class="actions"><button class="btn primary" data-act="prep" data-id="${s.id}">Plan the class</button>${S.replanFor === s.id && openPlan(s) ? `<button class="btn quiet" data-act="replan-back">Keep the plan I have</button>` : ""}</div>
       <p class="hint">A plan only you see: what to cover, in what order, and what to watch for. Leave the box empty to follow on from the last class.</p>${S.err ? `<p class="err">${esc(S.err)}</p>` : ""}`}</div>`}
     ${talkCard(s)}
     ${sendCard(s, ls)}
@@ -1886,6 +1892,7 @@ const ACT = {
   "quick-add"(){ addStudent(); return "norender"; },
   prep(id){ prep(id); return "norender"; },
   "replan-new"(id){ S.replanFor = id; S.prepTopic = ""; },
+  "replan-back"(){ S.replanFor = null; S.prepTopic = ""; },
   replan(){ const ask = S.revise.trim(); if (!ask) { S.err = "Say what should change first."; return; } replan(docs[S.lessonId], ask); return "norender"; },
   "replan-all"(){ S.confirm = null; replan(docs[S.lessonId], ""); return "norender"; },
   "plan-copy"(){ const text = planText(docs[S.lessonId]);

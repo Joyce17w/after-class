@@ -81,5 +81,42 @@ let pass = 0, fail = 0; const ok = (name, cond, extra) => { if (cond) pass++; el
   await p.click(".planrow"); await p.waitForTimeout(700);
   ok("a plan with parts missing still opens", /Half a plan/.test(await text("h1")) && /Just a goal/.test(await text("main")), await text("h1"));
   await ctx.request.delete(B + "/api/docs?id=plan2", { headers: H });
+  // Plans saved in other shapes: patterns as text or without examples, steps and words as text, a plan that is only text.
+  // Each opens, Copy as text works, and nothing written is lost.
+  const odd = [
+    ["plan3", { goal: "Patterns", patterns: ["了 for done things", { pattern: "A 比 B", how: "compare" }], steps: ["Role-play", "Review"], words: ["药"], warmup: ["Chat"], watch: "tones" }, ["了 for done things", "A 比 B", "Role-play", "Review", "药", "Chat", "tones"]],
+    ["plan4", "Only a goal, as text", ["Only a goal, as text"]],
+    ["plan5", { goal: 42, homework: ["read"], steps: { do: "not in a list" } }, ["42"]],
+  ];
+  for (const [id, plan, want] of odd) {
+    await put(id, { id, kind: "lesson", prep: true, studentId: sid, date: new Date().toISOString().slice(0, 10), created: Date.now(), review: { title: "Odd " + id }, plan });
+    const before = errs.length;
+    await p.goto(B + "/?" + id + "=1#students"); await p.waitForTimeout(1000); await p.click(`[data-act="student"][data-id="${sid}"]`); await p.waitForTimeout(700);
+    await p.click(".planrow"); await p.waitForTimeout(700);
+    const body = await text("main");
+    ok(id + ": opens", new RegExp("Odd " + id).test(await text("h1")), await text("h1"));
+    ok(id + ": shows everything that was written", want.every((w) => body.includes(w)), want.filter((w) => !body.includes(w)));
+    await p.evaluate(() => { window.__copied = null; try { navigator.clipboard.writeText = (t) => { window.__copied = t; return Promise.resolve(); }; } catch (e) {} });
+    await p.click('[data-act="plan-copy"]'); await p.waitForTimeout(300);
+    ok(id + ": Copy as text works", errs.length === before, errs.slice(before));
+    await ctx.request.delete(B + "/api/docs?id=" + id, { headers: H });
+  }
+  // "Plan a different class" on one student doesn't hide another student's plan, and can be taken back.
+  const other = Object.keys(count).find((x) => x !== sid) || docs.find((d) => d.kind === "student" && d.id !== sid && !d.example).id;
+  await put("planA", { id: "planA", kind: "lesson", prep: true, studentId: sid, date: new Date().toISOString().slice(0, 10), created: Date.now(), review: { title: "Plan for A" }, plan: { goal: "a", steps: [] } });
+  await put("planB", { id: "planB", kind: "lesson", prep: true, studentId: other, date: new Date().toISOString().slice(0, 10), created: Date.now(), review: { title: "Plan for B" }, plan: { goal: "b", steps: [] } });
+  // Visit B, then A; on A tap "Plan a different class"; then the browser's back button twice lands on B's page.
+  const nav = (id) => p.click(`.navi[data-id="${id}"]`).then(() => p.waitForTimeout(400));
+  await p.goto(B + "/?r=1#students"); await p.waitForTimeout(1000);
+  await p.click(`[data-act="student"][data-id="${other}"]`); await p.waitForTimeout(500);
+  await nav("students"); await p.click(`[data-act="student"][data-id="${sid}"]`); await p.waitForTimeout(500);
+  await p.click('[data-act="replan-new"]'); await p.waitForTimeout(300);
+  await p.goBack(); await p.waitForTimeout(400); await p.goBack(); await p.waitForTimeout(600);
+  ok("re-planning one student doesn't hide another's plan", /Plan for B/.test(await text(".planrow")), (await text("main")).slice(0, 200));
+  await p.goForward(); await p.waitForTimeout(400); await p.goForward(); await p.waitForTimeout(600);
+  ok("the first student still offers Keep the plan I have", !!(await p.$('[data-act="replan-back"]')), (await text("main")).slice(0, 200));
+  if (await p.$('[data-act="replan-back"]')) { await p.click('[data-act="replan-back"]'); await p.waitForTimeout(300); }
+  ok("which goes back to their plan", /Plan for A/.test(await text(".planrow")));
+  for (const id of ["planA", "planB"]) await ctx.request.delete(B + "/api/docs?id=" + id, { headers: H });
   console.log(pass + " passed, " + fail + " failed"); await br.close(); process.exit(fail ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });
