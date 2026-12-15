@@ -83,6 +83,10 @@ const studentOf = l => docs[l.studentId] || { id: "", name: "", level: (l.guess 
 function tidy(d){
   if (d.kind === "student" && !Array.isArray(d.memory)) d.memory = [];
   if (d.kind === "lesson" && d.prep && (!d.plan || Array.isArray(d.plan))) d.plan = { goal: (d.review && d.review.note) || "", warmup: [], words: ((d.review && d.review.vocab) || []).slice(), patterns: [], steps: (Array.isArray(d.plan) ? d.plan : []).map(x => ({ minutes: 0, do: String(x), say: "" })), watch: [], homework: (d.review && d.review.homework) || "" };
+  // A plan missing a part (an older version, a save cut short) still opens: each part is filled in with an empty one.
+  if (d.kind === "lesson" && d.prep && isObj(d.plan)) { const P = d.plan; P.goal = typeof P.goal === "string" ? P.goal : ""; P.homework = typeof P.homework === "string" ? P.homework : "";
+    ["warmup", "words", "patterns", "steps", "watch"].forEach(k => { if (!Array.isArray(P[k])) P[k] = []; });
+    P.words = P.words.filter(isObj); P.steps = P.steps.filter(isObj); P.patterns = P.patterns.filter(x => isObj(x) || typeof x === "string"); }
   if (d.kind === "lesson") { d.review = Object.assign(emptyReview(), d.review); d.review.grammar.forEach(g => { if (!Array.isArray(g.examples)) g.examples = parseExamples(g.examples); }); }
   return d;
 }
@@ -364,7 +368,7 @@ async function prep(sid){
     if (!l.review.title) l.review.title = topic.slice(0, 40) || "Next class";
     if (s.example) l.example = true;
     docs[l.id] = l; save(l.id);
-    S.prepTopic = ""; S.lessonId = l.id; S.view = "lesson"; S.revise = "";
+    S.prepTopic = ""; S.replanFor = null; S.lessonId = l.id; S.view = "lesson"; S.revise = "";
   } catch (e) { fail(e); }
   S.busy = null; render(); if (S.view === "lesson") window.scrollTo(0, 0);
 }
@@ -1689,7 +1693,9 @@ function viewStudent(){
       <div class="f">Sheets and plans<div class="actions" style="margin-top:4px"><button class="btn sm" data-act="no-sheets" data-id="${s.id}" aria-pressed="${noSheets(s)}">${noSheets(s) ? "Turn sheets and plans back on" : "Don't ask me for sheets or plans for " + esc(s.name)}</button></div><p class="hint">For a young child, or anyone you teach without a write-up. Their classes stay on Home and in Money.</p></div>
       <p class="hint">Changes save as you type.</p></div>`}
     ${s.example ? "" : scheduleCard(s)}
-    ${noSheets(s) ? `<div class="card"><h2>Sheets and plans</h2><p class="hint">Off for ${esc(s.name)}. kewai won't ask you to write a sheet or plan a class for them; their classes still show on Home and for getting paid. You can still make a sheet any time with New sheet.</p><div class="actions"><button class="btn sm" data-act="no-sheets" data-id="${s.id}">Turn back on</button></div></div>` : `<div class="card"><h2>Next class</h2>${S.busy && S.busy.prep === s.id ? working("Planning the class…") : `
+    ${noSheets(s) ? `<div class="card"><h2>Sheets and plans</h2><p class="hint">Off for ${esc(s.name)}. kewai won't ask you to write a sheet or plan a class for them; their classes still show on Home and for getting paid. You can still make a sheet any time with New sheet.</p><div class="actions"><button class="btn sm" data-act="no-sheets" data-id="${s.id}">Turn back on</button></div></div>` : `<div class="card"><h2>Next class</h2>${openPlan(s) && !(S.busy && S.busy.prep === s.id) && !S.replanFor ? (pl => `<button class="planrow" data-act="lesson" data-id="${pl.id}"><span class="m"><b>${esc(bare(pl.review.title) || "Class plan")}</b><span>Your plan, made ${esc(fmtDate(pl.date))}${pl.plan && pl.plan.words && pl.plan.words.length ? " · " + pl.plan.words.length + " words" : ""}</span></span>${ico("chev")}</button>
+      <div class="actions"><button class="btn primary" data-act="lesson" data-id="${pl.id}">Open the plan</button><button class="btn quiet" data-act="replan-new" data-id="${s.id}">Plan a different class</button></div>
+      <p class="hint">After the class, open the plan and tap “Class done” to write the review sheet from it.</p>`)(openPlan(s)) : S.busy && S.busy.prep === s.id ? working("Planning the class…") : `
       ${ideas.length ? `<div class="chips">${ideas.map((x, i) => `<button class="pick idea" data-act="prep-idea" data-id="${i}">${esc(x)}</button>`).join("")}</div>` : ""}
       <textarea id="pt" data-prep rows="2" placeholder="A topic: at the pharmacy, review of 了" aria-label="What to cover next class">${esc(S.prepTopic)}</textarea>
       <div class="actions"><button class="btn primary" data-act="prep" data-id="${s.id}">Plan the class</button></div>
@@ -1879,6 +1885,7 @@ const ACT = {
   ifor(id){ S.imp.forId = id || null; },
   "quick-add"(){ addStudent(); return "norender"; },
   prep(id){ prep(id); return "norender"; },
+  "replan-new"(id){ S.replanFor = id; S.prepTopic = ""; },
   replan(){ const ask = S.revise.trim(); if (!ask) { S.err = "Say what should change first."; return; } replan(docs[S.lessonId], ask); return "norender"; },
   "replan-all"(){ S.confirm = null; replan(docs[S.lessonId], ""); return "norender"; },
   "plan-copy"(){ const text = planText(docs[S.lessonId]);
@@ -1889,7 +1896,7 @@ const ACT = {
   "prep-idea"(i){ const s = docs[S.studentId], l = s && lessonsOf(s.id).find(x => !x.prep), x = l && (l.nextIdeas || [])[+i]; if (x) S.prepTopic = x; },
   "sheet-for"(id){ S.justAdded = null; if (String(S.box || "").trim() && !S.forId) { ACT.for(id); S.view = "new"; S.focusBox = true; return; } openNotes(id, "", ""); },
   "import-for"(id){ S.imp.forId = docs[id] && docs[id].example ? null : id; S.view = "import"; S.justAdded = null; },
-  student(id){ S.studentId = id; S.view = "student"; S.profileOpen = false; S.billEdit = ""; S.waysOpen = ""; window.scrollTo(0, 0); },
+  student(id){ S.replanFor = null; S.studentId = id; S.view = "student"; S.profileOpen = false; S.billEdit = ""; S.waysOpen = ""; window.scrollTo(0, 0); },
   "bill-edit"(id){ S.billEdit = S.billEdit === id ? "" : id; if (!S.billEdit && !rateOf(docs[id] || {})) S.billEdit = ""; },
   "ways-toggle"(id){ S.waysOpen = S.waysOpen === id ? "" : id; },
   "profile-toggle"(){ if (S.justAdded === S.studentId) { S.justAdded = null; S.profileOpen = false; } else S.profileOpen = !S.profileOpen; },

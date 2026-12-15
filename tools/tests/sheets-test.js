@@ -64,5 +64,22 @@ let pass = 0, fail = 0; const ok = (name, cond, extra) => { if (cond) pass++; el
   await ctx.request.delete(B + "/api/docs?id=loose1", { data: {}, headers: H });
 
   ok("no page errors", errs.length === 0, errs);
+  // A plan made for the next class is on the student's page, in Next class, not only in the folded Sheets list.
+  await put("plan1", { id: "plan1", kind: "lesson", prep: true, studentId: sid, date: new Date().toISOString().slice(0, 10), rawNotes: "at the pharmacy", created: Date.now(),
+    review: { title: "At the pharmacy", vocab: [], sentences: [], grammar: [], practice: [] }, plan: { goal: "Ask for medicine", warmup: [], words: [{ hanzi: "药", pinyin: "yào", meaning: "medicine" }], patterns: [], steps: [{ minutes: 10, do: "Role-play the pharmacy", say: "" }], watch: [], homework: "" } });
+  await p.goto(B + "/?p=1#students"); await p.waitForTimeout(1000); await p.click(`[data-act="student"][data-id="${sid}"]`); await p.waitForTimeout(700);
+  ok("a saved plan shows in the student's Next class card", /At the pharmacy/.test(await text(".planrow")), await text(".planrow"));
+  await p.click(".planrow"); await p.waitForTimeout(700);
+  ok("and opens the plan", /At the pharmacy/.test(await text("h1")) && /Class plan for/.test(await text("main")), { h1: await text("h1"), hash: await p.evaluate(() => location.hash), main: (await text("main")).slice(0, 200) });
+  await p.goBack(); await p.waitForTimeout(700);
+  if (await p.$('[data-act="replan-new"]')) { await p.click('[data-act="replan-new"]'); await p.waitForTimeout(400); }
+  ok("Plan a different class brings back the topic box", !!(await p.$("#pt")));
+  await ctx.request.delete(B + "/api/docs?id=plan1", { headers: H });
+  // A plan with parts missing (as an older version might have saved it) still opens instead of crashing the page.
+  await put("plan2", { id: "plan2", kind: "lesson", prep: true, studentId: sid, date: new Date().toISOString().slice(0, 10), created: Date.now(), review: { title: "Half a plan" }, plan: { goal: "Just a goal", words: "not a list", steps: [null, { do: "Talk" }] } });
+  await p.goto(B + "/?p=2#students"); await p.waitForTimeout(1000); await p.click(`[data-act="student"][data-id="${sid}"]`); await p.waitForTimeout(700);
+  await p.click(".planrow"); await p.waitForTimeout(700);
+  ok("a plan with parts missing still opens", /Half a plan/.test(await text("h1")) && /Just a goal/.test(await text("main")), await text("h1"));
+  await ctx.request.delete(B + "/api/docs?id=plan2", { headers: H });
   console.log(pass + " passed, " + fail + " failed"); await br.close(); process.exit(fail ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });
