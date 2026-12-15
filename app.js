@@ -82,7 +82,26 @@ const lessonsOf = sid => allLessons().filter(d => d.studentId === sid);
 const studentOf = l => docs[l.studentId] || { id: "", name: "", level: (l.guess && l.guess.level) || "hsk1", script: (l.guess && l.guess.script) || "simplified", pinyin: "all", lang: "", memory: [] };
 function tidy(d){
   if (d.kind === "student" && !Array.isArray(d.memory)) d.memory = [];
-  if (d.kind === "lesson" && d.prep && (!d.plan || Array.isArray(d.plan))) d.plan = { goal: (d.review && d.review.note) || "", warmup: [], words: ((d.review && d.review.vocab) || []).slice(), patterns: [], steps: (Array.isArray(d.plan) ? d.plan : []).map(x => ({ minutes: 0, do: String(x), say: "" })), watch: [], homework: (d.review && d.review.homework) || "" };
+  // A plan in any saved shape opens, and nothing written in it is lost: every value is turned into text of the right kind
+  // (a list is joined, an object gives its words), an item kept as plain text becomes an item, and a plan saved as a
+  // list of steps or as plain text keeps them as its steps or its goal.
+  if (d.kind === "lesson" && d.prep) {
+    const txt = v => v == null || v === false ? "" : typeof v === "string" ? v : typeof v === "number" || v === true ? String(v)
+      : Array.isArray(v) ? v.map(txt).filter(Boolean).join(", ") : typeof v === "object" ? Object.keys(v).map(k => txt(v[k])).filter(Boolean).join(" · ") : "";
+    const pick = (o, ks) => { for (const k of ks) { const t = txt(o[k]); if (t) return t; } return ""; };
+    const list = v => (Array.isArray(v) ? v.flat(4) : [v]).filter(x => x != null && x !== "" && txt(x) !== "");
+    if (!isObj(d.plan)) d.plan = Array.isArray(d.plan) ? { goal: (d.review && d.review.note) || "", words: ((d.review && d.review.vocab) || []).map(x => isObj(x) ? Object.assign({}, x) : x), steps: d.plan, homework: (d.review && d.review.homework) || "" }
+      : { goal: txt(d.plan) || (d.review && d.review.note) || "", words: ((d.review && d.review.vocab) || []).map(x => isObj(x) ? Object.assign({}, x) : x), homework: (d.review && d.review.homework) || "" };
+    const P = d.plan;
+    P.goal = txt(P.goal); P.homework = txt(P.homework);
+    P.warmup = list(P.warmup).map(txt).filter(Boolean); P.watch = list(P.watch).map(txt).filter(Boolean);
+    P.words = list(P.words).map(x => isObj(x) ? Object.assign(x, { hanzi: pick(x, ["hanzi", "word", "text"]) || txt(Object.assign({}, x, { pinyin: null, meaning: null, note: null })), pinyin: txt(x.pinyin), meaning: txt(x.meaning), note: txt(x.note) }) : { hanzi: txt(x), pinyin: "", meaning: "" });
+    P.steps = list(P.steps).map(x => isObj(x) ? Object.assign(x, { minutes: Math.max(0, Math.round(+x.minutes) || 0), do: pick(x, ["do", "text", "step"]) || txt(Object.assign({}, x, { minutes: null, say: null })), say: txt(x.say) }) : { minutes: 0, do: txt(x), say: "" });
+    P.patterns = list(P.patterns).map(x => isObj(x) ? Object.assign(x, { pattern: pick(x, ["pattern", "text"]) || txt(Object.assign({}, x, { how: null, examples: null })), how: txt(x.how),
+      examples: list(x.examples).map(e => isObj(e) ? Object.assign(e, { hanzi: pick(e, ["hanzi", "text"]), pinyin: txt(e.pinyin), meaning: txt(e.meaning) }) : { hanzi: txt(e), pinyin: "", meaning: "" }) }) : { pattern: txt(x), how: "", examples: [] });
+    if (d.check != null && !Array.isArray(d.check)) d.check = list(d.check).map(txt).filter(Boolean);
+    else if (Array.isArray(d.check)) d.check = list(d.check).map(txt).filter(Boolean);
+  }
   if (d.kind === "lesson") { d.review = Object.assign(emptyReview(), d.review); d.review.grammar.forEach(g => { if (!Array.isArray(g.examples)) g.examples = parseExamples(g.examples); }); }
   return d;
 }
@@ -364,7 +383,7 @@ async function prep(sid){
     if (!l.review.title) l.review.title = topic.slice(0, 40) || "Next class";
     if (s.example) l.example = true;
     docs[l.id] = l; save(l.id);
-    S.prepTopic = ""; S.lessonId = l.id; S.view = "lesson"; S.revise = "";
+    S.prepTopic = ""; S.replanFor = null; S.lessonId = l.id; S.view = "lesson"; S.revise = "";
   } catch (e) { fail(e); }
   S.busy = null; render(); if (S.view === "lesson") window.scrollTo(0, 0);
 }
@@ -1689,10 +1708,12 @@ function viewStudent(){
       <div class="f">Sheets and plans<div class="actions" style="margin-top:4px"><button class="btn sm" data-act="no-sheets" data-id="${s.id}" aria-pressed="${noSheets(s)}">${noSheets(s) ? "Turn sheets and plans back on" : "Don't ask me for sheets or plans for " + esc(s.name)}</button></div><p class="hint">For a young child, or anyone you teach without a write-up. Their classes stay on Home and in Money.</p></div>
       <p class="hint">Changes save as you type.</p></div>`}
     ${s.example ? "" : scheduleCard(s)}
-    ${noSheets(s) ? `<div class="card"><h2>Sheets and plans</h2><p class="hint">Off for ${esc(s.name)}. kewai won't ask you to write a sheet or plan a class for them; their classes still show on Home and for getting paid. You can still make a sheet any time with New sheet.</p><div class="actions"><button class="btn sm" data-act="no-sheets" data-id="${s.id}">Turn back on</button></div></div>` : `<div class="card"><h2>Next class</h2>${S.busy && S.busy.prep === s.id ? working("Planning the class…") : `
+    ${noSheets(s) ? `<div class="card"><h2>Sheets and plans</h2><p class="hint">Off for ${esc(s.name)}. kewai won't ask you to write a sheet or plan a class for them; their classes still show on Home and for getting paid. You can still make a sheet any time with New sheet.</p><div class="actions"><button class="btn sm" data-act="no-sheets" data-id="${s.id}">Turn back on</button></div></div>` : `<div class="card"><h2>Next class</h2>${openPlan(s) && !(S.busy && S.busy.prep === s.id) && S.replanFor !== s.id ? (pl => `<button class="planrow" data-act="lesson" data-id="${pl.id}"><span class="m"><b>${esc(bare(pl.review.title) || "Class plan")}</b><span>Your plan, made ${esc(fmtDate(pl.date))}${pl.plan && pl.plan.words && pl.plan.words.length ? " · " + pl.plan.words.length + " words" : ""}</span></span>${ico("chev")}</button>
+      <div class="actions"><button class="btn primary" data-act="lesson" data-id="${pl.id}">Open the plan</button><button class="btn quiet" data-act="replan-new" data-id="${s.id}">Plan a different class</button></div>
+      <p class="hint">After the class, open the plan and tap “Class done” to write the review sheet from it.</p>`)(openPlan(s)) : S.busy && S.busy.prep === s.id ? working("Planning the class…") : `
       ${ideas.length ? `<div class="chips">${ideas.map((x, i) => `<button class="pick idea" data-act="prep-idea" data-id="${i}">${esc(x)}</button>`).join("")}</div>` : ""}
       <textarea id="pt" data-prep rows="2" placeholder="A topic: at the pharmacy, review of 了" aria-label="What to cover next class">${esc(S.prepTopic)}</textarea>
-      <div class="actions"><button class="btn primary" data-act="prep" data-id="${s.id}">Plan the class</button></div>
+      <div class="actions"><button class="btn primary" data-act="prep" data-id="${s.id}">Plan the class</button>${S.replanFor === s.id && openPlan(s) ? `<button class="btn quiet" data-act="replan-back">Keep the plan I have</button>` : ""}</div>
       <p class="hint">A plan only you see: what to cover, in what order, and what to watch for. Leave the box empty to follow on from the last class.</p>${S.err ? `<p class="err">${esc(S.err)}</p>` : ""}`}</div>`}
     ${talkCard(s)}
     ${sendCard(s, ls)}
@@ -1879,6 +1900,8 @@ const ACT = {
   ifor(id){ S.imp.forId = id || null; },
   "quick-add"(){ addStudent(); return "norender"; },
   prep(id){ prep(id); return "norender"; },
+  "replan-new"(id){ S.replanFor = id; S.prepTopic = ""; },
+  "replan-back"(){ S.replanFor = null; S.prepTopic = ""; },
   replan(){ const ask = S.revise.trim(); if (!ask) { S.err = "Say what should change first."; return; } replan(docs[S.lessonId], ask); return "norender"; },
   "replan-all"(){ S.confirm = null; replan(docs[S.lessonId], ""); return "norender"; },
   "plan-copy"(){ const text = planText(docs[S.lessonId]);
@@ -1889,7 +1912,7 @@ const ACT = {
   "prep-idea"(i){ const s = docs[S.studentId], l = s && lessonsOf(s.id).find(x => !x.prep), x = l && (l.nextIdeas || [])[+i]; if (x) S.prepTopic = x; },
   "sheet-for"(id){ S.justAdded = null; if (String(S.box || "").trim() && !S.forId) { ACT.for(id); S.view = "new"; S.focusBox = true; return; } openNotes(id, "", ""); },
   "import-for"(id){ S.imp.forId = docs[id] && docs[id].example ? null : id; S.view = "import"; S.justAdded = null; },
-  student(id){ S.studentId = id; S.view = "student"; S.profileOpen = false; S.billEdit = ""; S.waysOpen = ""; window.scrollTo(0, 0); },
+  student(id){ S.replanFor = null; S.studentId = id; S.view = "student"; S.profileOpen = false; S.billEdit = ""; S.waysOpen = ""; window.scrollTo(0, 0); },
   "bill-edit"(id){ S.billEdit = S.billEdit === id ? "" : id; if (!S.billEdit && !rateOf(docs[id] || {})) S.billEdit = ""; },
   "ways-toggle"(id){ S.waysOpen = S.waysOpen === id ? "" : id; },
   "profile-toggle"(){ if (S.justAdded === S.studentId) { S.justAdded = null; S.profileOpen = false; } else S.profileOpen = !S.profileOpen; },

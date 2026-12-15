@@ -64,5 +64,68 @@ let pass = 0, fail = 0; const ok = (name, cond, extra) => { if (cond) pass++; el
   await ctx.request.delete(B + "/api/docs?id=loose1", { data: {}, headers: H });
 
   ok("no page errors", errs.length === 0, errs);
+  // A plan made for the next class is on the student's page, in Next class, not only in the folded Sheets list.
+  await put("plan1", { id: "plan1", kind: "lesson", prep: true, studentId: sid, date: new Date().toISOString().slice(0, 10), rawNotes: "at the pharmacy", created: Date.now(),
+    review: { title: "At the pharmacy", vocab: [], sentences: [], grammar: [], practice: [] }, plan: { goal: "Ask for medicine", warmup: [], words: [{ hanzi: "药", pinyin: "yào", meaning: "medicine" }], patterns: [], steps: [{ minutes: 10, do: "Role-play the pharmacy", say: "" }], watch: [], homework: "" } });
+  await p.goto(B + "/?p=1#students"); await p.waitForTimeout(1000); await p.click(`[data-act="student"][data-id="${sid}"]`); await p.waitForTimeout(700);
+  ok("a saved plan shows in the student's Next class card", /At the pharmacy/.test(await text(".planrow")), await text(".planrow"));
+  await p.click(".planrow"); await p.waitForTimeout(700);
+  ok("and opens the plan", /At the pharmacy/.test(await text("h1")) && /Class plan for/.test(await text("main")), { h1: await text("h1"), hash: await p.evaluate(() => location.hash), main: (await text("main")).slice(0, 200) });
+  await p.goBack(); await p.waitForTimeout(700);
+  if (await p.$('[data-act="replan-new"]')) { await p.click('[data-act="replan-new"]'); await p.waitForTimeout(400); }
+  ok("Plan a different class brings back the topic box", !!(await p.$("#pt")));
+  await ctx.request.delete(B + "/api/docs?id=plan1", { headers: H });
+  // A plan with parts missing (as an older version might have saved it) still opens instead of crashing the page.
+  await put("plan2", { id: "plan2", kind: "lesson", prep: true, studentId: sid, date: new Date().toISOString().slice(0, 10), created: Date.now(), review: { title: "Half a plan" }, plan: { goal: "Just a goal", words: "not a list", steps: [null, { do: "Talk" }] } });
+  await p.goto(B + "/?p=2#students"); await p.waitForTimeout(1000); await p.click(`[data-act="student"][data-id="${sid}"]`); await p.waitForTimeout(700);
+  await p.click(".planrow"); await p.waitForTimeout(700);
+  ok("a plan with parts missing still opens", /Half a plan/.test(await text("h1")) && /Just a goal/.test(await text("main")), await text("h1"));
+  await ctx.request.delete(B + "/api/docs?id=plan2", { headers: H });
+  // Plans saved in other shapes: patterns as text or without examples, steps and words as text, a plan that is only text.
+  // Each opens, Copy as text works, and nothing written is lost.
+  const odd = [
+    ["plan3", { goal: "Patterns", patterns: ["了 for done things", { pattern: "A 比 B", how: "compare" }], steps: ["Role-play", "Review"], words: ["药"], warmup: ["Chat"], watch: "tones" }, ["了 for done things", "A 比 B", "Role-play", "Review", "药", "Chat", "tones"]],
+    ["plan4", "Only a goal, as text", ["Only a goal, as text"]],
+    ["plan5", { goal: 42, homework: ["read", "write"], steps: { do: "not in a list" }, warmup: { do: "hello there" }, watch: [{ note: "watch tones" }, ["nested one"]] }, ["42", "read", "write", "not in a list", "hello there", "watch tones", "nested one"]],
+    ["plan6", [{ do: "Role-play it" }, null, "Review it"], ["Role-play it", "Review it"]],
+    ["plan7", { goal: "x", steps: [{ minutes: "<b id=inj>5</b>", do: "Talk a lot" }, { minutes: 5 }], patterns: [{ how: "only a how" }, { pattern: "把 sentences", examples: "把书给我" }] }, ["Talk a lot", "only a how", "把 sentences", "把书给我"]],
+    ["plan8", { goal: "y", words: [{ characters: "药店", pinyin: "yàodiàn" }] }, ["药店", "yàodiàn"]],
+  ];
+  for (const [id, plan, want] of odd) {
+    await put(id, { id, kind: "lesson", prep: true, studentId: sid, date: new Date().toISOString().slice(0, 10), created: Date.now(), review: { title: "Odd " + id }, plan });
+    const before = errs.length;
+    await p.goto(B + "/?" + id + "=1#students"); await p.waitForTimeout(1000); await p.click(`[data-act="student"][data-id="${sid}"]`); await p.waitForTimeout(700);
+    await p.click(".planrow"); await p.waitForTimeout(700);
+    const body = await text("main");
+    ok(id + ": opens", new RegExp("Odd " + id).test(await text("h1")), await text("h1"));
+    ok(id + ": shows everything that was written", want.every((w) => body.includes(w)), want.filter((w) => !body.includes(w)));
+    ok(id + ": no undefined, null or [object Object] on the page", !/\bundefined\b|\bnull\b|\[object Object\]/.test(body), (body.match(/.{0,30}(undefined|null|\[object Object\]).{0,30}/) || [])[0]);
+    ok(id + ": nothing written turns into HTML", !(await p.$("#inj")));
+    await p.evaluate(() => { window.__copied = null; try { navigator.clipboard.writeText = (t) => { window.__copied = t; return Promise.resolve(); }; } catch (e) {} });
+    await p.click('[data-act="plan-copy"]'); await p.waitForTimeout(300);
+    ok(id + ": Copy as text works", errs.length === before, errs.slice(before));
+    // what gets saved back keeps every word too
+    await p.evaluate(() => new Promise((r) => setTimeout(r, 200)));
+    const saved = JSON.stringify(((await all()).find((d) => d.id === id) || {}));
+    ok(id + ": what is stored still has every word", want.every((w) => saved.includes(w)), want.filter((w) => !saved.includes(w)));
+    await ctx.request.delete(B + "/api/docs?id=" + id, { headers: H });
+  }
+  // "Plan a different class" on one student doesn't hide another student's plan, and can be taken back.
+  const other = Object.keys(count).find((x) => x !== sid) || docs.find((d) => d.kind === "student" && d.id !== sid && !d.example).id;
+  await put("planA", { id: "planA", kind: "lesson", prep: true, studentId: sid, date: new Date().toISOString().slice(0, 10), created: Date.now(), review: { title: "Plan for A" }, plan: { goal: "a", steps: [] } });
+  await put("planB", { id: "planB", kind: "lesson", prep: true, studentId: other, date: new Date().toISOString().slice(0, 10), created: Date.now(), review: { title: "Plan for B" }, plan: { goal: "b", steps: [] } });
+  // Visit B, then A; on A tap "Plan a different class"; then the browser's back button twice lands on B's page.
+  const nav = (id) => p.click(`.navi[data-id="${id}"]`).then(() => p.waitForTimeout(400));
+  await p.goto(B + "/?r=1#students"); await p.waitForTimeout(1000);
+  await p.click(`[data-act="student"][data-id="${other}"]`); await p.waitForTimeout(500);
+  await nav("students"); await p.click(`[data-act="student"][data-id="${sid}"]`); await p.waitForTimeout(500);
+  await p.click('[data-act="replan-new"]'); await p.waitForTimeout(300);
+  await p.goBack(); await p.waitForTimeout(400); await p.goBack(); await p.waitForTimeout(600);
+  ok("re-planning one student doesn't hide another's plan", /Plan for B/.test(await text(".planrow")), (await text("main")).slice(0, 200));
+  await p.goForward(); await p.waitForTimeout(400); await p.goForward(); await p.waitForTimeout(600);
+  ok("the first student still offers Keep the plan I have", !!(await p.$('[data-act="replan-back"]')), (await text("main")).slice(0, 200));
+  if (await p.$('[data-act="replan-back"]')) { await p.click('[data-act="replan-back"]'); await p.waitForTimeout(300); }
+  ok("which goes back to their plan", /Plan for A/.test(await text(".planrow")));
+  for (const id of ["planA", "planB"]) await ctx.request.delete(B + "/api/docs?id=" + id, { headers: H });
   console.log(pass + " passed, " + fail + " failed"); await br.close(); process.exit(fail ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });
