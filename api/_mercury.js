@@ -101,7 +101,7 @@ async function invoice(pool, me, c, email, day) {
   const days = Math.min(90, Math.max(0, Math.round(+c.st.invDays >= 0 && c.st.invDays !== "" && c.st.invDays != null ? +c.st.invDays : 7)));
   const base = "K" + crypto.createHash("sha256").update(me + "|" + c.sid + "|" + c.key + "|" + Math.round(c.amount * 100)).digest("hex").slice(0, 10).toUpperCase();
   const body = (n, card) => ({ customerId: cust, destinationAccountId: acct, invoiceDate: day, dueDate: plus(day, days),
-    lineItems: [{ name: (c.what + ", " + c.when + " (" + c.mins + " minutes)").slice(0, 290), quantity: 1, unitPrice: c.amount }],
+    lineItems: [{ name: (c.label || c.what + ", " + c.when + " (" + c.mins + " minutes)").slice(0, 290), quantity: 1, unitPrice: c.amount }],
     ccEmails: [], creditCardEnabled: card, achDebitEnabled: true, useRealAccountNumber: false, invoiceNumber: n, sendEmailOption: "SendNow" });
   // The number is the same for the same class and amount, so a second try can never make a second invoice. When Mercury
   // says the number is taken, the invoice that has it is looked up: if it is live, an earlier try got through and that

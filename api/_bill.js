@@ -32,6 +32,18 @@ async function findCharge(pool, me, b) {
   const s = obj((got.rows.find((r) => r.id === sid) || {}).data), st = obj((got.rows.find((r) => r.id === "settings") || {}).data);
   if (s.kind !== "student" || s.example === true) throw fail(404, "no_student");
   const bill = obj(s.bill);
+  const cur = line(st.cur, 4) || "$", show = (n) => /^[A-Za-z]{2,}$/.test(cur) ? n.toFixed(2) + " " + cur.toUpperCase() : cur + n.toFixed(2);
+  const when = DAYS[wd(date)] + " " + (+date.slice(8)) + " " + MONTHS[+date.slice(5, 7) - 1];
+  const base = { sid, s, st, bill, date, time, when, tutor: line(st.tutorName, 60) || "Your tutor", first: line(s.name, 60).split(" ")[0] };
+  // A one-off invoice the tutor wrote by hand ("c-…"): its amount and words are its own, not a class's.
+  if (/^c-/.test(xid)) {
+    const ch = (Array.isArray(s.charges) ? s.charges : []).find((x) => x && x.id === xid && x.date === date);
+    if (!ch) throw fail(400, "no_class");
+    const amount = Math.round(money(ch.amt) * 100) / 100;
+    if (!(amount > 0) || amount > MOST) throw fail(400, "bad_amount");
+    const label = line(ch.what, 200) || line(st.billWhat, 80) || "Mandarin lessons";
+    return Object.assign(base, { mins: 0, amount, key: date + "|" + xid, shown: show(amount), what: label, label, charge: true });
+  }
   // The class has to be one that is really on this student's timetable; its length comes from there.
   const cls = xid ? (Array.isArray(s.extras) ? s.extras : []).find((x) => x && x.id === xid && x.date === date && x.time === time)
     : (Array.isArray(s.skips) && s.skips.indexOf(date) >= 0) ? null : (Array.isArray(s.slots) ? s.slots : []).find((x) => x && +x.day === wd(date) && x.time === time && (!okDate(x.since) || x.since <= date) && (!okDate(x.until) || date <= x.until));
@@ -42,10 +54,7 @@ async function findCharge(pool, me, b) {
   if (!(amount > 0) || amount > MOST) throw fail(400, "bad_amount");
   // A second weekly class on the same day is charged on its own.
   const key = date + (xid ? "|" + xid : b.second === true ? "@" + time : "");
-  const cur = line(st.cur, 4) || "$", shown = /^[A-Za-z]{2,}$/.test(cur) ? amount.toFixed(2) + " " + cur.toUpperCase() : cur + amount.toFixed(2);
-  const when = DAYS[wd(date)] + " " + (+date.slice(8)) + " " + MONTHS[+date.slice(5, 7) - 1];
-  return { sid, s, st, bill, date, time, mins, amount, key, shown, when,
-    tutor: line(st.tutorName, 60) || "Your tutor", first: line(s.name, 60).split(" ")[0], what: line(st.billWhat, 80) || "Mandarin class" };
+  return Object.assign(base, { mins, amount, key, shown: show(amount), what: line(st.billWhat, 80) || "Mandarin class" });
 }
 
 /* ---------- Apple Pay and card links ---------- */
@@ -72,7 +81,7 @@ const payOwner = (me) => "pay:" + me;
 // Makes (or refreshes) the link for a class. Refuses a class that has already been paid by card.
 async function issueLink(pool, me, c) {
   const cents = Math.round(c.amount * 100), token = tokenFor(me, c.sid, c.key, cents), email = String(obj(c.bill).email || "").trim();
-  const data = { cents, token, label: c.what + ", " + c.when + " (" + c.mins + " minutes)", tutor: c.tutor, email: EMAIL.test(email) ? email : "", made: new Date().toISOString() };
+  const data = { cents, token, label: c.label || c.what + ", " + c.when + " (" + c.mins + " minutes)", tutor: c.tutor, email: EMAIL.test(email) ? email : "", made: new Date().toISOString() };
   // A new amount starts a fresh Stripe page; the same amount keeps the one that is open.
   const r = await pool.query(
     `insert into docs (owner, id, data) values ($1, $2, $3) on conflict (owner, id) do update

@@ -126,6 +126,47 @@ let pass = 0, fail = 0; const ok = (name, cond, extra) => { if (cond) pass++; el
     await p.goto(B + "/?m=3#money"); await p.waitForSelector("#m-got"); await p.waitForTimeout(2000);
     ok("once Mercury says it's paid, it moves to History by itself", /One[\s\S]*by invoice/.test(await text("#m-got")) && !/One/.test(await text("#m-wait")), { got: await text("#m-got"), wait: await text("#m-wait") }); }
 
+  // Home's "Needs you" sends the Mercury invoice too, not only the copy-and-mark-by-hand details
+  if (inv) { const mb0 = await doc("mb"); await put("mb", Object.assign(mb0, { extras: (mb0.extras || []).concat([{ id: "xh", date: day(2), time: "09:00", mins: 50 }]) }));
+    await p.goto(B + "/?m=4#today"); await p.waitForTimeout(1500);
+    const row = '.needs .need:has-text("One")'; await p.click(row + ' [data-act="bill-open"]').catch(() => {}); await p.waitForTimeout(600);
+    const send = await p.$('[data-act="bill-mail"]:has-text("Send invoice from Mercury")');
+    ok("Needs you has a Send invoice from Mercury button for an invoiced student", !!send, await text(".needs"));
+    ok("and says Mercury will email it", /Mercury emails one@example\.com an invoice/.test(await text(".needs")), await text(".needs"));
+    if (send) { const before = Object.keys((await doc("mb")).billed || {}).length; await send.click(); await p.waitForTimeout(2000);
+      const b = (await doc("mb")).billed || {};
+      ok("tapping it sends through Mercury and marks the class", Object.keys(b).length === before + 1 && Object.values(b).filter((r) => r.bank).length === before + 1, b);
+      ok("and says it went", /Invoice sent to one@example\.com from Mercury/.test(await text("#toast")), await text("#toast")); } }
+
+  // New > Invoice: a one-off charge, sent from Mercury or marked as sent by hand, then in Waiting, and Undo cancels it
+  if (inv) { await p.goto(B + "/?m=5#today"); await p.waitForTimeout(1200);
+    await p.click('[data-act="new-menu"]'); await p.waitForTimeout(300);
+    ok("New offers Invoice", !!(await p.$('.newmenu [data-id="invoice"]')));
+    await p.click('.newmenu [data-id="invoice"]'); await p.waitForSelector("#inv-who");
+    await p.selectOption("#inv-who", "mb"); await p.waitForSelector("#inv-amt");
+    ok("picking a student fills in their email", (await p.inputValue("#inv-email")) === "one@example.com", await p.inputValue("#inv-email"));
+    await p.click('[data-act="inv-send"]'); await p.waitForTimeout(400);
+    ok("no amount: says so and sends nothing", /Put in the amount/.test(await text("#toast")) && !((await doc("mb")).charges || []).length, await text("#toast"));
+    await p.fill("#inv-amt", "120"); await p.fill("#inv-what", "Workbook and 4-lesson package"); await p.fill("#inv-name", "One Family Ltd");
+    await p.click('[data-act="inv-send"]'); await p.waitForTimeout(2200);
+    let mb = await doc("mb"), ch = (mb.charges || [])[0], k = ch ? ch.date + "|" + ch.id : "";
+    ok("Send keeps the charge on the student", !!ch && ch.amt === 120 && ch.what === "Workbook and 4-lesson package", mb.charges);
+    ok("and sends it from Mercury, marked as such", !!k && mb.billed[k] && mb.billed[k].bank === true && mb.billed[k].amt === 120, mb.billed);
+    ok("and lands on Money, under Waiting, with what it's for", /Workbook and 4-lesson package/.test(await text("#m-wait")) && /Invoice sent to one@example\.com from Mercury/.test(await text("#toast")), await text("#m-wait"));
+    const dup = await ctx.request.post(B + "/api/bill", { data: { student: "mb", date: ch.date, time: "00:00", xid: ch.id }, headers: H });
+    ok("the same one-off invoice can't go twice", dup.status() === 409, dup.status());
+    const fake = await ctx.request.post(B + "/api/bill", { data: { student: "mb", date: ch.date, time: "00:00", xid: "c-made-up" }, headers: H });
+    ok("an invoice that isn't on the student is refused", fake.status() === 400, fake.status());
+    await p.click('#m-wait .need:has-text("Workbook") [data-act="money-undo"]'); await p.waitForTimeout(1800);
+    ok("Undo cancels it in Mercury and takes it off", /Cancelled in Mercury/.test(await text("#toast")) && !((await doc("mb")).billed || {})[k], await text("#toast"));
+    // by hand
+    await p.goto(B + "/?m=6#invoice"); await p.waitForSelector("#inv-who"); await p.selectOption("#inv-who", "mb"); await p.waitForSelector("#inv-amt");
+    await p.fill("#inv-amt", "40"); await p.fill("#inv-what", "Makeup fee");
+    await p.click('[data-act="inv-mark"]'); await p.waitForTimeout(1200);
+    mb = await doc("mb"); const ch2 = (mb.charges || []).find((x) => x.what === "Makeup fee"), k2 = ch2 ? ch2.date + "|" + ch2.id : "";
+    ok("Mark as invoiced keeps it without sending anything", !!ch2 && mb.billed[k2] && !mb.billed[k2].bank && mb.billed[k2].amt === 40, mb.billed);
+    ok("and it waits in Money", /Makeup fee/.test(await text("#m-wait")), await text("#m-wait")); }
+
   // on a phone: Money is in the bar, and Settings is reached from the top of Today
   const ph = await br.newContext({ viewport: { width: 400, height: 780 }, deviceScaleFactor: 2 });
   await ph.request.post(B + "/api/session", { data: { password: process.env.TUTOR_PASSWORD }, headers: H });

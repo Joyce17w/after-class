@@ -51,7 +51,9 @@ module.exports = async (req, res) => {
       catch (e) { if (e.paypal) return send(res, 502, { error: "paypal", why: String(e.why || "").slice(0, 160) }); throw e; }
     }
     const to = String(bill.email || "").trim(), reply = String(st.replyTo || "").trim();
-    const how = ["paypal", "other", "card", "cash"].indexOf(bill.how) >= 0 ? bill.how : "invoice", remind = !!(req.body && req.body.remind === true);
+    // A one-off invoice written by hand goes out from Mercury, whatever way the student usually pays.
+    if (c.charge && !bank) return send(res, 400, { error: "no_mercury" });
+    const how = c.charge ? "invoice" : ["paypal", "other", "card", "cash"].indexOf(bill.how) >= 0 ? bill.how : "invoice", remind = !!(req.body && req.body.remind === true);
     if (how === "cash") return send(res, 400, { error: "not_by_email" });
     if (how === "card" && (!stripeOn() || !usd(st))) return send(res, 400, { error: stripeOn() ? "not_usd" : "no_card" });
     if (!EMAIL.test(to)) return send(res, 400, { error: "no_email" });
