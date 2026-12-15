@@ -109,14 +109,18 @@
           '#signin input{font:inherit;height:56px;padding:0 16px;border:0;border-radius:14px;background:var(--raised,#FFFDF8);width:100%;box-sizing:border-box;color:var(--ink,#1A1915);-webkit-text-fill-color:var(--ink,#1A1915);caret-color:var(--accent,#F2651C);opacity:1;color-scheme:light;margin-top:6px}#signin input[type=password]{font-size:24px;letter-spacing:4px}' +
           '#signin button[type=submit]{font:inherit;font-size:17px;font-weight:600;height:56px;border:1.5px solid var(--accent,#F2651C);border-radius:12px;background:var(--accent,#F2651C);color:#fff;cursor:pointer}' +
           '#signin button:disabled{opacity:.6}#signin input:focus-visible{outline:none}#signin button:focus-visible,#signin a:focus-visible{outline:2px solid var(--accent,#F2651C);outline-offset:2px}#signin .err{color:#B3261E;min-height:1.5em}' +
-          '#signin form .foot{display:block;border-top:1px solid var(--line,#E4DCCB);padding-top:16px;font-size:15px}#signin form .foot a{display:inline;color:var(--ink,#1A1915);font-weight:600}</style>' +
+          '#signin form .foot{display:block;border-top:1px solid var(--line,#E4DCCB);padding-top:16px;font-size:15px}#signin form .foot a{display:inline;color:var(--ink,#1A1915);font-weight:600}' +
+          '#signin input::placeholder{color:var(--muted,#6B665B);opacity:.7;font-weight:400}#signin [hidden]{display:none!important}#signin .alt{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:15px}#signin .alt a{color:var(--ink,#1A1915);font-weight:600}#signin .hint{color:var(--muted,#6B665B);font-size:14px;margin:-6px 0 0}#signin .okmsg{color:var(--accent-ink,#14503F);min-height:1.5em}</style>' +
           '<div class="fd"><div class="top"><img data-logo src="' + logo + '" alt="" width="30" height="30">kewai</div>' +
           '<form><a class="back" href="#" hidden>' + chev + 'Back</a>' +
           '<div><div class="zh" lang="zh" aria-hidden="true">老师</div><div class="py" aria-hidden="true">lǎoshī<i>teacher</i></div></div>' +
-          '<h1>Tutor sign-in</h1><p>Open your students and sheets.</p>' +
-          '<input type="text" name="username" value="tutor" autocomplete="username" hidden>' +
-          '<label>Password<input type="password" name="password" autocomplete="current-password" required></label>' +
-          '<button type="submit">Sign in</button><p class="err" role="alert"></p>' +
+          '<h1>Tutor sign-in</h1><p class="lede">Open your students and sheets.</p>' +
+          '<label data-m="up">Your name<input type="text" name="name" autocomplete="name" maxlength="60" placeholder="What your students call you"></label>' +
+          '<label data-m="in up forgot">Email<input type="email" name="email" autocomplete="username" autocapitalize="off" spellcheck="false"></label>' +
+          '<label data-m="in up reset"><span class="pwl">Password</span><input type="password" name="password" autocomplete="current-password"></label>' +
+          '<p class="hint" data-m="up reset">At least 10 characters. A few words in a row is easy to remember.</p>' +
+          '<button type="submit">Sign in</button><p class="err" role="alert"></p><p class="okmsg" role="status"></p>' +
+          '<p class="alt"><a href="#" data-go="up" data-m="in">New here? Create an account</a><a href="#" data-go="forgot" data-m="in">Forgot your password?</a><a href="#" data-go="in" data-m="up forgot reset">I have an account</a></p>' +
           '<p class="foot">Here for your own lessons? <a href="s">Open the student side</a></p></form></div>';
         document.body.appendChild(box);
         var form = box.querySelector("form"), err = box.querySelector(".err"), btn = form.querySelector("button[type=submit]"), pw = form.password, back = form.querySelector(".back");
@@ -133,16 +137,44 @@
             '<a class="door main" href="s"><span class="gl zh" lang="zh" aria-hidden="true">学</span><span><b>I’m a student</b><small>I have a code from my tutor</small></span>' + chev + '</a>' +
             '<button type="button" class="door"><span class="gl zh" lang="zh" aria-hidden="true">教</span><span><b>I’m a tutor</b><small>Sign in to my students and sheets</small></span>' + chev + '</button></div>';
           form.hidden = true; form.parentNode.insertBefore(doors, form);
-          doors.querySelector("button").addEventListener("click", function () { doors.hidden = true; doors.style.display = "none"; form.hidden = false; back.hidden = false; pw.focus(); });
+          doors.querySelector("button").addEventListener("click", function () { doors.hidden = true; doors.style.display = "none"; form.hidden = false; back.hidden = false; em.focus(); });
           back.addEventListener("click", function (ev) { ev.preventDefault(); form.hidden = true; doors.hidden = false; doors.style.display = "flex"; });
         } else pw.focus();
+        // Modes: "in" sign in, "up" make an account, "forgot" email a reset link, "reset" choose a new password from that link.
+        // The first tutor signs in with the server password and no email, as before.
+        var ok = box.querySelector(".okmsg"), h1 = form.querySelector("h1"), lede = form.querySelector(".lede"), em = form.email, nm = form.name, mode = "in";
+        var resetToken = (/^#reset=([A-Za-z0-9_.-]{20,200})$/.exec(location.hash || "") || [])[1] || "";
+        var WORDS = { "in": ["Tutor sign-in", "Open your students and sheets.", "Sign in"], up: ["Make your account", "Free. Your students never need an account: they use a link or a code from you.", "Create account"],
+          forgot: ["Forgot your password?", "Put in your email and kewai sends you a link to choose a new one.", "Email me a link"], reset: ["Choose a new password", "Then you're signed in, and every other device is signed out.", "Save and sign in"] };
+        function setMode(m) { mode = m; h1.textContent = WORDS[m][0]; lede.textContent = WORDS[m][1]; btn.textContent = WORDS[m][2]; err.textContent = ""; ok.textContent = "";
+          [].forEach.call(form.querySelectorAll("[data-m]"), function (el) { el.hidden = el.getAttribute("data-m").split(" ").indexOf(m) < 0; });
+          form.querySelector(".pwl").textContent = m === "in" ? "Password" : "New password";
+          pw.autocomplete = m === "in" ? "current-password" : "new-password";
+          (m === "up" ? nm : m === "reset" ? pw : em).focus(); }
+        [].forEach.call(form.querySelectorAll("[data-go]"), function (a) { a.addEventListener("click", function (ev) { ev.preventDefault(); setMode(a.getAttribute("data-go")); }); });
+        setMode(resetToken ? "reset" : "in");
+        var SAYS = { wrong: "That email and password don't match.", too_many: "Too many tries. Wait 15 minutes, then try again.", taken: "There's already an account with that email. Sign in instead.",
+          bad_email: "That email doesn't look right.", password_short: "Use at least 10 characters.", password_long: "That password is too long.", link_old: "That link has expired or was already used. Ask for a new one." };
+        function signedIn(demo) { inSpace(demo); flag(true); try { localStorage.setItem("kehou-tutor-device", "1"); } catch (e) {} if (resetToken) history.replaceState(null, "", location.pathname); box.remove(); done(true); }
         form.addEventListener("submit", function (ev) {
-          ev.preventDefault(); btn.disabled = true; err.textContent = "";
-          send("POST", "api/session", { password: pw.value }).then(function (r) {
-            if (r.ok) { r.json().then(function (j) { return !!(j && j.demo); }, function () { return false; }).then(function (demo) { inSpace(demo); flag(true); try { localStorage.setItem("kehou-tutor-device", "1"); } catch (e) {} box.remove(); done(true); }); return; }
+          ev.preventDefault(); err.textContent = ""; ok.textContent = "";
+          var email = em.value.trim(), body, path = "api/account";
+          if (mode === "in" && !email) { path = "api/session"; body = { password: pw.value }; }          // the first tutor's server password
+          else if (mode === "in") body = { action: "signin", email: email, password: pw.value };
+          else if (mode === "up") body = { action: "signup", email: email, password: pw.value, name: nm.value.trim() };
+          else if (mode === "forgot") body = { action: "forgot", email: email };
+          else body = { action: "reset", token: resetToken, next: pw.value };
+          if (mode !== "reset" && mode !== "in" && !email) { err.textContent = "Put in your email."; em.focus(); return; }
+          if (mode !== "forgot" && !pw.value) { err.textContent = "Put in your password."; pw.focus(); return; }
+          btn.disabled = true;
+          send("POST", path, body).then(function (r) {
+            return r.json().then(function (j) { return { r: r, j: j || {} }; }, function () { return { r: r, j: {} }; });
+          }).then(function (x) {
             btn.disabled = false;
-            err.textContent = r.status === 401 ? "That password isn't right." : r.status === 429 ? "Too many tries. Wait 15 minutes, then try again." : "Sign-in isn't working right now. Try again in a minute.";
-            pw.select();
+            if (x.r.ok && mode === "forgot") { ok.textContent = x.j.mail === false ? "Email isn't set up on this server, so no link can be sent." : "If there's an account for " + email + ", a link is on its way. Check your inbox."; return; }
+            if (x.r.ok) { signedIn(!!x.j.demo); return; }
+            err.textContent = SAYS[x.j.error] || (x.r.status === 401 ? (path === "api/session" ? "That password isn't right." : SAYS.wrong) : x.r.status === 429 ? SAYS.too_many : "Sign-in isn't working right now. Try again in a minute.");
+            if (mode !== "forgot") pw.select();
           }, function () { btn.disabled = false; err.textContent = "No connection. Check the internet and try again."; });
         });
       }
@@ -391,7 +423,7 @@
 
   // ---------- "This device" card on the My style page ----------
   var esc = function (s) { return String(s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); };
-  var note = "";
+  var note = "", acct = null, acctUi = "";      // acct: the signed-in account ({email, name}), or {} for the first tutor
   function everything() { return cloud ? JSON.stringify(cache || {}) : (localStorage.getItem(DATA) || "{}"); }
   function count() {
     try { var o = JSON.parse(everything()), n = 0; for (var k in o) if (o[k] && o[k].kind === "lesson") n++; return n; } catch (e) { return 0; }
@@ -418,11 +450,25 @@
     },
     hasKey: function () { return cloud || !!getKey(); },
     card: function () {
+      if (cloud && acct === null) { acct = {}; api("api/account").then(function (r) { return r.ok ? r.json() : {}; }).then(function (j) { acct = j || {}; repaint(note); }, function () {}); }
+      var mineAcct = cloud && acct && acct.email;
       if (cloud) return '<div class="card" id="local-card"><h2>Your account</h2>' +
+        (mineAcct ? '<p>Signed in as <b>' + esc(acct.email) + '</b></p>' : "") +
+        (acct && acct.first ? '<div class="aiusebox"><h3>Sign in with your email</h3>' + (acct.email ? '<p>You can sign in with <b>' + esc(acct.email) + '</b> and its password, or with your kewai password as before.</p>' : '<p class="hint">Add an email and a password of your own, so you can sign in like any other account (and reset it by email if you forget). Your kewai password keeps working too.</p>') +
+          (acctUi === "email" ? '<div class="acctf"><label class="f">Email<input type="email" id="ae-email" autocomplete="username" value="' + esc(acct.email || "") + '"></label><label class="f">A password for it<input type="password" id="ae-new" autocomplete="new-password" placeholder="At least 10 characters"></label><label class="f">Your kewai password, to confirm<input type="password" id="ae-old" autocomplete="current-password"></label><div class="actions"><button class="btn sm primary" data-local="email-save">Save</button>' + (acct.email ? '<button class="btn sm danger" data-local="email-remove">Remove email sign-in</button>' : "") + '</div></div>'
+            : '<div class="actions"><button class="btn sm" data-local="email-open">' + (acct.email ? "Change email or its password" : "Add an email sign-in") + "</button></div>") + "</div>" : "") +
+        (acct && acct.usage ? (function (u) {
+          var line = function (m, label) { return '<p class="aiuse"><b>' + label + ': $' + m.dollars.toFixed(2) + '</b>' + (m.tutors.length ? ' · ' + m.tutors.map(function (t) { return esc(t.who) + ' $' + t.dollars.toFixed(2); }).join(", ") : "") + "</p>"; };
+          return '<div class="aiusebox"><h3>AI cost</h3>' + line(u.now, "This month") + (u.last.dollars ? line(u.last, "Last month") : "") +
+            '<p class="hint">You get a notification and an email when the month passes $' + u.steps.join(", $") + '. Each other tutor can use up to $' + u.perTutor + ' a month; then their AI pauses until the next month.</p></div>';
+        })(acct.usage) : "") +
         '<p class="hint">You\'re signed in. Students and sheets are saved to your account, so they are the same on every device you sign in on. Drafting is included; there is no key to add.</p>' +
         '<div class="actions"><button class="btn sm" data-local="backup">Save a backup</button>' +
         '<label class="btn sm" style="cursor:pointer">Bring in a backup<input id="local-restore" type="file" accept="application/json,.json" hidden></label>' +
         '<button class="btn sm" data-local="signout">Sign out</button><button class="btn sm" data-local="signout-all">Sign out on every device</button></div>' +
+        (mineAcct ? '<div class="actions"><button class="btn sm quiet" data-local="pw-open">Change password</button><button class="btn sm quiet" data-local="del-open">Delete account</button></div>' +
+          (acctUi === "pw" ? '<div class="acctf"><label class="f">Current password<input type="password" id="ac-old" autocomplete="current-password"></label><label class="f">New password<input type="password" id="ac-new" autocomplete="new-password" placeholder="At least 10 characters"></label><div class="actions"><button class="btn sm primary" data-local="pw-save">Save new password</button></div><p class="hint">Every other device you\'re signed in on is signed out.</p></div>' : "") +
+          (acctUi === "del" ? '<div class="acctf"><p><b>This deletes your account and everything in it, for good:</b> your students, their sheets, their pages and codes, and your messages with them. Save a backup first if you might want any of it.</p><label class="f">Your password, to confirm<input type="password" id="ac-del" autocomplete="current-password"></label><div class="actions"><button class="btn sm danger" data-local="del-go">Delete my account and everything in it</button></div></div>' : "") : "") +
         (note ? '<p class="hint" role="status">' + esc(note) + "</p>" : "") + "</div>";
       var k = getKey();
       return '<div class="card" id="local-card"><h2>This device</h2>' +
@@ -489,6 +535,26 @@
     if (!b) return;
     var act = b.getAttribute("data-local");
     if (act === "forget") { setKey(""); repaint("Key removed from this device."); }
+    if (act === "pw-open" || act === "del-open") { acctUi = acctUi === act.slice(0, act.indexOf("-")) ? "" : act.slice(0, act.indexOf("-")); repaint(""); }
+    var acctSay = { wrong: "That password isn't right.", too_many: "Too many tries. Wait 15 minutes.", password_short: "Use at least 10 characters for the new password." };
+    if (act === "email-open") { acctUi = acctUi === "email" ? "" : "email"; repaint(""); }
+    if (act === "email-save" || act === "email-remove") {
+      var body = act === "email-save" ? { action: "add-email", email: document.getElementById("ae-email").value.trim(), next: document.getElementById("ae-new").value, password: document.getElementById("ae-old").value }
+        : { action: "remove-email", password: document.getElementById("ae-old").value };
+      var say = { wrong: "Your kewai password isn't right.", taken: "Another account already uses that email.", bad_email: "That email doesn't look right.", password_short: "Use at least 10 characters for the new password.", too_many: "Too many tries. Wait 15 minutes." };
+      send("POST", "api/account", body).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j || {} }; }, function () { return { ok: r.ok, j: {} }; }); })
+        .then(function (x) { if (x.ok) { acctUi = ""; acct = null; repaint(act === "email-save" ? "Saved. You can now sign in with " + body.email + "." : "Email sign-in removed."); } else repaint(say[x.j.error] || "Couldn't save it. Try again."); }, function () { repaint("No connection. Try again."); });
+    }
+    if (act === "pw-save") {
+      var o = document.getElementById("ac-old"), n = document.getElementById("ac-new");
+      send("POST", "api/account", { action: "password", password: o.value, next: n.value }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j || {} }; }, function () { return { ok: r.ok, j: {} }; }); })
+        .then(function (x) { if (x.ok) { acctUi = ""; repaint("New password saved. Your other devices are signed out."); } else repaint(acctSay[x.j.error] || "Couldn't save it. Try again."); }, function () { repaint("No connection. Try again."); });
+    }
+    if (act === "del-go") {
+      var pwd = document.getElementById("ac-del");
+      send("POST", "api/account", { action: "delete", password: pwd.value }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j || {} }; }, function () { return { ok: r.ok, j: {} }; }); })
+        .then(function (x) { if (x.ok && x.j.deleted) { flag(false); try { localStorage.removeItem(MIRROR); } catch (e) {} location.reload(); } else repaint(acctSay[x.j.error] || "Couldn't delete it. Try again."); }, function () { repaint("No connection. Try again."); });
+    }
     if (act === "signout-all") {
       if (window.kewaiNative && kewaiNative.widget) kewaiNative.widget(null);
       (window.kewaiNative && kewaiNative.clear && kewaiNative.clear(), window.kewaiNative && kewaiNative.forget ? kewaiNative.forget() : Promise.resolve()).then(function () { return send("POST", "api/session", { everywhere: true }); }).then(function (r) {

@@ -41,6 +41,8 @@ run "Class notes are never lost" node tools/tests/notes-test.js
 run "files on a phone"                     node tools/tests/share-test.js
 run "leaving the app while a sheet is written" node tools/tests/away-test.js
 run "tutor accounts kept apart"            node tools/tests/accounts-test.js
+run "making an account in the browser"      node tools/tests/signup-test.js
+run "what the AI costs, and the alerts"     node tools/tests/usage-test.js
 for who in tutor md mc; do run "random tapping as $who" node tools/tests/monkey-run.js $who 600 71 72; done
 [ $bad -eq 0 ] && echo "All clear." || echo "Something failed: do not deploy."
 exit $bad

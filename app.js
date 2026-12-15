@@ -417,7 +417,7 @@ const ERR = { not_granted: "Drafting is turned off for this page. Allow it in th
 const prog = u => { const el = $("#prog"); if (el) el.textContent = Math.round(u.text.length / 6) + " words so far"; };
 // Signed in, the drafting key lives on the server, so there is nothing for the person to paste or top up.
 const ERR_CLOUD = { no_key: 1, bad_key: 1, key_denied: 1, no_credit: 1 };
-const fail = e => { if (!e || e.code !== "cancelled") S.err = e && e.code === "daily_limit" ? "That's all the drafting for today. It opens again tomorrow." : e && S.mode === "cloud" && ERR_CLOUD[e.code] ? "Drafting isn't available right now. Your notes are still here; try again later." : (e && ERR[e.code]) || "Couldn't finish the draft. Try again."; };
+const fail = e => { if (!e || e.code !== "cancelled") S.err = e && e.code === "daily_limit" ? "That's all the drafting for today. It opens again tomorrow." : e && e.code === "month_limit" ? "That's all the AI drafting for this month. It opens again on the 1st. You can still write sheets yourself." : e && S.mode === "cloud" && ERR_CLOUD[e.code] ? "Drafting isn't available right now. Your notes are still here; try again later." : (e && ERR[e.code]) || "Couldn't finish the draft. Try again."; };
 const NOAI = "Drafting isn't available in this view. Reload the page and try again.";
 
 function nameIn(text, name){

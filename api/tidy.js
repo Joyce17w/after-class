@@ -36,6 +36,7 @@ module.exports = async (req, res) => {
     // Each row keeps its place in what was sent, so the answer can be matched back by number.
     const rows = raw.map((r, n) => (Array.isArray(r) ? { n, h: cell(r[0], 60), p: cell(r[1], 80), m: cell(r[2], 160) } : null)).filter((r) => r && CJK.test(r.h));
     if (!rows.length) return send(res, 200, { rows: [], dropped: raw.map((r, n) => n) });
+    if (!(await require("./_usage").allowed(pool, me.owner))) return send(res, 429, { error: "month_limit" });
     const cost = Math.max(rows.length, 10);                  // a call of one row still counts as ten, which bounds the number of calls
 
     // A daily allowance per student, and one across all students, counted on the server. Each count is taken and raised
@@ -71,6 +72,7 @@ module.exports = async (req, res) => {
         });
         res.on("close", () => { if (!res.writableEnded) { try { stream.abort(); } catch (e) {} } });   // nobody is waiting any more
         const msg = await stream.finalMessage();
+        await require("./_usage").record(pool, me.owner, MODEL, msg.usage);
         if (msg.stop_reason === "refusal") { await refund(); return send(res, 502, { error: "failed" }); }
         text = msg.content.filter((b) => b.type === "text").map((b) => b.text).join("");
       } catch (e) { await refund(); throw e; }

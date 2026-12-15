@@ -50,6 +50,7 @@ module.exports = async (req, res) => {
   const ok = Array.isArray(b.messages) && b.messages.length && b.messages.every((m) =>
     m && (m.role === "user" || m.role === "assistant") && (typeof m.content === "string" || Array.isArray(m.content)));
   if (!ok) return send(res, 400, { error: "bad_request" });
+  if (!(await require("./_usage").allowed(pool, me).catch(() => true))) return send(res, 429, { error: "month_limit" });
   // A daily allowance, counted on the server in one statement so requests sent together cannot slip past it.
   // Small in the demo space, which anyone with the demo password can reach; generous for the tutor.
   try {
@@ -97,6 +98,7 @@ module.exports = async (req, res) => {
         if (aborted) stream.abort();
         stream.on("text", (d) => { text += d; line({ d }); });
         const msg = await stream.finalMessage();
+        await require("./_usage").record(pool, me, MODEL, msg.usage);
         end = msg.stop_reason === "refusal" ? { error: "refused" } : { done: true, truncated: msg.stop_reason === "max_tokens" };
       }
     } catch (e) { end = aborted ? null : { error: code(e, aborted) }; }

@@ -5,10 +5,10 @@ const B = "http://localhost:4199", H = { Origin: B, "Content-Type": "application
 let pass = 0, fail = 0; const ok = (name, cond, extra) => { if (cond) pass++; else { fail++; console.log("  FAIL " + name + (extra !== undefined ? " -> " + JSON.stringify(extra).slice(0, 300) : "")); } };
 
 // A tiny browser: keeps its own cookies.
-function client() {
+function client(ip) {
   const jar = {};
   const call = async (method, path, body) => {
-    const r = await fetch(B + path, { method, headers: Object.assign({}, H, { Cookie: Object.entries(jar).map(([k, v]) => k + "=" + v).join("; ") }), body: body === undefined ? undefined : JSON.stringify(body), redirect: "manual" });
+    const r = await fetch(B + path, { method, headers: Object.assign({}, H, ip ? { "x-real-ip": ip } : {}, { Cookie: Object.entries(jar).map(([k, v]) => k + "=" + v).join("; ") }), body: body === undefined ? undefined : JSON.stringify(body), redirect: "manual" });
     (r.headers.getSetCookie ? r.headers.getSetCookie() : []).forEach((c) => { const [kv] = c.split(";"), i = kv.indexOf("="), k = kv.slice(0, i), v = kv.slice(i + 1); if (/Max-Age=0/.test(c)) delete jar[k]; else jar[k] = v; });
     let j = null; try { j = await r.json(); } catch (e) {}
     return { s: r.status, j: j || {} };
@@ -21,7 +21,7 @@ const lesson = (id, sid, title) => ({ id, kind: "lesson", studentId: sid, date: 
 
 (async () => {
   const run = rnd(), emailA = "a-" + run + "@example.com", emailB = "b-" + run + "@example.com", PW = "correct horse " + run;
-  const a = client(), b = client(), first = client();
+  const a = client(), b = client(), first = client("10.7." + (run.charCodeAt(0) % 200) + "." + (run.charCodeAt(1) % 200));
 
   // --- signing up and in
   ok("a short password is refused", (await a.post("/api/account", { action: "signup", email: emailA, password: "short" })).j.error === "password_short");
@@ -101,6 +101,22 @@ const lesson = (id, sid, title) => ({ id, kind: "lesson", studentId: sid, date: 
   ok("card payments are off for A", !(await a.get("/api/pay")).j.on);
   const billF = (await first.get("/api/bill")).j;
   ok("and still on for the first tutor (stand-in Mercury here)", billF.mercury === true, billF);
+
+  // --- the first tutor adds an email sign-in of their own
+  const fEmail = "first-" + run + "@example.com";
+  ok("adding it needs the kewai password", (await first.post("/api/account", { action: "add-email", email: fEmail, next: PW, password: "not it" })).s === 401);
+  ok("an email another account uses is refused", (await first.post("/api/account", { action: "add-email", email: emailB, next: PW, password: process.env.TUTOR_PASSWORD })).s === 409);
+  ok("the first tutor adds an email sign-in", (await first.post("/api/account", { action: "add-email", email: fEmail, next: PW, password: process.env.TUTOR_PASSWORD })).s === 200);
+  ok("Settings shows it", (await first.get("/api/account")).j.email === fEmail);
+  const f2 = client();
+  ok("signing in with that email works", (await f2.post("/api/account", { action: "signin", email: fEmail, password: PW })).s === 200);
+  ok("and opens the first tutor's own records", ((await f2.get("/api/docs")).j.docs || []).some((d) => d.id === sF));
+  ok("with Mercury still on", (await f2.get("/api/bill")).j.mercury === true);
+  ok("the kewai password still works too", (await client().post("/api/session", { password: process.env.TUTOR_PASSWORD })).s === 200);
+  ok("the first tutor's account can't be deleted from here", (await f2.post("/api/account", { action: "delete", password: PW })).s === 400);
+  ok("removing it needs the kewai password", (await first.post("/api/account", { action: "remove-email", password: "nope" })).s === 401);
+  ok("removing it works", (await first.post("/api/account", { action: "remove-email", password: process.env.TUTOR_PASSWORD })).s === 200 && !(await first.get("/api/account")).j.email);
+  ok("and that email no longer signs in", (await client().post("/api/account", { action: "signin", email: fEmail, password: PW })).s === 401);
 
   // --- signing out everywhere, a new password, export, deleting
   ok("export gives A their records and their student's messages", await (async () => { const x = await a.get("/api/account?export=1"); return x.s === 200 && x.j.records.some((d) => d.id === sA) && x.j.students.some((d) => d.kind === "messages" && d.student === sA) && !JSON.stringify(x.j).includes(sB); })());

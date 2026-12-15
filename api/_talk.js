@@ -175,3 +175,7 @@ module.exports.items = async (pool, sid) => view((await thread(pool, sid) || {})
 module.exports.MAX = MAX;
 module.exports.clean = clean;
 module.exports.sent = sent;
+module.exports.email = email;
+module.exports.mailOn = mailOn;
+module.exports.wrap = wrap;
+module.exports.button = button;

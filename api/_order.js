@@ -59,6 +59,7 @@ module.exports = async (req, res) => {
       [me.id, sheet.replace(new RegExp(LOOSE, "g"), ""), LOOSE]);
     if (!own.rowCount || !CJK.test(sheet)) return send(res, 404, { error: "not_on_a_sheet" });
 
+    if (!(await require("./_usage").allowed(pool, me.owner))) return send(res, 429, { error: "month_limit" });
     const today = new Date().toISOString().slice(0, 10);
     const spend = async (owner, key, n) => (await pool.query(
       `insert into docs (owner, id, data) values ($1, $2, jsonb_build_object('day', $3::text, 'n', $4::int))
@@ -80,6 +81,7 @@ module.exports = async (req, res) => {
           output_config: { effort: "low" },
           messages: [{ role: "user", content: ask(lang, sheet, theirs, meaning) }],
         });
+        await require("./_usage").record(pool, me.owner, MODEL, msg.usage);
         if (msg.stop_reason === "refusal") { await refund(); return send(res, 502, { error: "failed" }); }
         text = msg.content.filter((x) => x.type === "text").map((x) => x.text).join("");
       } catch (e) { await refund(); throw e; }
