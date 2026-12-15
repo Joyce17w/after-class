@@ -26,6 +26,15 @@ Other subtitles that fit, if the first doesn't sit right:
 
 If "kewai 课外" is taken as a name, `kewai: after Chinese class` (26) keeps the same idea.
 
+## What's New in the next version (written 15 Dec 2026, for whichever version goes in next)
+
+```
+• A calmer, cleaner look, with type that's easier to read for long stretches.
+• Messages from your tutor fold into one line until you open them, and move to the top only when there's something new.
+• The tab bar no longer lets the page show through.
+• For tutors: one Messages page for every student, one New button (a sheet, an import or an invoice), each student's sheets kept on their own page, and invoices that send from Mercury straight from Home.
+```
+
 ## What's New in 1.2 (submitted 7 Dec 2026; replaced 1.1, which was withdrawn from review)
 
 • Use it with your own AI. Let Claude, ChatGPT or another assistant read your class sheets, read-only, so it can quiz you on what you covered. You approve each app and can disconnect it any time.
@@ -71,9 +80,10 @@ FOR TUTORS
 
 • Type or photograph your class notes and get a draft review sheet to edit in your own voice
 • A plan for the next class that remembers what each student keeps getting wrong
-• Home: who you are teaching, when, and where, with what still needs a sheet or a payment request
-• Every sheet in one list. Search by title, student or word, typing pinyin without tones
-• See what each student practised and what they asked, and reply from your phone
+• Home: who you are teaching, when, and where, with what still needs a sheet or an invoice
+• Each student's sheets and words on their own page, folded so a long year stays short
+• One Messages page for every student: see what they asked and reply from your phone
+• Invoices sent from Mercury or PayPal after each class, or a one-off invoice for anything else, and a list of what's still waiting
 • A notification when a student sends you something
 
 PRIVATE BY DESIGN
@@ -195,6 +205,8 @@ Remade on 7 Dec 2026 for version 1.1, not yet uploaded: all six again (the tutor
 
 7. Use with your AI: "Your class sheets, in the AI you already use"
 8. The tutor's Sheets list: "Every sheet you've written, one search away"
+
+Remade on 15 Dec 2026 for the calm redesign, not yet uploaded: seven images, 1206 x 2622, in deep green, cream and ink with Source Serif headlines. The eighth (the tutor's Sheets list) is gone, because that list became each student's own page. The demo's Messages page was empty, so it was not used. `capture.js` and `compose.js` now run from this folder with `tools/.env.test`.
 
 ## App preview (the clip)
 

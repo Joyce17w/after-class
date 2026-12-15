@@ -1,9 +1,9 @@
 // Capture the demo-space screens for the eight store screenshots at iPhone 16 Pro Max width (440pt @3x), without the status-bar and home-indicator bands.
-const { chromium } = require("/Users/joyce17w/Development/fusial-signer-reminders/node_modules/playwright-core");
+const { chromium } = require(process.env.PLAYWRIGHT || "/Users/joyce17w/dev/fusial/node_modules/playwright-core");
 const fs = require("fs"), path = require("path");
-const ROOT = "/Users/joyce17w/Developer/after-class", OUT = process.env.RAW || path.join(__dirname, "raw");
+const ROOT = path.join(__dirname, "../.."), OUT = process.env.RAW || path.join(__dirname, "raw");
 fs.mkdirSync(OUT, { recursive: true });
-const env = {}; fs.readFileSync(ROOT + "/.env.local", "utf8").split("\n").forEach((l) => { const m = /^([A-Z_]+)=(.*)$/.exec(l.trim()); if (m) env[m[1]] = m[2].replace(/^"|"$/g, ""); });
+const env = {}; fs.readFileSync(ROOT + (fs.existsSync(ROOT + "/.env.local") ? "/.env.local" : "/tools/.env.test"), "utf8").split("\n").forEach((l) => { const m = /^([A-Z_]+)=(.*)$/.exec(l.trim()); if (m) env[m[1]] = m[2].replace(/^"|"$/g, ""); });
 process.env.SESSION_SECRET = env.SESSION_SECRET;
 const code = require(ROOT + "/api/_demo.js").demoCode();
 const B = "http://localhost:4188", TOP = 62, BOTTOM = 34, H = 956 - TOP - BOTTOM;
@@ -37,14 +37,12 @@ const B = "http://localhost:4188", TOP = 62, BOTTOM = 34, H = 956 - TOP - BOTTOM
   // 2. Asking the tutor
   await s.click('nav [data-act=tab][data-id="mine"]'); await to(s, "For class"); await snap(s, "2-ask", true);
   // 7. Their sheets for their own AI assistant
-  await s.waitForSelector("#ai .addr"); await s.evaluate(() => { document.querySelector("#ai .addr").textContent = "https://kewai.app/mcp"; });      // the address as it is on the real site, not this Mac's
+  await s.click('#ai [data-act="ai-open"]').catch(() => {}); await s.waitForSelector("#ai .addr"); await s.evaluate(() => { document.querySelector("#ai .addr").textContent = "https://kewai.app/mcp"; });      // the address as it is on the real site, not this Mac's
   await to(s, "Use with your AI"); await snap(s, "7-ai", true);
   // 6. The tutor's side of the same class: the same next class, and the question Ana sent
   const tc = await mk(), t = await tc.newPage();
   await t.goto(B + "/"); await t.fill("#signin input[name=password]", env.DEMO_PASSWORD); await t.click("#signin button[type=submit]");
   await t.waitForSelector("#signin", { state: "detached" }); await snap(t, "6-tutor");
-  // 8. The tutor's sheets, one list
-  await t.locator('[data-act="nav"][data-id="sheets"]:visible').first().click(); await t.waitForSelector("#sheetrows .srow"); await snap(t, "8-sheets");
   fs.writeFileSync(path.join(OUT, "info.json"), JSON.stringify(info, null, 1)); console.log(JSON.stringify(info));
   await browser.close();
 })().catch((e) => { console.error(e); process.exit(1); });

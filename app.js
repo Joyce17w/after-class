@@ -1698,8 +1698,11 @@ function viewStudent(){
     ${sendCard(s, ls)}
     ${portalCard(s, ls)}
     ${s.example ? "" : billCard(s)}
-    <div class="sec"><div class="sh"><h2>Sheets</h2></div>${sheetTable(ls, `<p>No sheets for ${esc(s.name)} yet.</p>`)}</div>
-    ${bank.length ? `<div class="sec"><div class="sh"><h2>Words taught</h2><span class="tag">${bank.length}</span></div><div class="bank">${bank.map(w => `<span>${esc(w)}</span>`).join("")}</div></div>` : ""}
+    ${(() => { const f = S.fold || {}, shut = f["sh:" + s.id] === true, all = f["sa:" + s.id] === true, SHOW = 5, cut = !all && ls.length > SHOW;
+      return `<div class="sec fold-sec"><div class="sh"><button class="foldh" data-act="fold-sec" data-id="sh:${s.id}" aria-expanded="${!shut}"><h2>Sheets</h2>${ls.length ? `<span class="tag">${ls.length}</span>` : ""}${ico("chev")}</button></div>
+        ${shut ? "" : sheetTable(cut ? ls.slice(0, SHOW) : ls, `<p>No sheets for ${esc(s.name)} yet.</p>`) + (ls.length > SHOW ? `<div class="actions"><button class="btn sm quiet" data-act="fold-sec" data-id="sa:${s.id}">${all ? "Show the latest " + SHOW : "Show all " + ls.length + " sheets"}</button></div>` : "")}</div>`; })()}
+    ${bank.length ? (() => { const open = (S.fold || {})["wd:" + s.id] === true;      // words start folded: the list only grows
+      return `<div class="sec fold-sec"><div class="sh"><button class="foldh" data-act="fold-sec" data-id="wd:${s.id}" aria-expanded="${open}"><h2>Words taught</h2><span class="tag">${bank.length}</span>${ico("chev")}</button></div>${open ? `<div class="bank">${bank.map(w => `<span>${esc(w)}</span>`).join("")}</div>` : ""}</div>`; })() : ""}
     <div class="actions">${s.example ? delBtn(s.id, "del-sample", "Remove the sample student") : delBtn(s.id, "del-student", "Delete this student and their sheets")}</div></div>`;
 }
 function viewImport(){
@@ -1987,6 +1990,7 @@ const ACT = {
   // a one-off invoice: checked, kept on the student, then sent through Mercury or marked as sent by hand
   "inv-send"(){ return invGo(true); },
   "inv-mark"(){ return invGo(false); },
+  "fold-sec"(id){ S.fold = Object.assign({}, S.fold); S.fold[id] = !S.fold[id]; },
   "money-who"(id){ S.mWho = id || ""; },
   "money-all"(){ S.mAll = true; },
   "money-setup"(was){ S.mSetup = was !== "1"; },

@@ -1,13 +1,13 @@
 // Build the eight framed App Store screenshots (1320 x 2868) from the raw captures made by capture.js.
 //   RAW=<folder of captures> node compose.js <output folder>
 // Each panel has its own background, a large brush character behind the phone, and (on some) a card lifted out of the screen.
-const { chromium } = require("/Users/joyce17w/Development/fusial-signer-reminders/node_modules/playwright-core");
+const { chromium } = require(process.env.PLAYWRIGHT || "/Users/joyce17w/dev/fusial/node_modules/playwright-core");
 const fs = require("fs"), path = require("path");
 const RAW = process.env.RAW || path.join(__dirname, "raw"), OUT = process.argv[2] || path.join(__dirname, "final");
 fs.mkdirSync(OUT, { recursive: true });
 const info = JSON.parse(fs.readFileSync(path.join(RAW, "info.json"), "utf8"));
 const W = 1320, H = 2868, SCREEN = 992, BEZEL = 26, PH = 956 * (SCREEN / 440) + 2 * BEZEL;
-const RED = "#DC4733", INK = "#1A1915", CREAM = "#F3EDDF", PAPER = "#FBF7EE", GREEN = "#1B7560", YELLOW = "#F2B233";
+const RED = "#14503F", INK = "#1A1915", CREAM = "#F3EFE6", PAPER = "#FBF9F4", GREEN = "#2F4F47", YELLOW = "#E7DCC3";      // RED is kewai's deep green now; the name stays so the panels below read the same
 
 // the app's own card look, for the pieces lifted out of the screen
 const quote = `<div class="card" style="width:900px"><p class="small">You wrote: When do I say 两 and when 二?</p>
@@ -21,33 +21,30 @@ const said = (t) => `<div class="card say">${t}</div>`;
 const found = `<div class="card" style="width:820px"><p class="small">Search: kafei</p><p class="hit"><span class="kai">咖啡</span><span class="py">kāfēi</span><span>coffee</span></p><p class="small" style="margin:18px 0 0">in Ordering drinks, Ana</p></div>`;
 
 const SHOTS = [
-  { id: "1-home", bg: RED, fg: "#fff", tagc: "#FFE3D6", mark: "课外", markc: "#C93C29", vertical: true,
+  { id: "1-home", bg: RED, fg: "#fff", tagc: "#BFD8CC", mark: "课外", markc: "#1A5C49", vertical: true,
     zh: "首页", en: "Everything in one place", head: "Your tutor, your sheets,<br>your practice" },
-  { id: "2-ask", bg: CREAM, fg: INK, tagc: RED, mark: "问", markc: "#E6DCC6", flip: true,
+  { id: "2-ask", bg: CREAM, fg: INK, tagc: RED, mark: "问", markc: "#E8E1D2", flip: true,
     zh: "问老师", en: "Ask your tutor", head: "Stuck between classes?<br>Just ask your tutor",
     extra: `<div class="float" style="left:210px;top:1010px;transform:rotate(-2.5deg)">${quote}</div>` },
-  { id: "3-sheet", bg: INK, fg: "#FBF7EE", tagc: "#F2715C", mark: "讲", markc: "#26241E", dark: true,
+  { id: "3-sheet", bg: INK, fg: "#FBF7EE", tagc: "#9CC7B5", mark: "讲", markc: "#24231E", dark: true,
     zh: "讲义", en: "Class sheets", head: "Every class,<br>written up for you",
     extra: `<div class="float" style="right:46px;top:1560px;transform:rotate(3deg)">${word("咖啡", "kāfēi", "coffee")}</div>
             <div class="float" style="left:40px;top:1905px;transform:rotate(-3deg)">${word("杯", "bēi", "cup, glass")}</div>` },
-  { id: "4-practice", bg: PAPER, fg: INK, tagc: RED, mark: "练", markc: "#F0E7D3", flip: true,
+  { id: "4-practice", bg: PAPER, fg: INK, tagc: RED, mark: "练", markc: "#EFEADF", flip: true,
     zh: "练习", en: "Practice", head: "Practise straight from<br>your class sheets",
     extra: `<div class="float" style="left:36px;top:1570px;transform:rotate(-4deg)">${mode("Flashcards")}</div>
             <div class="float" style="right:44px;top:1455px;transform:rotate(3deg)">${mode("Pick the answer")}</div>
             <div class="float" style="right:70px;top:1740px;transform:rotate(-2deg)">${mode("Build the sentence")}</div>
             <div class="float" style="left:150px;top:1830px;transform:rotate(2.5deg)">${mode("Type the pinyin")}</div>` },
-  { id: "5-homework", bg: GREEN, fg: "#fff", tagc: "#CDEBDF", mark: "作业", markc: "#176754", vertical: true,
+  { id: "5-homework", bg: GREEN, fg: "#fff", tagc: "#CFE0D8", mark: "作业", markc: "#36584F", vertical: true,
     zh: "作业", en: "Homework", head: "Homework from class,<br>waiting on your page",
     extra: `<div class="float" style="left:230px;top:2030px;transform:rotate(2deg)">${hw}</div>` },
   { id: "6-both", pair: [["1-home", "Student’s page"], ["6-tutor", "Tutor’s desk"]], bg: `linear-gradient(90deg, ${CREAM} 50%, #FFFFFF 50%)`, fg: INK, tagc: RED,
     zh: "师生", en: "Student and tutor", head: "The same class,<br>seen from both sides", foot: "The question Ana sent and tomorrow’s class<br>show up on both phones." },
-  { id: "7-ai", bg: YELLOW, fg: INK, tagc: "#7A4A00", mark: "智", markc: "#E9A520",
+  { id: "7-ai", bg: YELLOW, fg: INK, tagc: "#14503F", mark: "智", markc: "#DCCFB2",
     zh: "智能", en: "Works with your AI", head: "Your class sheets, in<br>the AI you already use",
     extra: `<div class="float" style="right:36px;top:1870px;transform:rotate(2.5deg)">${said("“Quiz me on Tuesday’s class.”")}</div>
             <div class="float" style="left:44px;top:2230px;transform:rotate(-3deg)">${mode("Read-only. You stay in control.")}</div>` },
-  { id: "8-sheets", bg: CREAM, fg: INK, tagc: RED, mark: "师", markc: "#E6DCC6", flip: true,
-    zh: "老师", en: "For tutors", head: "Every sheet you’ve written,<br>one search away",
-    extra: `<div class="float" style="left:250px;top:1180px;transform:rotate(-2.5deg)">${found}</div>` },
 ];
 
 const ICONS = `<svg width="18" height="12" viewBox="0 0 18 12"><rect x="0" y="8" width="3" height="4" rx=".8"/><rect x="5" y="5.5" width="3" height="6.5" rx=".8"/><rect x="10" y="3" width="3" height="9" rx=".8"/><rect x="15" y="0" width="3" height="12" rx=".8"/></svg>
@@ -79,15 +76,16 @@ const page = (s) => {
   }
   const mark = !s.mark ? "" : `<div class="mark" style="color:${s.markc};${s.vertical ? "writing-mode:vertical-rl;font-size:1250px;right:-190px;top:330px" : s.flip ? "font-size:1900px;left:-420px;top:820px" : "font-size:1900px;right:-520px;top:420px"}">${s.mark}</div>`;
   return `<!doctype html><meta charset="utf-8"><style>
+@import url("https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;500;600&family=Source+Serif+4:opsz,wght@8..60,600&display=block");
 *{box-sizing:border-box;margin:0}
 html,body{width:${W}px;height:${H}px;overflow:hidden}
-body{background:${s.bg};font-family:"Avenir Next","Helvetica Neue",sans-serif;color:${s.fg};position:relative}
+body{background:${s.bg};font-family:"Source Sans 3","Helvetica Neue",sans-serif;color:${s.fg};position:relative}
 .mark{position:absolute;font-family:"Kaiti SC","STKaiti",serif;line-height:1;user-select:none}
 .top{position:absolute;left:0;right:0;${top};display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;z-index:3}
 .tag{display:flex;align-items:baseline;gap:20px;color:${s.tagc};margin-bottom:26px}
 .tag .zh{font-family:"Kaiti SC","STKaiti",serif;font-size:76px;line-height:1}
 .tag .en{font-size:38px;font-weight:600;letter-spacing:.02em}
-h1{font-size:104px;line-height:1.1;font-weight:600;letter-spacing:-.022em}
+h1{font-family:"Source Serif 4",Georgia,serif;font-size:100px;line-height:1.14;font-weight:600;letter-spacing:-.01em}
 .who{position:absolute;text-align:center;font-size:44px;font-weight:600;color:#6B665B}
 .foot{position:absolute;left:0;right:0;text-align:center;z-index:3}
 .foot span{display:inline-block;background:${INK};color:#FBF7EE;font-size:44px;line-height:1.35;font-weight:500;padding:26px 44px;border-radius:28px}
@@ -103,15 +101,15 @@ h1{font-size:104px;line-height:1.1;font-weight:600;letter-spacing:-.022em}
 .home{height:34px;position:relative}
 .home i{position:absolute;left:148px;bottom:8px;width:144px;height:5px;border-radius:3px;background:#1A1915}
 .float{position:absolute;z-index:2}
-.card{background:#FFFDF8;color:${INK};border:4px solid ${INK};border-radius:36px;padding:40px 46px;box-shadow:14px 16px 0 ${INK},0 50px 80px -20px rgba(20,12,0,.45);font-size:46px;line-height:1.4}
+.card{background:#FFFFFF;color:${INK};border:2px solid #DDD7CA;border-radius:24px;padding:40px 46px;box-shadow:0 30px 60px -24px rgba(20,12,0,.28),0 6px 16px -8px rgba(20,12,0,.12);font-size:46px;line-height:1.4}
 .card .small{font-size:36px;color:#6B665B;margin-bottom:22px}
 .card .reply{background:#F3EDDF;border-left:10px solid ${RED};border-radius:14px;padding:26px 30px}
 .card .big{font-size:52px;font-weight:600;line-height:1.3}
 .card.word{display:flex;align-items:baseline;gap:30px;padding:30px 44px;font-size:50px}
 .card.word .kai{font-family:"Kaiti SC","STKaiti",serif;font-size:110px;line-height:1}
 .card.word .py{color:#2F5D8A;font-weight:500}
-.card.mode{padding:30px 46px;font-size:54px;font-weight:600;border-radius:30px}
-.card.say{padding:34px 46px;font-size:58px;font-weight:600;border-radius:44px 44px 10px 44px}
+.card.mode{padding:30px 46px;font-size:54px;font-weight:600;border-radius:20px}
+.card.say{padding:34px 46px;font-size:58px;font-weight:600;border-radius:32px 32px 8px 32px}
 .card .hit{display:flex;align-items:baseline;gap:28px;font-size:50px}
 .card .hit .kai{font-family:"Kaiti SC","STKaiti",serif;font-size:104px;line-height:1}
 .card .hit .py{color:#2F5D8A;font-weight:500}
@@ -127,7 +125,7 @@ ${s.extra || ""}`;
   const p = await ctx.newPage(); let n = 0;
   for (const s of SHOTS) {
     const f = path.join(__dirname, "_" + s.id + ".html"); fs.writeFileSync(f, page(s));
-    await p.goto("file://" + f); await p.waitForTimeout(400);
+    await p.goto("file://" + f); await p.evaluate(() => document.fonts.ready); await p.waitForTimeout(600);
     await p.screenshot({ path: path.join(OUT, s.id + ".png") }); fs.unlinkSync(f); n++;
   }
   await browser.close(); console.log("done", n);

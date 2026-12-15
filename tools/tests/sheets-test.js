@@ -26,9 +26,19 @@ let pass = 0, fail = 0; const ok = (name, cond, extra) => { if (cond) pass++; el
 
   // a student's page lists all of their sheets
   await p.goto(B + "/?student=" + sid); await p.waitForTimeout(1200);
+  const shown0 = (await p.$$eval('.fold-sec .tbl [data-act="lesson"]', (b) => [...new Set(b.map((x) => x.dataset.id))])).length;
+  ok("a long list shows the latest 5 sheets first", shown0 === Math.min(5, lessons.filter((l) => l.studentId === sid).length), shown0);
+  if (await p.$(`[data-act="fold-sec"][data-id="sa:${sid}"]`)) { await p.click(`[data-act="fold-sec"][data-id="sa:${sid}"]`); await p.waitForTimeout(300); }
   const mine = await p.$$eval('main [data-act="lesson"]', (b) => [...new Set(b.map((x) => x.dataset.id))]), want = lessons.filter((l) => l.studentId === sid).map((l) => l.id);
   ok("a student's page lists every sheet of theirs and nobody else's", want.every((id) => mine.includes(id)) && mine.every((id) => want.includes(id)), { shown: mine.length, want: want.length });
   await p.screenshot({ path: shot("student") });
+  await p.click(`[data-act="fold-sec"][data-id="sh:${sid}"]`); await p.waitForTimeout(300);
+  ok("tapping Sheets folds the list away", !(await p.$('.fold-sec .tbl')) && (await p.getAttribute(`[data-act="fold-sec"][data-id="sh:${sid}"]`, "aria-expanded")) === "false");
+  await p.click(`[data-act="fold-sec"][data-id="sh:${sid}"]`); await p.waitForTimeout(300);
+  ok("and tapping again opens it", !!(await p.$('.fold-sec .tbl [data-act="lesson"]')));
+  const wd = await p.$(`[data-act="fold-sec"][data-id="wd:${sid}"]`);
+  if (wd) { ok("Words taught starts folded, with the count", !(await p.$("main .bank")) && /\d/.test(await text(`[data-id="wd:${sid}"]`)));
+    await wd.click(); await p.waitForTimeout(300); ok("and opens to show the words", !!(await p.$("main .bank span"))); }
 
   // a sheet's Back returns to its student
   await p.click(`main [data-act="lesson"][data-id="${want[0]}"]`); await p.waitForSelector("#pv", { timeout: 8000 }).catch(() => {});
