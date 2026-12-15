@@ -30,8 +30,12 @@ const post = (host, token, payload) => new Promise((done) => {
     rq.end(JSON.stringify(payload));
   } catch (e) { end({ status: 0 }); }
 });
+// Local testing only: PUSH_FAKE=1 keeps what would have been sent, for the tests, and is ignored on Vercel.
+const fake = () => !process.env.VERCEL && process.env.PUSH_FAKE === "1";
+const pushed = [];
 // who: "tutor" or "s:<student id>". Never throws and never takes more than a few seconds, so a save is not held up by it.
 async function notify(pool, who, title, body) {
+  if (fake()) { pushed.push({ who, title: String(title), body: String(body) }); if (pushed.length > 100) pushed.shift(); return; }
   if (!ready()) return;
   const work = (async () => {
     const { rows } = await pool.query("select token from push_tokens where who = $1 order by updated_at desc limit 8", [who]);
@@ -47,4 +51,4 @@ async function notify(pool, who, title, body) {
   })().catch((e) => { console.log("push failed", String((e && e.code) || (e && e.message) || e).slice(0, 120)); });
   return Promise.race([work, new Promise((r) => setTimeout(r, 6000))]);
 }
-module.exports = { notify, ready };
+module.exports = { notify, ready, pushed };

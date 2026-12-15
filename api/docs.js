@@ -1,6 +1,6 @@
 // The tutor's students, sheets and settings, one row each.
 // GET: everything.  PUT ?id= {data}: save one.  DELETE ?id=: remove one.
-const { db, send, guard, live, studentIdTaken } = require("./_lib");
+const { db, send, guard, live, studentIdTaken, claimStudent, ownsStudent } = require("./_lib");
 const { notify } = require("./_push");
 
 module.exports = async (req, res) => {
@@ -18,14 +18,15 @@ module.exports = async (req, res) => {
       const data = req.body && req.body.data;
       if (!data || typeof data !== "object" || Array.isArray(data)) return send(res, 400, { error: "bad_data" });
       // A student's id is theirs across every tutor (their own records and messages are kept under it).
-      if (data.kind === "student" && await studentIdTaken(pool, me, id)) return send(res, 409, { error: "id_taken" });
+      // (In the demo there is only the one tutor; for real tutors the check and the save happen under a lock on the id.)
+      if (data.kind === "student" && pool.demo && await studentIdTaken(pool, me, id)) return send(res, 409, { error: "id_taken" });
       // What the student should hear about: a sheet newly put on their side, or a new reply to something they wrote.
       const tells = (data.kind === "lesson" && data.shared === true && data.prep !== true && data.example !== true && data.studentId) || (data.kind === "student" && data.replies && typeof data.replies === "object");
       const was = tells ? ((await pool.query("select data from docs where owner = $1 and id = $2", [me, id])).rows[0] || {}).data || {} : null;
       const put = (q) => q.query(
         "insert into docs (owner, id, data) values ($1, $2, $3) on conflict (owner, id) do update set data = excluded.data, updated_at = now()",
         [me, id, JSON.stringify(data)]);
-      if (!pool.demo) await put(pool);
+      if (!pool.demo) { if (data.kind !== "student") await put(pool); else if (!(await claimStudent(pool, me, id, put))) return send(res, 409, { error: "id_taken" }); }
       else {
         // The demo space is open to anyone with the demo password, and shares the database: it holds small things, and not
         // many. The count and the save happen one request at a time, so a burst sent together cannot slip past the limit.
@@ -39,7 +40,8 @@ module.exports = async (req, res) => {
           await put(c); await c.query("commit");
         } catch (e) { try { await c.query("rollback"); } catch (e2) {} throw e; } finally { c.release(); }
       }
-      if (was && data.kind === "lesson" && was.shared !== true) await notify(pool, "s:" + data.studentId, "New from your tutor", data.extra === true ? "Something new is waiting for you." : "Your review sheet is ready.");
+      // Only this tutor's own student is told: a sheet can't be used to send a notification to someone else's.
+      if (was && data.kind === "lesson" && was.shared !== true && await ownsStudent(pool, me, String(data.studentId))) await notify(pool, "s:" + data.studentId, "New from your tutor", data.extra === true ? "Something new is waiting for you." : "Your review sheet is ready.");
       if (was && data.kind === "student") { const old = (was.replies && typeof was.replies === "object" && was.replies) || {};
         if (Object.keys(data.replies).some((k) => data.replies[k] && data.replies[k].text && data.replies[k].text !== (old[k] && old[k].text))) await notify(pool, "s:" + id, "Your tutor replied", "Open kewai to read it."); }
       return send(res, 200, { ok: true });

@@ -114,9 +114,13 @@ const okTutorId = (id) => /^t_[a-z0-9]{12,32}$/.test(id);
 const tutorCookie = (req) => { const p = String(read(req, COOKIE) || "").split("~");
   return p[0] === "acct" ? { acct: p[1] || "", round: Number(p[2]) || 0 } : { stamp: p[0] + "~" + (p[1] || ""), round: Number(p[2]) || 0 }; };
 // The signed-in tutor's id ("tutor" for the first tutor), or null. Their account still existing, and the round, are checked by live().
+// A page says which tutor it was loaded for (X-Tutor). If another account has since signed in on this browser (in another
+// tab), the page is treated as signed out, so it never saves one tutor's things into another tutor's account.
 const who = (req) => { const c = tutorCookie(req);
-  if (c.acct !== undefined) return !isDemo(req) && okTutorId(c.acct) ? c.acct : null;
-  return passOf(req) && c.stamp.length > 6 && same(c.stamp, "tutor~" + passStamp(req)) ? "tutor" : null; };
+  const id = c.acct !== undefined ? (!isDemo(req) && okTutorId(c.acct) ? c.acct : null)
+    : passOf(req) && c.stamp.length > 6 && same(c.stamp, "tutor~" + passStamp(req)) ? "tutor" : null;
+  const want = req.headers && req.headers["x-tutor"];
+  return id && want && want !== id ? null : id; };
 const setCookie = (req, res, name, round) => write(req, res, COOKIE, !name ? null : name === "tutor" ? "tutor~" + passStamp(req) + "~" + (Number(round) || 0) : okTutorId(name) ? "acct~" + name + "~" + (Number(round) || 0) : null);
 const roundsSeen = { real: { n: 0, at: 0 }, demo: { n: 0, at: 0 } };            // the first tutor's, looked up at most every ten seconds, per space
 // The current round for a tutor: "Sign out on every device" and a new password start a new one. -1: no such account.
@@ -152,20 +156,42 @@ const ipOf = (req) => String(req.headers["x-real-ip"] || String(req.headers["x-f
 // One address gets `limit` wrong tries per 15 minutes. The count and the new entry happen under a lock for that
 // address, so a burst of requests sent together cannot slip past, and nobody else's sign-in is affected.
 // `check(client)` returns the result of a correct try, or null for a wrong one.
-async function attempt(pool, kind, ip, limit, check) {
+// `more`: other counts the try also goes against, as [kind, key, limit] (an account's own count, whatever the address).
+async function attempt(pool, kind, ip, limit, check, more) {
+  const counts = [[kind, ip, limit]].concat(more || []);
   const client = await pool.connect();
   try {
     await client.query("begin");
-    await client.query("select pg_advisory_xact_lock(hashtext($1))", [kind + "|" + ip]);
-    const { rows } = await client.query("select count(*)::int as n from login_fails where kind = $1 and ip = $2 and at > now() - interval '15 minutes'", [kind, ip]);
-    if (rows[0].n >= limit) { await client.query("rollback"); return { blocked: true }; }
+    // locks are always taken in the same order, so two requests never wait on each other's
+    for (const k of counts.map((c) => c[0] + "|" + c[1]).sort()) await client.query("select pg_advisory_xact_lock(hashtext($1))", [k]);
+    for (const [k, key, max] of counts) {
+      const { rows } = await client.query("select count(*)::int as n from login_fails where kind = $1 and ip = $2 and at > now() - interval '15 minutes'", [k, key]);
+      if (rows[0].n >= max) { await client.query("rollback"); return { blocked: true }; }
+    }
     const got = await check(client);
-    if (!got) await client.query("insert into login_fails (kind, ip) values ($1, $2)", [kind, ip]);
+    if (!got) for (const [k, key] of counts) await client.query("insert into login_fails (kind, ip) values ($1, $2)", [k, key]);
     await client.query("commit");
     if (!got) pool.query("delete from login_fails where at < now() - interval '1 day'").catch(() => {});
     return { got };
   } catch (e) { try { await client.query("rollback"); } catch (e2) {} throw e; } finally { client.release(); }
 }
+// At most `limit` of something (sign-ups from one address, emails asking to confirm an account) in `minutes`. Counted and
+// written under a lock, so requests sent at the same moment cannot all pass the count before any of them is written.
+async function limited(pool, kind, key, limit, minutes) {
+  const client = await pool.connect();
+  try {
+    await client.query("begin");
+    await client.query("select pg_advisory_xact_lock(hashtext($1))", [kind + "|" + key]);
+    const { rows } = await client.query("select count(*)::int as n from login_fails where kind = $1 and ip = $2 and at > now() - make_interval(mins => $3)", [kind, key, minutes]);
+    if (rows[0].n >= limit) { await client.query("rollback"); return false; }
+    await client.query("insert into login_fails (kind, ip) values ($1, $2)", [kind, key]);
+    await client.query("commit");
+    return true;
+  } catch (e) { try { await client.query("rollback"); } catch (e2) {} throw e; } finally { client.release(); }
+}
+// Whether a tutor may send email to students and parents, and use the AI: the first tutor always; another tutor once
+// they have confirmed their email address with the link kewai sent them.
+const verified = async (pool, me) => !me || me === "tutor" || !!pool.demo || !!(await pool.query("select 1 from tutors where id = $1 and verified_at is not null", [me])).rows[0];
 // A signed-in student whose link is still the current one, or the tutor acting for one of their own students (?as=).
 // Null otherwise. `owner` is the tutor the student belongs to: everything about them is read from that tutor's records.
 async function currentStudent(pool, req) {
@@ -187,6 +213,19 @@ const ownsStudent = async (pool, owner, id) => !!(await pool.query("select 1 fro
 // under their id. True when another tutor already has a student, or a student link, with this id.
 const studentIdTaken = async (pool, owner, id) => !!(await pool.query(
   "select 1 from docs where id = $2 and owner <> $1 and data->>'kind' = 'student' and owner not like 's:%' union all select 1 from student_links where student_id = $2 and owner <> $1 limit 1", [owner, id])).rows[0];
+// Saves a tutor's student only if no other tutor has that id, checked and saved under a lock on the id, so two tutors
+// saving the same new id at the same moment can't both get it. `save(client)` does the saving. False: taken.
+async function claimStudent(pool, owner, id, save) {
+  const client = await pool.connect();
+  try {
+    await client.query("begin");
+    await client.query("select pg_advisory_xact_lock(hashtext($1))", ["kewai-student-id|" + id]);
+    if (await studentIdTaken(client, owner, id)) { await client.query("rollback"); return false; }
+    await save(client);
+    await client.query("commit");
+    return true;
+  } catch (e) { try { await client.query("rollback"); } catch (e2) {} throw e; } finally { client.release(); }
+}
 function whichStudent(req) {
   const c = studentCookie(req);
   return c ? c.id : null;
@@ -249,4 +288,4 @@ function guard(req, res) {
 // The key in a student's calendar address. It is made from their link, so replacing the link retires the address too.
 const feedKey = (token) => crypto.createHmac("sha256", secret()).update("student-feed:" + token).digest("base64url").slice(0, 32);
 
-module.exports = { OWNER_OF_1, tutorOfStudent, okTutorId, ownsStudent, studentIdTaken, stampOf, demoView, spaceOk, isDemo, setSpace, demoOn, feedKey, live, round, nextRound, stampOk, ipOf, attempt, currentStudent, okSlug, giveSlug, acting, newCode, db, who, setCookie, whichStudent, setStudent, studentOwner, send, same, guard, ownRequest, isSetUp };
+module.exports = { OWNER_OF_1, tutorOfStudent, okTutorId, ownsStudent, studentIdTaken, claimStudent, limited, verified, stampOf, demoView, spaceOk, isDemo, setSpace, demoOn, feedKey, live, round, nextRound, stampOk, ipOf, attempt, currentStudent, okSlug, giveSlug, acting, newCode, db, who, setCookie, whichStudent, setStudent, studentOwner, send, same, guard, ownRequest, isSetUp };

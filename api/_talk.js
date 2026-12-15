@@ -12,7 +12,7 @@
 // Nothing here can change who an email goes to: it is always the email saved for that student.
 // One thread per student, the newest 300 messages. A key opens one thread only and can do nothing else.
 const crypto = require("crypto");
-const { db, send, guard, live, isDemo, ownRequest, ipOf, attempt, tutorOfStudent } = require("./_lib");
+const { db, send, guard, live, isDemo, ownRequest, ipOf, attempt, tutorOfStudent, verified } = require("./_lib");
 const { notify } = require("./_push");
 
 const OWNER = "talk", KEEP = 300, MAX = 4000, THEIRS_A_DAY = 40, MINE_A_DAY = 60;
@@ -63,7 +63,9 @@ async function counted(pool, sid, who, limit) {
 }
 
 async function email(to, from, replyTo, subject, text, html, idem) {
-  if (fake()) { sent.push({ to, from, replyTo, subject, text, html }); if (sent.length > 50) sent.shift(); return true; }
+  if (fake()) { sent.push({ to, from, replyTo, subject, text, html }); if (sent.length > 50) sent.shift();
+    const slow = Number(process.env.MAIL_FAKE_DELAY_MS) || 0; if (slow) await new Promise((r) => setTimeout(r, slow));      // tests: a slow email service
+    return true; }
   try {
     const r = await fetch("https://api.coss.com/v1/emails", { method: "POST", signal: AbortSignal.timeout(9000),
       headers: { Authorization: "Bearer " + process.env.MAIL_KEY, "Content-Type": "application/json", "Idempotency-Key": "kewai-talk-" + idem },
@@ -86,7 +88,7 @@ module.exports = async (req, res) => {
     if (!(await live(pool, req))) return send(res, 401, { error: "signed_out" });
     const real = !isDemo(req) && !pool.demo;
     if (req.method === "GET") {
-      if (req.query && req.query.outbox && fake()) return send(res, 200, { sent });      // local tests only: what would have been emailed
+      if (req.query && req.query.outbox && fake()) return send(res, 200, { sent, pushed: require("./_push").pushed });      // local tests only: what would have been emailed (and notified)
       if (req.query && req.query.all) {
         // only this tutor's students' threads
         const r = await pool.query("select t.id, t.data from docs t where t.owner = $1 and exists (select 1 from docs s where s.owner = $2 and s.id = t.id and s.data->>'kind' = 'student')", [OWNER, me]), out = {};
@@ -114,6 +116,8 @@ module.exports = async (req, res) => {
     if (!real) return send(res, 200, { ok: true, item, mailed: false, page, why: "demo" });
     if (!to) return send(res, 200, { ok: true, item, mailed: false, page, why: "no_email" });
     if (!mailOn()) return send(res, 200, { ok: true, item, mailed: false, why: "no_mail" });
+    // A tutor with a new account emails nobody until they have confirmed their own email address.
+    if (!(await verified(pool, me))) return send(res, 200, { ok: true, item, mailed: false, page, why: "unverified" });
     const st = await settings(pool, me), who = tutorName(st), url = await linkFor(pool, sid), first = line(s.name, 60).split(" ")[0];
     const foot = "Sent by " + who + " with kewai. Press Write back to answer: your reply goes straight to " + who + ".";
     const ok = await email(to, who + " via kewai", String(st.replyTo || "").trim(), "Message from " + who, text + "\n\nWrite back: " + url + "\n\n--\n" + foot,
@@ -154,8 +158,11 @@ async function fromThem(pool, sid, s, st, text, owner) {
   const name = line(s.name, 60) || "A student";
   // The notification says only who wrote; what they wrote is in kewai.
   await notify(pool, owner || "tutor", name, "Wrote back to you in kewai.").catch(() => {});
-  // An email to the tutor too, so nothing waits unseen: at most one every ten minutes per thread.
-  const reply = String(st.replyTo || "").trim();
+  // An email to the tutor too, so nothing waits unseen: at most one every ten minutes per thread. It carries what the
+  // student wrote, so for a tutor with their own account it goes only to the address they confirmed, never to whatever
+  // address Settings holds (that would let anyone send kewai's emails, with their own words, to anyone).
+  let reply = String(st.replyTo || "").trim();
+  if (owner && owner !== "tutor") reply = ((await pool.query("select email from tutors where id = $1 and verified_at is not null", [owner])).rows[0] || {}).email || "";
   if (EMAIL.test(reply) && mailOn()) {
     const last = await pool.query("insert into docs (owner, id, data) values ('talklog', $1, $2) on conflict (owner, id) do update set data = excluded.data where (docs.data->>'at')::bigint < $3 returning 1",
       [sid + "|told", JSON.stringify({ at: Date.now() }), Date.now() - 10 * 60000]);
