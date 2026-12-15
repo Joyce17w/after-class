@@ -1049,12 +1049,13 @@ const stepOf = c => { const now = new Date(), live = c.start <= now && c.end > n
   if (c.off) return { label: "Cancelled" };
   if (live) return { label: "On now", pen: true, act: sheets ? ["class-sheet", c.key, "Write the sheet"] : null };
   if (!over) { const p = sheets ? planOf(c) : null; return p ? { label: "Plan ready", act: ["lesson", p.id, "Open the plan"] } : sheets ? { label: "No plan yet", act: ["class-plan-for", c.key, "Plan it"] } : { label: "" }; }
-  if (sheets && !sheetOf(c)) return { label: "Write the sheet", pen: true, act: ["class-sheet", c.key, "Write the sheet"] };
+  // a past class can owe both: the sheet first, and the invoice next to it (invoicing never waits for the sheet)
+  if (sheets && !sheetOf(c)) return { label: "Write the sheet", pen: true, act: ["class-sheet", c.key, "Write the sheet"], act2: pay && pay.state === "due" ? ["class-bill", c.key, HOW_DO[howOf(c.s)] + " " + money(pay.amt)] : null };
   if (pay && pay.state === "due") return { label: "To invoice", pen: true, act: ["class-bill", c.key, HOW_DO[howOf(c.s)] + " " + money(pay.amt)] };
   if (pay && pay.state === "sent") return { label: "Waiting to be paid" };
   if (pay && pay.state === "paid") return { label: "Paid" };
   return { label: sheets ? "Done" : "" }; };
-const stepBtn = (st, cls) => st.act ? `<button class="btn sm${cls || ""}" data-act="${st.act[0]}" data-id="${esc(st.act[1])}">${esc(st.act[2])}</button>` : "";
+const stepBtn = (st, cls) => (st.act ? `<button class="btn sm${cls || ""}" data-act="${st.act[0]}" data-id="${esc(st.act[1])}">${esc(st.act[2])}</button>` : "") + (st.act2 ? `<button class="btn sm" data-act="${st.act2[0]}" data-id="${esc(st.act2[1])}">${esc(st.act2[2])}</button>` : "");
 // A student the tutor writes no sheets or plans for (a small child, say): their classes are on the schedule and billed, never asked about.
 const noSheets = s => !!(s && s.noSheets === true);
 const toWrite = () => classes(-7, 0).filter(c => !c.off && c.end < new Date() && !sheetFor(c) && !noSheets(c.s));
@@ -1495,7 +1496,7 @@ function classForm(ss, lock){
 function viewClass(){
   const c = findClass(S.classKey), from = S.classFrom === "student" && c && docs[c.s.id] ? "student" : "today";
   const back = from === "student" ? `<button class="btn sm quiet" data-act="student" data-id="${c.s.id}">${ico("back")}${esc(c.s.name)}</button>` : `<button class="btn sm quiet" data-act="nav" data-id="today">${ico("back")}Home</button>`;
-  if (!c) return `<div class="page narrow"><div class="toprow"><button class="btn sm quiet" data-act="nav" data-id="today">${ico("back")}Home</button></div><div class="card"><h2>This class isn't on the schedule any more</h2><p class="hint">It may have been removed or moved. Your week is on Home.</p></div></div>`;
+  if (!c) return `<div class="page narrow"><div class="toprow"><button class="btn sm quiet" data-act="nav" data-id="today">${ico("back")}Home</button></div><div class="card"><h2>This class isn't on the schedule any more</h2><p class="hint">It may have been removed or moved. Your week is on Home.</p>${S.undo && String(S.classKey || "").startsWith(S.undo.sid + "|") ? `<div class="actions"><button class="btn" data-act="class-undo">Put it back</button></div>` : ""}</div></div>`;
   const now = new Date(), live = c.start <= now && c.end > now, over = c.end <= now, sheets = !noSheets(c.s), plan = sheets ? planOf(c) : null, sheet = sheetOf(c), pay = payOf(c), st = stepOf(c);
   const when = `${DAYS[c.d.getDay()]} ${c.d.getDate()} ${MONTHS[c.d.getMonth()]}${c.d.getFullYear() !== now.getFullYear() ? " " + c.d.getFullYear() : ""}, ${fmtTime(c.start)}–${fmtTime(c.end)}`;
   const where = c.where === "person" ? "In person" + (c.place ? " at " + esc(c.place) : ", no place yet") : ftOf(c.place) ? "On FaceTime" : "Online" + (c.place ? "" : ", no link yet");
@@ -1507,7 +1508,7 @@ function viewClass(){
   const planCard = !sheets ? "" : `<div class="card"><h2>Plan</h2>${plan ? `<button class="planrow" data-act="lesson" data-id="${plan.id}"><span class="m"><b>${esc(bare(plan.review.title) || "Class plan")}</b><span>Your plan, made ${esc(fmtDate(plan.date))}${plan.plan && plan.plan.words && plan.plan.words.length ? " · " + plan.plan.words.length + (plan.plan.words.length === 1 ? " word" : " words") : ""}</span></span>${ico("chev")}</button>`
     : over ? `<p class="hint">No plan was made for this class.</p>` : `<p class="hint">A plan only you see: what to cover, in what order, and what to watch for.</p><div class="actions"><button class="btn${st.act && st.act[0] === "class-plan-for" ? " primary" : ""}" data-act="class-plan-for" data-id="${esc(c.key)}">Plan this class</button></div>`}</div>`;
   const sheetCard = !sheets ? "" : `<div class="card"><h2>Review sheet</h2>${sheet ? `<button class="planrow" data-act="lesson" data-id="${sheet.id}"><span class="m"><b>${esc(bare(sheet.review.title) || "Review sheet")}</b><span>${sheet.shared ? "On " + esc(c.s.name) + "'s side" : "Only you see it so far"}</span></span>${ico("chev")}</button>`
-    : over || live ? `<p class="hint">Put in your notes from the class and the sheet is written for you to check.</p><div class="actions"><button class="btn primary" data-act="class-sheet" data-id="${esc(c.key)}">Write the sheet</button></div>` : `<p class="hint">After the class, write the review sheet here.</p>`}</div>`;
+    : over || live ? `<p class="hint">Put in your notes from the class and the sheet is written for you to check.</p><div class="actions"><button class="btn primary" data-act="class-sheet" data-id="${esc(c.key)}">Write the sheet</button><button class="btn quiet" data-act="no-sheets" data-id="${c.s.id}">No sheets for ${esc(c.s.name)}</button></div>` : `<p class="hint">After the class, write the review sheet here.</p>`}</div>`;
   const payCard = !pay || pay.state === "later" ? "" : `<div class="card"><h2>Payment</h2>${pay.state === "due" ? billForm(c)
     : pay.state === "sent" ? `<p>${esc(money(pay.amt))}, ${esc(HOW_DONE[howOf(c.s)] || "Invoiced").toLowerCase()}${pay.on ? " " + esc(shortDay(pay.on)) : ""}. Waiting to be paid.</p><div class="actions"><button class="btn sm" data-act="nav" data-id="money">Open Money</button></div>`
     : pay.state === "paid" ? `<p>${esc(money(pay.amt))}, paid ${esc(shortDay(pay.on))}.</p>` : `<p class="hint">Not billed.</p>`}</div>`;
@@ -1575,10 +1576,10 @@ function viewToday(){
     ${S.sendPick ? `<div class="card"><h2>Send something to</h2><div class="chips">${ss.map(s => `<button class="pick" data-act="send-to" data-id="${s.id}">${esc(s.name)}</button>`).join("")}</div></div>` : ""}
     ${hero}
     ${needs.length ? `<div class="card"><h2>Needs you</h2><div class="needs">${(S.needAll ? needs : needs.slice(0, 3)).join("")}</div>${needs.length > 3 ? `<div class="actions"><button class="btn sm quiet" data-act="need-all">${S.needAll ? "Show fewer" : "Show " + (needs.length - 3) + " more"}</button></div>` : ""}</div>` : ""}
-    ${anyTimes ? `<div class="card"><div style="display:flex;align-items:center;gap:10px"><h2 class="grow">This week</h2>${S.addClass ? "" : `<button class="btn sm" data-act="class-add">${ico("plus")}Add a class</button>`}</div>${S.addClass ? addForm : ""}${S.undo ? `<div class="need"><span>Removed ${esc((docs[S.undo.sid] || {}).name || "the")}${docs[S.undo.sid] ? "'s" : ""} class on ${esc(S.undo.label)}.</span><span class="acts"><button class="btn sm" data-act="class-undo">Put it back</button></span></div>` : ""}${week ? `<p class="hint" style="margin:2px 0 4px">Each class shows what's next for it. Tap one to see its plan, sheet and payment, or to move it.</p><div class="al">${week}</div>` : `<p class="hint">Nothing booked in the next seven days.</p>`}
+    ${anyTimes || weekList.length || far.length ? `<div class="card"><div style="display:flex;align-items:center;gap:10px"><h2 class="grow">This week</h2>${S.addClass ? "" : `<button class="btn sm" data-act="class-add">${ico("plus")}Add a class</button>`}</div>${S.addClass ? addForm : ""}${S.undo ? `<div class="need"><span>Removed ${esc((docs[S.undo.sid] || {}).name || "the")}${docs[S.undo.sid] ? "'s" : ""} class on ${esc(S.undo.label)}.</span><span class="acts"><button class="btn sm" data-act="class-undo">Put it back</button></span></div>` : ""}${week ? `<p class="hint" style="margin:2px 0 4px">Each class shows what's next for it. Tap one to see its plan, sheet and payment, or to move it.</p><div class="al">${week}</div>` : `<p class="hint">Nothing booked in the next seven days.</p>`}
       ${later ? `<p class="hint" style="margin-top:10px">Further ahead</p><div class="al">${later}</div>` : ""}
 </div>` : ""}
-    ${!anyTimes ? `<div class="card"><h2>When do you teach them?</h2><p class="hint">Give each student their usual time and this page shows your week: who is next, what is planned, and which classes still need a review sheet.</p>
+    ${!anyTimes && !weekList.length && !far.length ? `<div class="card"><h2>When do you teach them?</h2><p class="hint">Give each student their usual time and this page shows your week: who is next, what is planned, and which classes still need a review sheet.</p>
       <div class="chips">${unset.map(s => `<button class="pick" data-act="student-times" data-id="${s.id}">${esc(s.name)}</button>`).join("")}</div></div>` : `${unset.length ? `<div class="card"><h2>No class time yet</h2><p class="hint">Give them a time and their classes show here.</p><div class="chips">${unset.map(s => `<button class="pick" data-act="student-times" data-id="${s.id}">${esc(s.name)}</button>`).join("")}</div></div>` : ""}`}</div>`;
 }
 // A student's classes, newest first: what happened in each (plan, sheet, payment), each opening its class page.
@@ -2411,9 +2412,9 @@ document.addEventListener("input", ev => {
   }
 });
 
-const h0 = (location.hash || "").slice(1); if (["new", "sheets", "students", "messages", "money", "invoice", "import", "style"].includes(h0)) S.view = h0;
+const h0 = (location.hash || "").slice(1); if (["new", "sheets", "students", "messages", "money", "invoice", "planpick", "import", "style"].includes(h0)) S.view = h0;
 window.addEventListener("hashchange", () => { const h = (location.hash || "").slice(1);
-  if (/^talk-/.test(h) && S.ready) { let sid = ""; try { sid = decodeURIComponent(h.slice(5)); } catch (e) {} if (docs[sid] && docs[sid].kind === "student") { ACT["talk-go"](sid); render(); } return; } if (["today", "new", "sheets", "students", "messages", "money", "invoice", "import", "style"].includes(h) && h !== S.view) { S.view = h; render(); } });
+  if (/^talk-/.test(h) && S.ready) { let sid = ""; try { sid = decodeURIComponent(h.slice(5)); } catch (e) {} if (docs[sid] && docs[sid].kind === "student") { ACT["talk-go"](sid); render(); } return; } if (["today", "new", "sheets", "students", "messages", "money", "invoice", "planpick", "import", "style"].includes(h) && h !== S.view) { S.view = h; render(); } });
 render();
 load();
 })();

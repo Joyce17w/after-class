@@ -59,17 +59,18 @@ const cookie = (r) => r.headers.getSetCookie().map((c) => c.split(";")[0]).join(
   const addB = await p.$('[data-act="class-add"]');
   if (addB) { await addB.click(); await p.waitForTimeout(400); const at = await p.$("select#ac-time");
     ok("adding a class uses the same list", !!at && (await p.$$eval("#ac-time option", (o) => o.length)) >= 96, !!at); }
-  // ---- each coming class has its own remove button, and what it removes can be put back
+  // ---- a coming class can be cancelled or removed from its class page, and put back (it used to be a bin on each row)
   await p.goto(B + "/?t=4"); await p.waitForTimeout(1500);
-  const bins = await p.$$(".ard");
-  ok("each coming class has a remove button", bins.length > 0, bins.length);
-  if (bins.length) { await p.screenshot({ path: require("path").join(require("os").tmpdir(), "coming-up.png") });
-    const key = await bins[0].getAttribute("data-id"), was = JSON.stringify((await (await ctx.request.get(B + "/api/docs")).json()).docs.find((x) => x.id === key.split("|")[0]).data);
-    await bins[0].click(); await p.waitForTimeout(1500);
-    const then = JSON.stringify((await (await ctx.request.get(B + "/api/docs")).json()).docs.find((x) => x.id === key.split("|")[0]).data);
-    ok("one tap takes that class off and saves it", then !== was && !(await p.$(`.ard[data-id="${key}"]`)));
-    const back = await p.$(`[data-act="class-undo"], .ar.off [data-act="class-open"][data-id="${key}"]`);
-    ok("there is a way to put it back", !!back, key); }
+  const rows = await p.$$('.ar.wk [data-act="class-go"]');
+  ok("This week lists the coming classes", rows.length > 0, rows.length);
+  if (rows.length) {
+    const key = await rows[0].getAttribute("data-id"), sid = key.split("|")[0], get = async () => JSON.stringify((await (await ctx.request.get(B + "/api/docs")).json()).docs.find((x) => x.id === sid).data);
+    const was = await get(); await rows[0].click(); await p.waitForTimeout(500);
+    await p.click('.classpage [data-act="class-skip"]'); await p.waitForTimeout(1500);
+    ok("one tap on its page takes that class off and saves it", (await get()) !== was);
+    const back = await p.$('[data-act="class-undo"], #toast button');
+    ok("there is a way to put it back", !!back, key);
+    if (back) { await back.click(); await p.waitForTimeout(1500); ok("and putting it back restores it", JSON.parse(await get()).extras?.length === JSON.parse(was).extras?.length && (JSON.parse(await get()).skips || []).length === (JSON.parse(was).skips || []).length); } }
   ok("no page errors", !errs.length, errs);
   await br.close(); console.log(pass + " passed, " + fail + " failed");
 })().catch((e) => { console.error(e); process.exit(1); });
