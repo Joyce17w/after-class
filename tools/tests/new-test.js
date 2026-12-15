@@ -1,6 +1,6 @@
 const { chromium } = require(process.env.PLAYWRIGHT || "/Users/joyce17w/Development/fusial-signer-reminders/node_modules/playwright-core");
 const { execSync } = require("child_process");
-const B = "http://localhost:4199", H = { Origin: B, "Content-Type": "application/json" };
+const B = "http://localhost:" + (process.env.KEWAI_TEST_PORT || 4199), H = { Origin: B, "Content-Type": "application/json" };
 const sql = (q) => execSync(`psql "${process.env.DATABASE_URL}" -Atqc "${q}"`).toString().trim();      // the database the test server uses, never whichever one psql reaches by default
 let pass = 0, fail = 0; const ok = (n, c, x) => { if (c) pass++; else { fail++; console.log("  FAIL " + n + " -> " + JSON.stringify(x)); } };
 const cookie = (r) => r.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");

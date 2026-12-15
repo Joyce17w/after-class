@@ -1,12 +1,12 @@
 // The Money page with PayPal connected: a PayPal student's class is requested through PayPal, reminded, taken back
 // (cancelled in PayPal), requested again, and marked paid by itself once PayPal says so.
-// Starts its own copy of the app on port 4198 with PAYPAL_FAKE=1 (PayPal answered by the stand-in in api/_paypal.js),
+// Starts its own copy of the app on port 4198 (one below KEWAI_TEST_PORT, if set) with PAYPAL_FAKE=1 (PayPal answered by the stand-in in api/_paypal.js),
 // against the same scratch database as the other tests.
 const { chromium } = require(process.env.PLAYWRIGHT || "/Users/joyce17w/Development/fusial-signer-reminders/node_modules/playwright-core");
 const { spawn, execSync } = require("child_process"), path = require("path"), ROOT = path.join(__dirname, "../..");
-const B = "http://localhost:4198", H = { Origin: B };
+const SIDE = String(Number(process.env.KEWAI_TEST_PORT || 4199) - 1), B = "http://localhost:" + SIDE, H = { Origin: B };
 let pass = 0, fail = 0; const ok = (n, c, x) => { if (c) pass++; else { fail++; console.log("  FAIL " + n + (x !== undefined ? " -> " + JSON.stringify(x) : "")); } };
-const srv = spawn(process.execPath, [path.join(ROOT, "tools/dev.js")], { env: Object.assign({}, process.env, { PORT: "4198", PAYPAL_FAKE: "1", MAIL_FAKE: "1" }), stdio: "ignore" });
+const srv = spawn(process.execPath, [path.join(ROOT, "tools/dev.js")], { env: Object.assign({}, process.env, { PORT: SIDE, PAYPAL_FAKE: "1", MAIL_FAKE: "1" }), stdio: "ignore" });
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 (async () => {
   for (let i = 0; i < 40; i++) { try { if ((await fetch(B + "/")).ok) break; } catch (e) {} await wait(250); }

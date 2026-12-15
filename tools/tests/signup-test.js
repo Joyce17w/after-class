@@ -2,7 +2,7 @@
 // Settings, changes the password, signs out and back in, forgets the password and resets it from the emailed link,
 // and deletes the account. The first tutor's own sign-in (no email, the server password) still works.
 const { chromium } = require(process.env.PLAYWRIGHT || "/Users/joyce17w/dev/fusial/node_modules/playwright-core");
-const B = "http://localhost:4199";
+const B = "http://localhost:" + (process.env.KEWAI_TEST_PORT || 4199);
 let pass = 0, fail = 0; const ok = (name, cond, extra) => { if (cond) pass++; else { fail++; console.log("  FAIL " + name + (extra !== undefined ? " -> " + JSON.stringify(extra).slice(0, 300) : "")); } };
 
 (async () => {

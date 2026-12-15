@@ -1,8 +1,9 @@
 // Drives tools/monkey.js in a phone-sized browser against the scratch server.  node monkey-run.js <who> <steps> <seeds...>
 const { chromium } = require(process.env.PLAYWRIGHT || "/Users/joyce17w/Development/fusial-signer-reminders/node_modules/playwright-core");
 const fs = require("fs"), { execSync } = require("child_process");
-const ROOT = require("path").join(__dirname, "../.."), B = "http://localhost:4199";
+const ROOT = require("path").join(__dirname, "../.."), B = "http://localhost:" + (process.env.KEWAI_TEST_PORT || 4199);
 const env = {}; fs.readFileSync(__dirname + "/../.env.test", "utf8").split("\n").forEach((l) => { const m = /^([A-Z_]+)=(.*)$/.exec(l); if (m) env[m[1]] = m[2]; });
+if (process.env.DATABASE_URL) env.DATABASE_URL = process.env.DATABASE_URL;      // tools/check.sh may point the run at another scratch database
 const monkey = fs.readFileSync(ROOT + "/tools/monkey.js", "utf8");
 const reseed = () => execSync(`python3 ${ROOT}/tools/monkey-seed.py | psql "${env.DATABASE_URL}" -q`, { stdio: "ignore" });
 const [who, steps, ...seeds] = process.argv.slice(2);

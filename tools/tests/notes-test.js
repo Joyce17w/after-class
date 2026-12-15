@@ -1,8 +1,8 @@
 // Class notes are never lost: they are saved as they're typed, per class, and come back after the page is closed (even
 // straight after typing, before the account has them), after opening another class, and after a reload. They go once the
-// sheet is made, or when discarded (with Undo). Runs against the test server on port 4199 (tools/check.sh starts it).
+// sheet is made, or when discarded (with Undo). Runs against the test server on port 4199, or KEWAI_TEST_PORT (tools/check.sh starts it).
 const { chromium } = require(process.env.PLAYWRIGHT || "/Users/joyce17w/Development/fusial-signer-reminders/node_modules/playwright-core");
-const B = "http://localhost:4199", H = { Origin: B };
+const B = "http://localhost:" + (process.env.KEWAI_TEST_PORT || 4199), H = { Origin: B };
 let pass = 0, fail = 0; const ok = (n, c, x) => { if (c) pass++; else { fail++; console.log("  FAIL " + n + (x !== undefined ? " -> " + JSON.stringify(x).slice(0, 400) : "")); } };
 (async () => {
   const br = await chromium.launch(), ctx = await br.newContext({ viewport: { width: 1100, height: 900 } }), errs = [];

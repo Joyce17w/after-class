@@ -1,5 +1,5 @@
 // Attack-and-abuse battery against a local copy. Usage: node battery.js <tutor password>
-const B = "http://localhost:4199", PW = process.argv[2] || process.env.TUTOR_PASSWORD;
+const B = "http://localhost:" + (process.env.KEWAI_TEST_PORT || 4199), PW = process.argv[2] || process.env.TUTOR_PASSWORD;
 let pass = 0, fail = 0; const bad = [];
 const ok = (name, cond, extra) => { if (cond) pass++; else { fail++; bad.push(name + (extra !== undefined ? " -> " + JSON.stringify(extra) : "")); } };
 const jar = () => ({ c: {} });

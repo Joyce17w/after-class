@@ -1,7 +1,7 @@
 // Tutor accounts: signing up and in, and above all that one tutor can never see or touch another tutor's students,
 // sheets, messages, links, calendar or payments. Two new tutors (A and B) and the first tutor each set things up, then
 // every way in is tried from the wrong side.
-const B = "http://localhost:4199", H = { Origin: B, "Content-Type": "application/json" };
+const B = "http://localhost:" + (process.env.KEWAI_TEST_PORT || 4199), H = { Origin: B, "Content-Type": "application/json" };
 let pass = 0, fail = 0; const ok = (name, cond, extra) => { if (cond) pass++; else { fail++; console.log("  FAIL " + name + (extra !== undefined ? " -> " + JSON.stringify(extra).slice(0, 300) : "")); } };
 
 // A tiny browser: keeps its own cookies.
