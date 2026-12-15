@@ -1,6 +1,6 @@
 // The tutor's students, sheets and settings, one row each.
 // GET: everything.  PUT ?id= {data}: save one.  DELETE ?id=: remove one.
-const { db, send, guard, live } = require("./_lib");
+const { db, send, guard, live, studentIdTaken } = require("./_lib");
 const { notify } = require("./_push");
 
 module.exports = async (req, res) => {
@@ -17,6 +17,8 @@ module.exports = async (req, res) => {
     if (req.method === "PUT") {
       const data = req.body && req.body.data;
       if (!data || typeof data !== "object" || Array.isArray(data)) return send(res, 400, { error: "bad_data" });
+      // A student's id is theirs across every tutor (their own records and messages are kept under it).
+      if (data.kind === "student" && await studentIdTaken(pool, me, id)) return send(res, 409, { error: "id_taken" });
       // What the student should hear about: a sheet newly put on their side, or a new reply to something they wrote.
       const tells = (data.kind === "lesson" && data.shared === true && data.prep !== true && data.example !== true && data.studentId) || (data.kind === "student" && data.replies && typeof data.replies === "object");
       const was = tells ? ((await pool.query("select data from docs where owner = $1 and id = $2", [me, id])).rows[0] || {}).data || {} : null;

@@ -64,7 +64,7 @@ module.exports = async (req, res) => {
   try {
     const pool = await db(req);
     if (!(await live(pool, req))) return send(res, 401, { error: "signed_out" });
-    const ready = stripeOn() && !isDemo(req) && !pool.demo;
+    const ready = stripeOn() && !isDemo(req) && !pool.demo && me === "tutor";      // Stripe pays out to the first tutor's account only
     if (req.method === "GET") {
       if (!ready) return send(res, 200, { on: false, paid: {} });
       const { rows } = await pool.query("select id, data from docs where owner = $1 and updated_at > now() - interval '120 days'", [payOwner(me)]);

@@ -3,7 +3,8 @@ const { seedDemo } = require("./_demo");
 const { isDemo, setSpace, demoOn, db, who, setCookie, whichStudent, send, same, ownRequest, isSetUp, ipOf, attempt, live, round, nextRound } = require("./_lib");
 
 module.exports = async (req, res) => {
-  if (req.query && req.query.route === "push") return require("./_tell")(req, res);      // /api/push arrives here (vercel.json): the plan allows twelve functions
+  if (req.query && req.query.route === "push") return require("./_tell")(req, res);
+  if (req.query && req.query.route === "account") return require("./_account")(req, res);      // /api/account: tutors with their own accounts      // /api/push arrives here (vercel.json): the plan allows twelve functions
   if (!ownRequest(req)) return send(res, 403, { error: "forbidden" });
   if (req.method === "GET") {
     let signedIn = !!who(req);
@@ -18,7 +19,7 @@ module.exports = async (req, res) => {
     let pool = await db(req);
     if (req.body && req.body.everywhere === true) {        // "Sign out on every device": needs a live session, and ends them all
       if (!(await live(pool, req))) return send(res, 401, { error: "signed_out" });
-      if (!isDemo(req)) await nextRound(pool);            // the demo is shared by strangers: there it signs out this browser only
+      if (!isDemo(req)) await nextRound(pool, who(req));            // the demo is shared by strangers: there it signs out this browser only
       setCookie(req, res, null); if (!whichStudent(req)) setSpace(req, res, "");
       return send(res, 200, { signedIn: false });
     }

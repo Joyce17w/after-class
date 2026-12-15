@@ -3,7 +3,7 @@
 // POST {rows: [[characters, pinyin, meaning], ...]}  ->  {rows: [{h, p, m}, ...], dropped}
 // The Anthropic key stays on the server. Each student can have a limited number of lines tidied per day,
 // and there is a ceiling for all students together, so the cost to the tutor is bounded whatever anyone does.
-const { db, send, currentStudent, ownRequest, studentOwner } = require("./_lib");
+const { db, send, currentStudent, ownRequest, studentOwner } = require("./_lib"); const { OWNER_OF_1 } = require("./_lib");
 const mod = require("@anthropic-ai/sdk");
 const Anthropic = mod.default || mod;
 
@@ -52,7 +52,7 @@ module.exports = async (req, res) => {
     const all = await spend("sys", "tidy", cost);
     if (all > ALL_DAY) { await refund(); return send(res, 429, { error: "daily_limit" }); }
 
-    const st = await pool.query("select data->>'lang' as lang from docs where owner = 'tutor' and id = $1", [me.id]);
+    const st = await pool.query("select data->>'lang' as lang from docs where owner = " + OWNER_OF_1 + " and id = $1", [me.id]);
     const lang = cell((st.rows[0] && st.rows[0].lang) || "English", 30).replace(/[^\p{L} ]/gu, "") || "English";
     let text = "";
     if (process.env.TIDY_FAKE === "1") {                       // local testing without a key: fills blanks with markers, drops rows starting with 第

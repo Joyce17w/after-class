@@ -27,7 +27,9 @@ module.exports = async (req, res) => {
   try {
     const pool = await db(req);
     if (!(await live(pool, req))) return send(res, 401, { error: "signed_out" });
-    const real = !isDemo(req) && !pool.demo, ready = on() && real, bank = merc.mercuryOn() && real, ppOn = paypal.paypalOn() && real;
+    // Mercury, PayPal and Stripe are connected with the first tutor's own keys, so only that tutor can bill through them.
+    // Other tutors mark payments by hand until they can connect accounts of their own.
+    const mine = me === "tutor", real = !isDemo(req) && !pool.demo, ready = on() && real, bank = merc.mercuryOn() && real && mine, ppOn = paypal.paypalOn() && real && mine, cardOn = stripeOn() && mine;
     if (req.method === "GET") { if (req.query && req.query.check) return send(res, 200, real ? (req.query.check === "paypal" ? await paypal.check() : await merc.check()) : {});
       if (req.query && req.query.paid) { const out = {};
         // One side being unreachable doesn't hide what the other says.
@@ -55,7 +57,7 @@ module.exports = async (req, res) => {
     if (c.charge && !bank) return send(res, 400, { error: "no_mercury" });
     const how = c.charge ? "invoice" : ["paypal", "other", "card", "cash"].indexOf(bill.how) >= 0 ? bill.how : "invoice", remind = !!(req.body && req.body.remind === true);
     if (how === "cash") return send(res, 400, { error: "not_by_email" });
-    if (how === "card" && (!stripeOn() || !usd(st))) return send(res, 400, { error: stripeOn() ? "not_usd" : "no_card" });
+    if (how === "card" && (!cardOn || !usd(st))) return send(res, 400, { error: cardOn ? "not_usd" : "no_card" });
     if (!EMAIL.test(to)) return send(res, 400, { error: "no_email" });
     // An invoiced student gets a Mercury invoice, written and emailed by Mercury, when it is connected. A reminder is still an email from kewai.
     const viaBank = bank && how === "invoice" && !remind;

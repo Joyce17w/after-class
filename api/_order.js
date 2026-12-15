@@ -6,7 +6,7 @@
 // two orders are only ever asked about once, and every student sees the same answer. Each student has a daily allowance,
 // and there is one for all students together, so the cost to the tutor stays small whatever anyone does.
 const crypto = require("crypto");
-const { db, send, currentStudent, ownRequest, studentOwner } = require("./_lib");
+const { db, send, currentStudent, ownRequest, studentOwner } = require("./_lib"); const { OWNER_OF_1 } = require("./_lib");
 const mod = require("@anthropic-ai/sdk");
 const Anthropic = mod.default || mod;
 
@@ -47,7 +47,7 @@ module.exports = async (req, res) => {
 
     // Kept answers first: one question per pair of orders, ever.
     const id = crypto.createHash("sha256").update(sheet + "\n" + theirs).digest("hex").slice(0, 40);
-    const st = await pool.query("select data->>'lang' as lang from docs where owner = 'tutor' and id = $1", [me.id]);
+    const st = await pool.query("select data->>'lang' as lang from docs where owner = " + OWNER_OF_1 + " and id = $1", [me.id]);
     const lang = clean((st.rows[0] && st.rows[0].lang) || "English", 30).replace(/[^\p{L} ]/gu, "") || "English";
     const kept = await pool.query("select data from docs where owner = 'order' and id = $1", [id + ":" + lang]);
     if (kept.rows[0]) return send(res, 200, kept.rows[0].data);
@@ -55,7 +55,7 @@ module.exports = async (req, res) => {
     // The sentence has to be on one of this student's own sheets.
     const own = await pool.query(
       // Compared without spaces or punctuation: the tiles carry neither, and a sentence may have a comma in the middle.
-      "select 1 from docs where owner = 'tutor' and data->>'kind' = 'lesson' and data->>'studentId' = $1 and position($2 in regexp_replace(data::text, $3, '', 'g')) > 0 limit 1",
+      "select 1 from docs where owner = " + OWNER_OF_1 + " and data->>'kind' = 'lesson' and data->>'studentId' = $1 and position($2 in regexp_replace(data::text, $3, '', 'g')) > 0 limit 1",
       [me.id, sheet.replace(new RegExp(LOOSE, "g"), ""), LOOSE]);
     if (!own.rowCount || !CJK.test(sheet)) return send(res, 404, { error: "not_on_a_sheet" });
 

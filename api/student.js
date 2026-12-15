@@ -58,11 +58,14 @@ module.exports = async (req, res) => {
     if (!me || (me.admin && !(await live(pool, req)))) return send(res, 401, { error: "signed_out" });
     const id = me.id;
     // The student must still exist and, for the student, their side must still be switched on.
-    const on = await pool.query("select slug, token from student_links where student_id = $1", [id]);
+    const on = await pool.query("select slug, token, owner from student_links where student_id = $1", [id]);
+    // Whose student this is: a tutor may open only their own students; a student's link says which tutor they belong to.
+    const tutor = me.admin ? me.owner : on.rows[0] ? on.rows[0].owner : null;
+    if (!tutor || (me.admin && on.rows[0] && on.rows[0].owner !== tutor)) return send(res, me.admin ? 404 : 401, { error: "link_off" });
     // Someone else's address on a shared phone: ask for the code instead of showing the wrong student's page.
     const want = String((req.query && req.query.slug) || "");
     if (want && !me.admin && on.rows[0] && on.rows[0].slug !== want) return send(res, 401, { error: "other_student" });
-    const st = await pool.query("select data from docs where owner = 'tutor' and id = $1 and data->>'kind' = 'student'", [id]);
+    const st = await pool.query("select data from docs where owner = $2 and id = $1 and data->>'kind' = 'student'", [id, tutor]);
     if (!st.rows[0]) return send(res, me.admin ? 404 : 401, { error: "link_off" });
     // The student's side must be switched on, and their browser must have come in through the link that is current now.
     if (!me.admin && (!on.rows[0] || !stampOk(req, on.rows[0].token))) { setStudent(req, res, null); return send(res, 401, { error: "link_off" }); }
@@ -70,10 +73,10 @@ module.exports = async (req, res) => {
 
     if (req.method === "GET") {
       const s = st.rows[0].data;
-      const set = await pool.query("select data from docs where owner = 'tutor' and id = 'settings'");
+      const set = await pool.query("select data from docs where owner = $1 and id = 'settings'", [tutor]);
       const t = (set.rows[0] && set.rows[0].data) || {};
       const ls = await pool.query(
-        "select id, data from docs where owner = 'tutor' and data->>'kind' = 'lesson' and data->>'studentId' = $1 and coalesce(data->>'prep', '') <> 'true' and coalesce(data->>'example', '') <> 'true'", [id]);
+        "select id, data from docs where owner = $2 and data->>'kind' = 'lesson' and data->>'studentId' = $1 and coalesce(data->>'prep', '') <> 'true' and coalesce(data->>'example', '') <> 'true'", [id, tutor]);
       const own = await pool.query("select id, data, (extract(epoch from updated_at) * 1000)::bigint as ver from docs where owner = $1 and id = any($2)", [owner, KNOWN]);
       const mine = Object.create(null), ver = Object.create(null);
       own.rows.forEach((r) => { mine[r.id] = r.data; ver[r.id] = Number(r.ver); });
@@ -108,13 +111,13 @@ module.exports = async (req, res) => {
       if (doc === "talk") {
         if (me.admin) return send(res, 403, { error: "tutor" });
         const text = talk.clean(req.body && req.body.text, talk.MAX); if (!text) return send(res, 400, { error: "empty" });
-        const set = await pool.query("select data from docs where owner = 'tutor' and id = 'settings'");
-        const got = await talk.fromThem(pool, id, st.rows[0].data, (set.rows[0] && set.rows[0].data) || {}, text);
+        const set = await pool.query("select data from docs where owner = $1 and id = 'settings'", [tutor]);
+        const got = await talk.fromThem(pool, id, st.rows[0].data, (set.rows[0] && set.rows[0].data) || {}, text, tutor);
         return got.error ? send(res, 429, { error: got.error }) : send(res, 200, { ok: true, item: got.item });
       }
       if (doc === "share" && me.admin) {
-        const r = await pool.query("update docs set data = jsonb_set(data, '{shared}', $3::jsonb), updated_at = now() where owner = 'tutor' and id = $1 and data->>'kind' = 'lesson' and data->>'studentId' = $2",
-          [String((data && data.id) || ""), id, data && data.shared ? "true" : "false"]);
+        const r = await pool.query("update docs set data = jsonb_set(data, '{shared}', $3::jsonb), updated_at = now() where owner = $4 and id = $1 and data->>'kind' = 'lesson' and data->>'studentId' = $2",
+          [String((data && data.id) || ""), id, data && data.shared ? "true" : "false", tutor]);
         if (r.rowCount && data && data.shared) await notify(pool, "s:" + id, "New from your tutor", "Your review sheet is ready.");
         return send(res, r.rowCount ? 200 : 404, { ok: !!r.rowCount });
       }
@@ -134,7 +137,7 @@ module.exports = async (req, res) => {
       if (Buffer.byteLength(text) > LIMIT[doc]) return send(res, 413, { error: "too_big" });
       const w = await pool.query("insert into docs (owner, id, data) values ($1, $2, $3) on conflict (owner, id) do update set data = excluded.data, updated_at = now() returning (extract(epoch from updated_at) * 1000)::bigint as ver", [owner, doc, text]);
       if (doc === "notes" && !me.admin) { const had = new Set((((cur.rows[0] || {}).data || {}).items || []).map((x) => x && x.id)), fresh = (shaped.items || []).filter((x) => x && !had.has(x.id));
-        if (fresh.length) await notify(pool, "tutor", String(st.rows[0].data.name || "A student").slice(0, 40), fresh[0].kind === "q" ? "Sent you a question." : "Sent you their answer."); }
+        if (fresh.length) await notify(pool, tutor, String(st.rows[0].data.name || "A student").slice(0, 40), fresh[0].kind === "q" ? "Sent you a question." : "Sent you their answer."); }
       return send(res, 200, { ok: true, ver: Number(w.rows[0].ver) });
     }
     return send(res, 405, { error: "method" });
