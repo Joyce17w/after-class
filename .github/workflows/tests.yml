@@ -1,0 +1,75 @@
+# Runs the whole test suite (tools/check.sh) on every pull request, and on main after a merge.
+# Everything is a stand-in: a throwaway Postgres, made-up passwords, and the fake Mercury, PayPal, mail and AI
+# that check.sh switches on. No real keys are needed or used.
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: kewai
+          POSTGRES_PASSWORD: kewai
+          POSTGRES_DB: kewai_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U kewai"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+
+      - name: Install the app's packages
+        run: npm ci
+
+      - name: Install a browser for the page tests
+        run: |
+          npm install --no-save playwright-core@1.63.0
+          npx playwright-core install --with-deps chromium
+
+      - name: Install the Postgres and lsof tools the tests use
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client lsof
+
+      - name: Make tools/.env.test with made-up secrets
+        run: |
+          {
+            echo "DATABASE_URL=postgres://kewai:kewai@localhost:5432/kewai_test"
+            echo "SESSION_SECRET=$(openssl rand -hex 32)"
+            echo "TUTOR_PASSWORD=$(openssl rand -hex 12)"
+            echo "DEMO_PASSWORD=$(openssl rand -hex 12)"
+            echo "PLAYWRIGHT=$GITHUB_WORKSPACE/node_modules/playwright-core"
+          } > tools/.env.test
+
+      - name: Run every test
+        run: sh tools/check.sh
+
+      - name: Keep the screenshots if something failed
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-screenshots
+          path: /tmp/*.png
+          if-no-files-found: ignore
+          retention-days: 7
