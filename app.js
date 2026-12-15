@@ -1050,7 +1050,7 @@ function billForm(c){
   // kewai can email the request itself when the server is set up for it, the student has an email, and replies have somewhere to go.
   const card = how === "card", cardOk = card && S.card && cardUsd();
   const ppOk = ppFor(c.s), byMail = S.mail && (how === "paypal" || how === "other" || cardOk), canMail = ppOk || (byMail && !!email && !!String(settings().replyTo || "").trim());
-  return `<div class="addc">${how === "invoice" || ((how === "paypal" || byMail) && email) ? line("Send to", email || "No email yet", !!email) : ""}${line("Amount", money(amt), how !== "cash")}${how === "cash" ? "" : line("For", billLine(c), true)}${pp && !ppOk ? line("Link", "https://paypal.me/" + pp + "/" + amt, true) : ""}
+  return `<div class="addc">${how === "invoice" || ((how === "paypal" || byMail) && email) ? line("Send to", email || "No email yet", !!email) : ""}${how === "invoice" && S.merc ? `<label class="f">Name on the invoice<input id="bf-name" data-bill="name" data-sid="${c.s.id}" value="${esc(b.name || "")}" placeholder="${esc(c.s.name)}" maxlength="200" autocomplete="off"></label>` : ""}${line("Amount", money(amt), how !== "cash")}${how === "cash" ? "" : line("For", billLine(c), true)}${pp && !ppOk ? line("Link", "https://paypal.me/" + pp + "/" + amt, true) : ""}
     ${how === "invoice" && !email ? `<label class="f">${esc(c.s.name)}'s email, for the invoice<input type="email" data-bill="email" data-sid="${c.s.id}" placeholder="name@example.com" autocomplete="off" autocapitalize="off"></label>` : ""}
     ${how === "invoice" && !u && !S.merc ? `<p class="hint">Add the address of your invoicing page in Settings, and a button here opens it.</p>` : ""}
     ${byMail && !canMail ? `<p class="hint">To have kewai email this for you: ${email ? "" : "add " + esc(c.s.name) + "'s email on their page"}${email || String(settings().replyTo || "").trim() ? "" : ", and "}${String(settings().replyTo || "").trim() ? "" : "add your own email in Settings, so replies reach you"}.</p>` : ""}
@@ -2239,7 +2239,7 @@ document.addEventListener("input", ev => {
     const f = el.getAttribute("data-f"); x[f] = f === "day" || f === "mins" || f === "every" ? +el.value : f === "place" ? el.value.slice(0, 300) : el.value; if (f === "day" || (f === "every" && !okDay(x.since))) x.since = today(); if (f === "where") { const was = x.place || ""; x.place = x.alt || ""; x.alt = was; } save(s.id); noteZone();
     if (f === "where") render(); return; }
   if (el.hasAttribute("data-bill")) { const s = docs[el.getAttribute("data-sid")]; if (!s || s.example) return;
-    const f = el.getAttribute("data-bill"), b = s.bill = Object.assign({}, billOf(s)); if (S.view === "student") S.billEdit = s.id;
+    const f = el.getAttribute("data-bill"), b = s.bill = Object.assign({}, billOf(s)); if (S.view === "student" && el.id !== "bf-name") S.billEdit = s.id;
     if (f === "email") b.email = el.value.trim().slice(0, 200); else if (f === "name") b.name = el.value.replace(/\s+/g, " ").slice(0, 200); else if (f === "rate") b.rate = el.value.replace(/[^0-9.,]/g, "").slice(0, 10); else if (f === "per") b.per = el.value === "hour" ? "hour" : "class"; else if (f === "how") b.how = own(HOWS, el.value) ? el.value : "invoice";
     if (!b.since && rateOf(s)) b.since = today();
     save(s.id); if (f === "per" || f === "how") render(); return; }
