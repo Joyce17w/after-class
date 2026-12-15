@@ -1,0 +1,150 @@
+/* kewai design system. Shared by the tutor app, the student page and the small pages.
+   Editorial and quiet: white space, big Cal Sans headlines, ink for text, orange only where something
+   can be done or needs attention. Playful where hands touch it: round shapes, buttons that press down,
+   motion that springs (ui-motion.js). Page files keep their own layout; the look comes from here. */
+
+@font-face{font-family:"Cal Sans Text UI";src:url("fonts/CalSansTextUI.woff2") format("woff2");font-weight:400 700;font-style:normal;font-display:swap}
+@font-face{font-family:"Cal Sans";src:url("fonts/CalSansVF.woff2") format("woff2");font-weight:100 900;font-style:normal;font-display:swap}
+
+:root{
+  /* type */
+  --ui:"Cal Sans Text UI","Cal Sans",-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","PingFang TC","Microsoft YaHei",sans-serif;
+  --display:"Cal Sans","Cal Sans Text UI",-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  --hanzi:"Noto Serif SC","Songti SC","SimSun",serif;
+  --kai:"Kaiti SC","Kaiti TC","STKaiti","KaiTi","BiauKai","DFKai-SB","Songti SC","SimSun",serif;
+
+  /* colour: light */
+  --bg:#FFFFFF; --surface:#FFFFFF; --raised:#FFFFFF; --sunk:#F6F6F4;
+  --ink:#111110; --ink-2:#3A3A37; --muted:#6E6E69; --faint:#A3A39D;
+  --line:#ECECE8; --line-2:#DEDED9; --soft:#F4F4F1; --hover:#EFEFEB;
+  --accent:var(--acc,#F2651C);
+  --accent-deep:color-mix(in oklab,var(--accent) 78%,#000);
+  --accent-ink:color-mix(in oklab,var(--accent) 88%,#000);
+  --accent-soft:color-mix(in oklab,var(--accent) 10%,var(--bg));
+  --accent-line:color-mix(in oklab,var(--accent) 30%,var(--bg));
+  --on-accent:#FFFFFF;
+  --ok:#23845A; --ok-soft:#E6F4EC; --bad:#D4382C; --bad-soft:#FCEBE8;
+
+  /* shape */
+  --r-xs:8px; --r-sm:10px; --r-md:14px; --r-lg:18px; --r-xl:24px; --r-pill:999px;
+
+  /* depth: a contact shadow and an ambient one, never a hard border on raised things */
+  --hair:0 0 0 1px rgba(17,17,16,.06);
+  --sh-1:0 1px 2px rgba(17,17,16,.05),0 0 0 1px rgba(17,17,16,.05);
+  --sh-2:0 1px 2px rgba(17,17,16,.04),0 8px 24px -10px rgba(17,17,16,.14),0 0 0 1px rgba(17,17,16,.05);
+  --sh-3:0 2px 6px rgba(17,17,16,.06),0 24px 56px -18px rgba(17,17,16,.28),0 0 0 1px rgba(17,17,16,.06);
+  --ring:0 0 0 3px color-mix(in oklab,var(--accent) 26%,transparent);
+
+  /* motion (CSS side; the springs live in ui-motion.js) */
+  --ease:cubic-bezier(.2,.8,.2,1); --ease-in:cubic-bezier(.4,0,1,1);
+  --t-1:120ms; --t-2:200ms; --t-3:320ms;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]):not([data-light]){
+  --bg:#0E0E0D; --surface:#161615; --raised:#1C1C1A; --sunk:#121211;
+  --ink:#F2F2EF; --ink-2:#D2D2CD; --muted:#9A9A94; --faint:#66665F;
+  --line:#262624; --line-2:#33332F; --soft:#1E1E1C; --hover:#242422;
+  --accent-ink:color-mix(in oklab,var(--accent) 70%,#fff);
+  --accent-soft:color-mix(in oklab,var(--accent) 16%,var(--bg));
+  --accent-line:color-mix(in oklab,var(--accent) 40%,var(--bg));
+  --ok:#4FC28A; --ok-soft:#14271D; --bad:#F07264; --bad-soft:#2C1714;
+  --hair:0 0 0 1px rgba(255,255,255,.06);
+  --sh-1:0 1px 2px rgba(0,0,0,.4),0 0 0 1px rgba(255,255,255,.06);
+  --sh-2:0 1px 2px rgba(0,0,0,.4),0 10px 28px -12px rgba(0,0,0,.7),0 0 0 1px rgba(255,255,255,.06);
+  --sh-3:0 2px 6px rgba(0,0,0,.5),0 24px 56px -18px rgba(0,0,0,.85),0 0 0 1px rgba(255,255,255,.08);
+  color-scheme:dark}}
+:root[data-theme="dark"]:not([data-light]){
+  --bg:#0E0E0D; --surface:#161615; --raised:#1C1C1A; --sunk:#121211;
+  --ink:#F2F2EF; --ink-2:#D2D2CD; --muted:#9A9A94; --faint:#66665F;
+  --line:#262624; --line-2:#33332F; --soft:#1E1E1C; --hover:#242422;
+  --accent-ink:color-mix(in oklab,var(--accent) 70%,#fff);
+  --accent-soft:color-mix(in oklab,var(--accent) 16%,var(--bg));
+  --accent-line:color-mix(in oklab,var(--accent) 40%,var(--bg));
+  --ok:#4FC28A; --ok-soft:#14271D; --bad:#F07264; --bad-soft:#2C1714;
+  --hair:0 0 0 1px rgba(255,255,255,.06);
+  --sh-1:0 1px 2px rgba(0,0,0,.4),0 0 0 1px rgba(255,255,255,.06);
+  --sh-2:0 1px 2px rgba(0,0,0,.4),0 10px 28px -12px rgba(0,0,0,.7),0 0 0 1px rgba(255,255,255,.06);
+  --sh-3:0 2px 6px rgba(0,0,0,.5),0 24px 56px -18px rgba(0,0,0,.85),0 0 0 1px rgba(255,255,255,.08);
+  color-scheme:dark}
+/* A page that is always light (the student's page) carries data-light and never takes the dark tokens. */
+/* Ink is a near-black accent; on dark it must turn light or it disappears. */
+@media (prefers-color-scheme:dark){:root[data-accent="ink"]:not([data-theme="light"]):not([data-light]){--accent:#ECEAE4;--on-accent:#111110;--accent-deep:#9F9C95}}
+:root[data-accent="ink"][data-theme="dark"]:not([data-light]){--accent:#ECEAE4;--on-accent:#111110;--accent-deep:#9F9C95}
+
+/* The deep colours (indigo, pine, plum, lacquer) sink into a dark page; there they are lifted toward white. */
+@media (prefers-color-scheme:dark){:root:is([data-accent="indigo"],[data-accent="pine"],[data-accent="plum"],[data-accent="lacquer"]):not([data-theme="light"]):not([data-light]){--accent:color-mix(in oklab,var(--acc) 80%,#fff);--accent-deep:var(--acc)}}
+:root:is([data-accent="indigo"],[data-accent="pine"],[data-accent="plum"],[data-accent="lacquer"])[data-theme="dark"]:not([data-light]){--accent:color-mix(in oklab,var(--acc) 80%,#fff);--accent-deep:var(--acc)}
+
+/* base */
+*,*::before,*::after{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 var(--ui);letter-spacing:-.005em;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;font-optical-sizing:auto;text-rendering:optimizeLegibility}
+button,input,select,textarea{font:inherit;color:inherit;letter-spacing:inherit}
+button{cursor:pointer;-webkit-tap-highlight-color:transparent}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+::selection{background:color-mix(in oklab,var(--accent) 24%,transparent)}
+.display,h1{font-family:var(--display);font-optical-sizing:auto;font-weight:600;letter-spacing:-.025em}
+
+/* buttons: one shape, three weights. Primary is chunky and presses down; the rest are quiet fills. */
+.btn{position:relative;display:inline-flex;gap:7px;align-items:center;justify-content:center;white-space:nowrap;text-decoration:none;
+  min-height:38px;padding:0 15px;border-radius:var(--r-md);border:0;background:var(--soft);color:var(--ink);font-weight:550;font-size:14px;
+  box-shadow:inset 0 0 0 1px var(--line);transition:background var(--t-1) var(--ease),box-shadow var(--t-1) var(--ease),transform var(--t-1) var(--ease),color var(--t-1)}
+.btn:hover{background:var(--hover)}
+.btn:active{transform:scale(.97)}
+.btn[disabled],.btn:disabled{opacity:.45;cursor:default;transform:none}
+.btn.primary,.btn.go{background:var(--accent);color:var(--on-accent);font-weight:600;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 3px 0 var(--accent-deep),0 6px 14px -6px color-mix(in oklab,var(--accent) 70%,transparent);
+  transform:translateY(-1px)}
+.btn.primary:hover,.btn.go:hover{background:color-mix(in oklab,var(--accent) 92%,#fff)}
+.btn.primary:active,.btn.go:active{transform:translateY(2px);box-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 0 0 var(--accent-deep),0 2px 6px -4px color-mix(in oklab,var(--accent) 70%,transparent)}
+/* inside a list, many primaries in a row would shout: there they are a tint, and the chunky one is kept for the page's own action */
+.btn.sm.primary{background:var(--accent-soft);color:var(--accent-ink);box-shadow:inset 0 0 0 1px var(--accent-line);transform:none}
+.btn.sm.primary:hover{background:color-mix(in oklab,var(--accent) 16%,var(--bg))}
+.btn.sm.primary:active{transform:scale(.97);box-shadow:inset 0 0 0 1px var(--accent-line)}
+.btn.ok{background:var(--ok);color:#fff;box-shadow:inset 0 1px 0 rgba(255,255,255,.2),0 3px 0 color-mix(in oklab,var(--ok) 75%,#000);transform:translateY(-1px)}
+.btn.ok:active{transform:translateY(2px);box-shadow:none}
+.btn.quiet,.btn.plain{background:transparent;box-shadow:none;color:var(--muted)}
+.btn.quiet:hover,.btn.plain:hover{background:var(--soft);color:var(--ink)}
+.btn.danger,.btn.warn{color:var(--bad)}
+.btn.danger{background:var(--bad-soft);box-shadow:none}
+.btn.sm{min-height:32px;padding:0 12px;font-size:13px;border-radius:var(--r-sm)}
+.btn.big{min-height:46px;padding:0 22px;font-size:15.5px;border-radius:var(--r-lg)}
+a.btn{color:var(--ink)} a.btn.primary,a.btn.go,a.btn.ok{color:var(--on-accent)}
+
+/* chips: round, quiet until chosen, then they take the accent */
+.pick{display:inline-flex;align-items:center;gap:6px;min-height:30px;padding:0 13px;border-radius:var(--r-pill);border:0;background:var(--soft);color:var(--ink-2);
+  font-size:13px;font-weight:500;box-shadow:inset 0 0 0 1px var(--line);transition:background var(--t-1),color var(--t-1),box-shadow var(--t-1),transform var(--t-1) var(--ease)}
+.pick:hover{background:var(--hover);color:var(--ink)}
+.pick:active{transform:scale(.95)}
+.pick[aria-pressed="true"]{background:var(--ink);color:var(--bg);box-shadow:none}
+
+/* segmented control: the chosen option sits on a raised thumb (ui-motion.js slides it) */
+.seg{display:inline-flex;gap:2px;padding:3px;border-radius:var(--r-md);background:var(--soft);box-shadow:inset 0 0 0 1px var(--line)}
+.seg button{border:0;background:transparent;border-radius:calc(var(--r-md) - 3px);min-height:28px;padding:0 12px;font-size:13px;font-weight:500;color:var(--muted);transition:color var(--t-1)}
+.seg button:hover{color:var(--ink)}
+.seg button[aria-pressed="true"]{background:var(--raised);color:var(--ink);font-weight:600;box-shadow:var(--sh-1)}
+
+/* fields: a soft fill, the accent ring on focus */
+input,select,textarea{width:100%;min-width:0;background:var(--surface);color:var(--ink);border:0;border-radius:var(--r-sm);padding:9px 12px;font-size:14px;
+  box-shadow:inset 0 0 0 1px var(--line-2);transition:box-shadow var(--t-1) var(--ease),background var(--t-1)}
+input:hover,select:hover,textarea:hover{box-shadow:inset 0 0 0 1px color-mix(in oklab,var(--ink) 28%,transparent)}
+input:focus,select:focus,textarea:focus{outline:none;box-shadow:inset 0 0 0 1.5px var(--accent),var(--ring)}
+input[type=checkbox],input[type=radio]{width:auto;box-shadow:none;accent-color:var(--accent)}
+input::placeholder,textarea::placeholder{color:var(--faint)}
+textarea{resize:vertical;line-height:1.55}
+select{appearance:none;-webkit-appearance:none;padding-right:30px;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23888' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat:no-repeat;background-position:right 11px center}
+
+/* small things */
+kbd{font:600 10.5px/1 var(--ui);color:var(--muted);background:var(--surface);border-radius:6px;padding:3px 6px;box-shadow:inset 0 0 0 1px var(--line-2),0 1px 0 var(--line-2)}
+.tag{display:inline-flex;align-items:center;font-size:11.5px;font-weight:550;padding:2px 8px;border-radius:var(--r-pill);background:var(--soft);color:var(--muted);white-space:nowrap}
+.tag.pen{background:var(--accent-soft);color:var(--accent-ink)}
+.skel{border-radius:var(--r-sm);background:linear-gradient(90deg,var(--soft) 0%,var(--hover) 40%,var(--soft) 80%) 0 0/300% 100%;animation:shimmer 1.4s linear infinite}
+@keyframes shimmer{to{background-position:-300% 0}}
+
+/* toast: a floating pill */
+#toast{position:fixed;left:0;right:0;margin-inline:auto;width:max-content;bottom:calc(env(safe-area-inset-bottom,0px) + 22px);z-index:60;max-width:min(92vw,520px);
+  background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:var(--r-pill);font-size:13.5px;font-weight:500;box-shadow:var(--sh-3);cursor:pointer}
+#toast button{border:0;background:color-mix(in oklab,var(--bg) 16%,transparent);color:inherit;font:inherit;font-weight:650;padding:5px 12px;border-radius:var(--r-pill);text-decoration:none;min-height:28px}
+
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:0s!important;animation-duration:0s!important;animation-iteration-count:1!important}}

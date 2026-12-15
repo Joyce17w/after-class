@@ -9,6 +9,8 @@ const srv = http.createServer((req, res) => { let raw = ""; req.on("data", (d) =
   if (bank.mode === "hang") return;                                           // never answers
   if (req.headers.authorization !== "Bearer secret-token:" + "k".repeat(30)) return out(401, { message: "No matching token found" });
   if (req.method === "GET" && url === "/accounts") return out(200, { accounts: bank.accounts });
+  if (req.method === "GET" && url.indexOf("/ar/customers") === 0) return out(200, { customers: bank.known || [], page: {} });
+  if (req.method === "POST" && url === "/ar/customers" && (bank.known || []).some((x) => x.name === body.name && x.email === body.email && !x.deletedAt)) return out(400, { errors: { message: "A customer with this email and name already exists for this organization." } });
   if (req.method === "POST" && url === "/ar/customers") return bank.mode === "nocust" ? out(403, { errors: { message: "scope" } }) : out(200, { id: "c" + (++bank.customers), name: body.name, email: body.email });
   if (req.method === "POST" && url.indexOf("/ar/customers/") === 0) return bank.mode === "pending" ? out(400, { errors: { message: "Customer has invoices with pending payments" } }) : out(200, { id: url.split("/")[3], name: body.name, email: body.email });
   if (req.method === "POST" && url === "/ar/invoices") { if (bank.mode === "nocard" && body.creditCardEnabled) return out(400, { errors: { message: "Stripe account is not connected" } });
@@ -71,6 +73,16 @@ const rows = new Map(), pool = { query: async (sql, a) => {
   const other = await M.invoice(pool, me, c({ amount: 40 }), "ana@example.com", "2026-12-06").catch((x) => x);
   ok("the same class at a different amount is a different invoice", other && other.number && other.number !== one.number, other);
   ok("another tutor's invoice for the same class has its own number", (await M.invoice(pool, "tutor2", c(), "ana@example.com", "2026-12-06")).number !== one.number);
+
+  // ---- a customer Mercury already has under this name and email (made by hand, or by an earlier try) is used, not refused
+  bank.known = [{ id: "gone", name: "Evelyn Park", email: "mum@example.com", deletedAt: "2026-01-01T00:00:00Z" }, { id: "other", name: "Evelyn Park", email: "else@example.com" }, { id: "cEve", name: "Evelyn Park", email: "mum@example.com" }];
+  const ev = await M.invoice(pool, me, c({ sid: "s4", key: "2026-12-14|e", s: { name: "Evelyn" }, bill: { name: "Evelyn Park" } }), "mum@example.com", "2026-12-14").catch((x) => x);
+  const evPost = bank.calls.filter((x) => x.m === "POST" && x.url === "/ar/invoices").pop();
+  ok("Mercury already has the customer: kewai uses that one and the invoice goes out", ev && ev.number && evPost.body.customerId === "cEve", ev && (ev.message || ev));
+  bank.known = [{ id: "nope", name: "Someone Else", email: "mum@example.com" }];
+  const ev2 = await M.invoice(pool, me, c({ sid: "s3", key: "2026-12-14|f", s: { name: "Evelyn" }, bill: { name: "Evelyn Park" } }), "mum@example.com", "2026-12-14").catch((x) => x);
+  ok("a different person at the same email is never used in its place", ev2 && ev2.number && bank.calls.filter((x) => x.m === "POST" && x.url === "/ar/invoices").pop().body.customerId !== "nope", ev2 && (ev2.message || ev2));
+  bank.known = []; for (const k of [...rows.keys()]) if (/\ns[34]\|/.test(k)) rows.delete(k);
 
   // ---- Undo: cancelling the invoice in Mercury
   const u = await M.invoice(pool, me, c({ sid: "s9", key: "2026-12-09|u" }), "eve@example.com", "2026-12-09"), uInv = () => bank.invoices.find((i) => i.id === u.id);

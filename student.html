@@ -1,28 +1,29 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-light>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex">
 <meta name="referrer" content="no-referrer">
-<meta name="theme-color" content="#FBF7EE">
+<meta name="theme-color" content="#FFFFFF">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="kewai">
 <link rel="apple-touch-icon" href="icons/icon-180.png?v=4">
 <link rel="icon" href="icons/icon-192.png?v=4">
 <script src="accent.js"></script>
 <title>kewai 课外</title>
+<link rel="preload" href="fonts/CalSansTextUI.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="ui.css">
 <style>
-:root{--paper:#FBF7EE;--surface:#FFFDF8;--ink:#1A1915;--mut:#6B665B;--line:#E4DCCB;--red:#DC4733;--green:#1B7560;--soft:#F3EDDF;
-  --kai:"Kaiti SC","Kaiti TC","STKaiti","KaiTi","BiauKai","DFKai-SB","Songti SC","SimSun",serif}
-:root[data-accent]{--red:var(--acc)}
+/* The student's page. Tokens and controls come from ui.css (always light here: data-light on <html>).
+   The page's older names are aliases, so inline styles in student.js still resolve. */
+:root{--paper:var(--bg);--mut:var(--muted);--red:var(--accent-ink);--green:var(--ok)}
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%;touch-action:manipulation}      /* a double tap never zooms the page; pinching still does */
-body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 "Avenir Next","Segoe UI","Helvetica Neue",Arial,"PingFang SC","PingFang TC","Microsoft YaHei",sans-serif}
+body{margin:0;font-size:16px}
 h1,h2,p{margin:0}
 button,input,textarea,select{font:inherit;color:inherit}
 button{cursor:pointer}
-:focus-visible{outline:3px solid var(--green);outline-offset:2px}
 .zh{font-family:var(--kai)}
 #app{max-width:680px;margin:0 auto;padding:calc(22px + env(safe-area-inset-top,0px)) 18px calc(96px + env(safe-area-inset-bottom))}
 .admin:not([hidden])~#app{padding-top:22px}
@@ -44,16 +45,8 @@ h2{font-size:17px;font-weight:600}
 .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 #ai h3{font-size:15px;margin:8px 0 0;font-weight:650}#ai .addr{font:14px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:8px 10px;overflow-wrap:anywhere;user-select:all;-webkit-user-select:all;min-width:0}#ai .addr.key{display:block}#ai .note:first-of-type{margin-top:4px}
 .grow{flex:1}
-.btn{border:1.5px solid var(--ink);background:var(--surface);border-radius:10px;padding:10px 16px;font-weight:600;min-height:44px}
-.btn.go{background:var(--red);border-color:var(--red);color:#fff}
-.btn.ok{background:var(--green);border-color:var(--green);color:#fff}
-.btn.plain{border-color:var(--line);font-weight:500}
-.seg{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.seg>span{flex:1 1 100%;font-weight:600}
-.seg button{border:1.5px solid var(--line);background:var(--surface);border-radius:999px;padding:8px 14px;min-height:40px;font-weight:500}
-.seg button[aria-pressed="true"]{border-color:var(--ink);background:var(--ink);color:var(--surface)}
-a.btn{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;color:var(--ink)}
-a.btn.go,a.btn.ok{color:#fff}
-.btn:disabled{opacity:.5}
+.btn{min-height:46px;padding:0 18px;font-size:15.5px}
+.seg button{min-height:40px;padding:0 14px;font-size:14.5px}
 .mut{color:var(--mut)}
 .small{font-size:14px}
 .pre{white-space:pre-line}
@@ -88,9 +81,6 @@ a.btn.go,a.btn.ok{color:#fff}
 .kswitch{flex:none;width:52px;height:32px;border-radius:99px;border:0;padding:0;background:var(--line);position:relative;transition:background .15s}
 .kswitch::after{content:"";position:absolute;top:3px;left:3px;width:26px;height:26px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(26,25,21,.3);transition:transform .15s}
 .kswitch[aria-checked="true"]{background:var(--green)}.kswitch[aria-checked="true"]::after{transform:translateX(20px)}
-.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
-.seg button{border:0;background:var(--surface);padding:8px 12px;font-size:14px;min-height:40px}
-.seg button[aria-pressed="true"]{background:var(--ink);color:#fff}
 /* dashboard */
 .week{display:flex;gap:6px}
 .week span{flex:1;display:flex;flex-direction:column;align-items:center;gap:6px;font-size:12.5px;color:var(--mut)}
@@ -196,6 +186,7 @@ a.btn.go,a.btn.ok{color:#fff}
 @media (prefers-reduced-motion:reduce){.fc.open,.fb{animation:none}}
 .reply{margin-top:6px;padding:8px 12px;border-left:3px solid var(--red);background:var(--soft);border-radius:0 8px 8px 0;white-space:pre-line;overflow-wrap:anywhere}
 .box.said{border-color:var(--ink)}
+#talk .fold{display:flex;align-items:center;gap:10px;width:100%;border:0;background:none;padding:0;text-align:left;cursor:pointer;min-height:44px}#talk .fold .grow{display:flex;flex-direction:column;gap:2px;min-width:0}#talk .fold .small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .talk{display:flex;flex-direction:column;gap:8px;margin:8px 0 12px;max-height:55vh;overflow-y:auto}
 .tm{display:flex;flex-direction:column;max-width:88%}
 .tm.me{align-self:flex-end;align-items:flex-end}
@@ -216,10 +207,9 @@ a.btn.go,a.btn.ok{color:#fff}
 .drop.over{border-color:var(--ink);background:var(--soft)}
 /* forms */
 label.f{display:flex;flex-direction:column;gap:4px;font-size:14px;color:var(--mut);flex:1 1 140px}
-input,textarea,select{border:1.5px solid var(--line);border-radius:10px;padding:10px 12px;background:#fff;color:var(--ink);font-size:16px;width:100%}
+input,textarea,select{font-size:16px;padding:11px 13px;border-radius:var(--r-md)}
 input.zh{font-size:20px}
-select{appearance:none;-webkit-appearance:none;padding-right:44px;min-height:46px;cursor:pointer;text-overflow:ellipsis;
-  background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%231A1915' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6.5l4 4 4-4'/%3E%3C/svg%3E") no-repeat right 16px center/16px}
+select{min-height:46px;padding-right:40px;text-overflow:ellipsis}
 .words{display:flex;flex-direction:column}
 .word{display:flex;gap:12px;align-items:baseline;border-top:1px solid var(--line);padding:10px 0}
 .word .h{font:400 24px/1.2 var(--kai);min-width:72px}
@@ -235,13 +225,62 @@ nav button{border:0;background:none;padding:8px 4px 9px;display:flex;flex-direct
 nav button .zh{font-size:21px;line-height:1.2;color:var(--ink)}
 nav button[aria-current="page"]{color:var(--red);font-weight:600}
 nav button[aria-current="page"] .zh{color:var(--red)}
-#toast{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:#fff;border-radius:10px;padding:10px 16px;font-size:14.5px;z-index:30;max-width:calc(100% - 32px)}
-#toast:not([hidden]):has(button){display:flex;gap:14px;align-items:center}
-#toast button{border:0;background:none;color:#fff;font-weight:700;text-decoration:underline;text-underline-offset:3px;padding:6px 2px;min-height:32px}
+#toast{bottom:calc(84px + env(safe-area-inset-bottom))}
+#toast:not([hidden]):has(button){display:flex;gap:12px;align-items:center;padding-right:8px}
 .box h2,.opt,.word .grow,.note p,.tile b{overflow-wrap:anywhere;min-width:0}
 .view-img{position:fixed;inset:0;background:rgba(20,20,18,.8);display:grid;place-items:center;padding:16px;z-index:40}
 .view-img img{max-width:100%;max-height:100%;border-radius:8px}
 @media (prefers-reduced-motion:reduce){.meter i{transition:none}}
+/* ---------- kewai system: the student's surfaces ----------
+   Quiet white page and big type; the things you tap are chunky and press down, like the app's buttons. */
+.brand{font-size:12px;font-weight:650;letter-spacing:.06em;text-transform:uppercase;color:var(--accent-ink)}
+h1{font-size:32px;line-height:1.1}
+h1 .zh{font-weight:400;font-family:var(--kai)}
+h2{font:600 18px/1.25 var(--display);letter-spacing:-.015em}
+.big,.fig b,.hero .big{font-family:var(--display);letter-spacing:-.03em}
+.box{border:0;border-radius:var(--r-xl);padding:20px;background:var(--raised);box-shadow:var(--sh-2)}
+.box.due{box-shadow:0 0 0 2px var(--accent),0 5px 0 var(--accent-deep),0 18px 40px -22px color-mix(in oklab,var(--accent) 60%,transparent)}
+.box.said{box-shadow:0 0 0 1.5px var(--accent),var(--sh-2)}
+.hello{background:radial-gradient(120% 120% at 0% 0%,var(--accent-soft),transparent 60%),var(--raised)}
+.hello .hw .zh,.hello .hw .py{color:var(--accent)}
+.step>i{background:var(--accent-soft);color:var(--accent-ink)}
+.item{transition:background var(--t-1)}
+.paper{border:0;border-radius:var(--r-lg);box-shadow:var(--sh-2)}
+/* cards you practise on */
+.fc,.q{border:0;border-radius:28px;background:var(--raised);box-shadow:0 0 0 1px var(--line),0 6px 0 var(--line-2),0 22px 44px -26px rgba(17,17,16,.3);transition:transform var(--t-1) var(--ease),box-shadow var(--t-1) var(--ease)}
+.fc:not(.still):active{transform:translateY(4px);box-shadow:0 0 0 1px var(--line),0 2px 0 var(--line-2)}
+.fc .p,.word .p{color:var(--accent-ink)}
+.play{border:0;background:var(--accent);color:var(--on-accent);box-shadow:inset 0 1px 0 rgba(255,255,255,.25),0 5px 0 var(--accent-deep),0 14px 26px -12px var(--accent);transition:transform var(--t-1) var(--ease),box-shadow var(--t-1) var(--ease)}
+.play:active{transform:translateY(4px);box-shadow:inset 0 1px 0 rgba(255,255,255,.2),0 1px 0 var(--accent-deep)}
+.opt,.chip,.tile{border:0;background:var(--raised);box-shadow:0 0 0 1.5px var(--line),0 3px 0 var(--line-2);transition:transform var(--t-1) var(--ease),box-shadow var(--t-1) var(--ease),background var(--t-1)}
+.opt{border-radius:var(--r-lg)}.chip{border-radius:var(--r-md)}.tile{border-radius:var(--r-lg)}
+.opt:active,.chip:active,.tile:active{transform:translateY(2px);box-shadow:0 0 0 1.5px var(--line),0 1px 0 var(--line-2)}
+.tile:hover{box-shadow:0 0 0 1.5px var(--ink-2),0 3px 0 var(--ink-2)}
+.tile svg{color:var(--accent)}
+.opt.sel{box-shadow:0 0 0 2px var(--ink),0 3px 0 var(--ink)}
+.opt.right{background:var(--ok-soft);box-shadow:0 0 0 2px var(--ok),0 3px 0 color-mix(in oklab,var(--ok) 70%,#000)}
+.opt.wrong{background:var(--bad-soft);box-shadow:0 0 0 2px var(--bad),0 3px 0 color-mix(in oklab,var(--bad) 70%,#000)}
+.opt kbd{border:0;background:var(--soft)}
+.fb{border-radius:var(--r-lg)}.fb.ok{background:var(--ok-soft)}.fb.no{background:var(--bad-soft)}.fb .p{color:var(--bad)}
+.ticks i.no{background:var(--bad)}
+.hero{border-radius:var(--r-xl);padding:26px 24px;background:radial-gradient(130% 150% at 100% 0%,color-mix(in oklab,var(--accent) 50%,transparent),transparent 58%),var(--ink)}
+.hero .btn.go{background:#fff;color:var(--ink);box-shadow:0 3px 0 #C9C9C4}
+.hero.calm{background:var(--soft)}
+.hero.calm .btn.go{background:var(--accent);color:var(--on-accent);box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 3px 0 var(--accent-deep)}
+.fig b{font-size:30px}
+.kswitch[aria-checked="true"]{background:var(--accent)}
+.kswitch::after{transition:transform var(--t-2) cubic-bezier(.3,1.5,.6,1)}
+.say{border:0;background:var(--soft);box-shadow:inset 0 0 0 1px var(--line)}
+.reply{border-left-color:var(--accent)}
+.tm.me .tb{background:var(--accent);color:var(--on-accent)}
+.drop{border-radius:var(--r-lg)}
+.hrow.drag{box-shadow:var(--sh-3)}
+/* tabs: frosted, the current one in the accent */
+nav{background:color-mix(in srgb,var(--bg) 84%,transparent);-webkit-backdrop-filter:saturate(1.6) blur(18px);backdrop-filter:saturate(1.6) blur(18px)}
+nav button{transition:color var(--t-1)}
+nav button[aria-current="page"],nav button[aria-current="page"] .zh{color:var(--accent-ink)}
+nav button .zh{transition:transform var(--t-2) var(--ease)}
+nav button:active .zh{transform:scale(.9)}
 </style>
 </head>
 <body>
@@ -252,6 +291,8 @@ nav button[aria-current="page"] .zh{color:var(--red)}
 <script src="sheet.js"></script>
 <script src="native.js"></script>
 <script src="sheetmd.js"></script>
+<script src="vendor/motion.js"></script>
+<script src="ui-motion.js"></script>
 <script src="student.js"></script>
 </body>
 </html>

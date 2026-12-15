@@ -54,7 +54,7 @@ let pass = 0, fail = 0; const ok = (n, c, x) => { if (c) pass++; else { fail++; 
   ok("both classes are kept separately", Object.keys(d.items).length === 2 && /打车/.test(d.items["nt-b|" + day(1)].text), Object.keys(d.items));
 
   // leaving the page and coming back by the menu keeps the class they're for
-  await p.click('[data-act="nav"][data-id="money"]'); await p.waitForTimeout(300); await p.click('[data-act="nav"][data-id="new"]').catch(() => {}); await p.waitForTimeout(300);
+  await p.click('[data-act="nav"][data-id="money"]'); await p.waitForTimeout(300); await p.click('[data-act="new-menu"]').catch(() => {}); await p.click('.newmenu [data-id="new"]').catch(() => {}); await p.waitForTimeout(300);
   await p.type("#box", "!"); await p.waitForTimeout(1200); d = await doc("drafts");
   ok("going to another page and back doesn't move the notes off their class", d.items[ka] && d.items[ka].text.indexOf("!") >= 0 && /homework/.test(d.items[ka].text) && Object.keys(d.items).length === 2, Object.keys(d.items));
 

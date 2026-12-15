@@ -32,7 +32,9 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   await p.goto(B + "/"); await p.waitForTimeout(800);
   await p.evaluate(() => { location.hash = "students"; }); await p.waitForTimeout(400);
   await p.click('[data-act="student"][data-id="mc"]').catch(async () => { await p.goto(B + "/?student=mc"); });
-  await p.waitForSelector("#talk"); await p.waitForTimeout(600);
+  // On a student's page Messages starts folded to one line; it opens with a tap.
+  const unfold = async () => { const f = await p.$('#talk .fold'); if (f) { await f.click(); await p.waitForSelector("#tk-text", { timeout: 4000 }).catch(() => {}); await p.waitForTimeout(400); } };
+  await p.waitForSelector("#talk"); await p.waitForTimeout(600); await unfold();
   ok("Bill's page has a Messages box that says where it goes", /Messages/.test(await text("#talk")) && /Goes to bill@example\.com by email/.test(await text("#talk")), await text("#talk"));
   await p.fill("#tk-text", "Hi Bill, could we move Thursday to 4:10?\n\nThanks!");
   await p.click('[data-act="talk-send"]'); await p.waitForTimeout(700);
@@ -63,8 +65,10 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const th = await (await ctx.request.get(B + "/api/talk?all=1")).json();
   ok("the server counts two unread", th.threads && th.threads.mc && th.threads.mc.unread === 2, th);
   await p.waitForTimeout(5200); await p.goto(B + "/#today"); await p.waitForTimeout(1500);
+  ok("the Messages item in the menu shows something new", !!(await p.$('.navi[data-id="messages"] .dot')) && !(await p.$('.navi[data-id="import"]')), await p.$$eval(".navi", (b) => b.map((x) => x.dataset.id)));
   ok("Home says Bill wrote back, with his words", /Bill Chen wrote back: One more thing/.test(await text("main")), await text("main"));
   await p.click('[data-act="talk-go"][data-id="mc"]'); await p.waitForTimeout(900);
+  ok("Read opens Messages, with Bill's conversation picked in the list", /^Messages/.test(await text("main h1")) && /Bill Chen/.test(await text(".mthread.on")), await text("main").then((t) => t.slice(0, 300)));
   ok("Read opens Bill's messages with both his replies", /4:10 works/.test(await text("#talk .talk")) && /One more thing/.test(await text("#talk .talk")), await text("#talk"));
   const th2 = await (await ctx.request.get(B + "/api/talk?all=1")).json();
   ok("opening them counts them as read", th2.threads.mc.unread === 0, th2.threads.mc);
@@ -74,6 +78,18 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   // ---- the tutor's email link opens the thread
   await p.goto(B + "/#talk-mc"); await p.waitForTimeout(1500);
   ok("the link in the tutor's email opens Bill's messages", /Messages/.test(await text("#talk")) && /One more thing/.test(await text("#talk")), await text("main").then((t) => t.slice(0, 200)));
+
+  // ---- one New button: Write a sheet or Import
+  await p.click('[data-act="new-menu"]'); await p.waitForTimeout(300);
+  ok("New offers Write a sheet and Import", /Write a sheet/.test(await text(".newmenu")) && /Import/.test(await text(".newmenu")), await text(".newmenu"));
+  await p.keyboard.press("Escape"); await p.waitForTimeout(200);
+  ok("Escape closes it", !(await p.$(".newmenu")));
+  await p.click('[data-act="new-menu"]'); await p.click('.newmenu [data-id="import"]'); await p.waitForTimeout(500);
+  ok("Import opens the import page", (await p.evaluate(() => location.hash)) === "#import" && !(await p.$(".newmenu")), await p.evaluate(() => location.hash));
+  await p.click('[data-act="new-menu"]'); await p.click('.newmenu [data-id="new"]'); await p.waitForTimeout(500);
+  ok("Write a sheet opens the notes page", !!(await p.$("#box")));
+  await p.goto(B + "/?fresh=1#messages"); await p.waitForTimeout(1500);
+  ok("Messages lists conversations newest first, and picks none until asked", /Bill Chen/.test(await text(".mlist")) && /Pick a conversation/.test(await text(".mopen")), await text("main").then((t) => t.slice(0, 300)));
 
   // ---- guards
   const anon = async (body, origin) => { const r = await fetch(B + "/api/talk", { method: "POST", headers: Object.assign({ "Content-Type": "application/json" }, origin === false ? {} : { Origin: origin || B }), body: JSON.stringify(body) }); return { s: r.status, j: await r.json().catch(() => ({})) }; };
@@ -96,14 +112,14 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   await put("tk-none", { id: "tk-none", kind: "student", name: "Nobody Yet", bill: { how: "cash" } });
   const noneR = await (await ctx.request.post(B + "/api/talk", { data: { student: "tk-none", text: "hello" }, headers: H })).json();
   ok("with no email and no page, it's kept but not sent, and says why", noneR.ok && noneR.mailed === false && noneR.page === false && noneR.why === "no_email", noneR);
-  await p.goto(B + "/?student=tk-none"); await p.waitForSelector("#talk"); await p.waitForTimeout(800);
+  await p.goto(B + "/?student=tk-none"); await p.waitForSelector("#talk"); await p.waitForTimeout(800); await unfold();
   ok("no email and no page: the box says how to reach them, and Send is off", /add their email under Getting paid, or make their page/.test(await text("#talk")) && await p.isDisabled('[data-act="talk-send"]'), await text("#talk"));
   await ctx.request.delete(B + "/api/docs?id=tk-none", { data: {}, headers: H });
 
   // ---- a student with a page but no email (like Bill): messages go to their page, and they answer there
   await put("tk-page", { id: "tk-page", kind: "student", name: "Page Only", level: "hsk1", script: "simplified", pinyin: "all", lang: "English", about: "", memory: [], bill: { how: "cash" } });
   const link0 = await (await ctx.request.post(B + "/api/invite?student=tk-page", { data: {}, headers: H })).json();
-  await p.goto(B + "/?student=tk-page"); await p.waitForSelector("#talk"); await p.waitForTimeout(900);
+  await p.goto(B + "/?student=tk-page"); await p.waitForSelector("#talk"); await p.waitForTimeout(900); await unfold();
   ok("page but no email: the box never says it goes by email", !/by email/.test(await text("#talk")), await text("#talk"));
   ok("page but no email: the box says it shows on their page, and Send is on", /Shows on Page Only's page, since there's no email/.test(await text("#talk")) && !(await p.isDisabled('[data-act="talk-send"]')), await text("#talk"));
   await p.fill("#tk-text", "Hi! Class is at 4:10 on Thursday."); await p.click('[data-act="talk-send"]'); await p.waitForTimeout(700);
@@ -114,12 +130,15 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   await sp.goto(B + "/" + link0.slug + "#" + link0.token); await sp.waitForSelector("#talk", { timeout: 8000 }).catch(() => {}); await sp.waitForTimeout(600);
   ok("their page shows the message, marked new", /New message from your tutor/.test(await stext("#talk")) && /Class is at 4:10/.test(await stext("#talk")), await stext("main").then((t) => t.slice(0, 300)));
   ok("it's signed with the tutor's name", /Chunyu, /.test(await stext("#talk .talk")), await stext("#talk"));
+  ok("a new message goes first on their page, open", await sp.evaluate(() => { const t = document.getElementById("talk"), all = [...document.querySelectorAll("main .box")]; return !!t && all[0] === t && !t.querySelector(".fold"); }), await stext("main").then((t) => t.slice(0, 200)));
   await sp.fill("#t-text", "Great, see you then. Is cash OK?"); await sp.click('[data-act="talk-send"]'); await sp.waitForTimeout(800);
   ok("they're told it was sent, and it shows as theirs", /Sent\. Your tutor will see it/.test(await sp.evaluate(() => document.querySelector("#toast").innerText)) && /You, /.test(await stext("#talk .talk")) && /Is cash OK/.test(await stext("#talk .talk")));
   const thp = await (await ctx.request.get(B + "/api/talk?all=1")).json();
   ok("the tutor has it as unread", thp.threads["tk-page"] && thp.threads["tk-page"].unread === 1 && /Is cash OK/.test(thp.threads["tk-page"].last.text), thp.threads["tk-page"]);
   await sp.waitForTimeout(1200); await sp.reload(); await sp.waitForSelector("#talk"); await sp.waitForTimeout(500);
-  ok("once read, the message isn't marked new again", /^Messages/.test(await stext("#talk h2")), await stext("#talk h2"));
+  ok("once read, the message isn't marked new again, and Messages is one folded line at the bottom", !/New message/.test(await stext("#talk")) && await sp.evaluate(() => { const t = document.getElementById("talk"), sib = t ? [...t.parentNode.children] : []; return !!t && !!t.querySelector(".fold") && sib[sib.length - 1] === t && sib[0] !== t; }) && /Is cash OK/.test(await stext("#talk")), await stext("main").then((t) => t.slice(0, 400)));
+  await sp.click("#talk .fold"); await sp.waitForTimeout(400);
+  ok("tapping it opens the conversation to write in", !!(await sp.$("#t-text")) && /Is cash OK/.test(await stext("#talk .talk")), await stext("#talk"));
   const asTutor = await ctx.request.put(B + "/api/student?doc=talk&as=tk-page", { data: { text: "pretending" }, headers: H });
   ok("the tutor viewing their page can't send as them", asTutor.status() === 403, asTutor.status());
   const anonPut = await fetch(B + "/api/student?doc=talk", { method: "PUT", headers: { "Content-Type": "application/json", Origin: B }, body: JSON.stringify({ text: "hi" }) });

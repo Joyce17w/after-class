@@ -16,7 +16,10 @@ const FAKE = { n: 0, inv: [] };
 
 function pretend(method, path, body) {
   if (method === "GET" && path === "/accounts") return { accounts: [{ id: "acc-fake", kind: "checking", status: "active" }] };
-  if (method === "POST" && path === "/ar/customers") return { id: "cust-fake-" + (++FAKE.n), name: body.name, email: body.email };
+  if (method === "POST" && path === "/ar/customers") { FAKE.cust = FAKE.cust || [];
+    if (FAKE.cust.some((x) => x.name === body.name && x.email === body.email)) throw Object.assign(new Error("mercury 400: exists"), { mercury: true, status: 400, why: "A customer with this email and name already exists for this organization." });
+    const cu = { id: "cust-fake-" + (++FAKE.n), name: body.name, email: body.email }; FAKE.cust.push(cu); return cu; }
+  if (method === "GET" && path.indexOf("/ar/customers") === 0) return { customers: FAKE.cust || [], page: {} };
   if (method === "POST" && path.indexOf("/ar/customers/") === 0) return { id: path.split("/")[3], name: body.name, email: body.email };
   if (method === "POST" && path === "/ar/invoices") {
     if (FAKE.inv.some((i) => i.invoiceNumber === body.invoiceNumber)) throw Object.assign(new Error("mercury 400: invoice number already used"), { mercury: true, status: 400 });
@@ -76,7 +79,15 @@ async function customer(pool, me, sid, name, email, usual) {
       await keep(pool, me, "cust:" + sid, { id: had.id, email, name }); return had.id; }
     catch (e) { if (!e.mercury || !e.status || e.status === 401 || e.status === 403 || e.status >= 500) throw e; }
   }
-  const c = await mercury("POST", "/ar/customers", { name, email });
+  // Mercury allows one customer per name and email. When it already has this one (made by an earlier try, or by hand in
+  // Mercury), that customer is used rather than refused.
+  let c = null;
+  try { c = await mercury("POST", "/ar/customers", { name, email }); }
+  catch (e) { if (!(e.mercury && e.status === 400 && /already exists/i.test(e.why || e.message))) throw e;
+    const same = (v, w) => String(v || "").trim().toLowerCase() === String(w || "").trim().toLowerCase();
+    const list = ((await mercury("GET", "/ar/customers?limit=1000")).customers || []).filter((x) => x && x.id && !x.deletedAt && same(x.email, email));
+    c = list.find((x) => same(x.name, name)) || null;
+    if (!c) throw e; }
   if (!c || !c.id) throw Object.assign(new Error("no customer"), { mercury: true, why: "Mercury didn't make the customer." });
   await keep(pool, me, "cust:" + sid, { id: c.id, email, name }); return c.id;
 }

@@ -20,7 +20,7 @@ const SHAPE = {
   },
   prefs: (d) => {
     const pick = (v) => (Array.isArray(v) ? v : []).filter((k, n, a) => HOME.indexOf(k) >= 0 && a.indexOf(k) === n);
-    return { order: pick(d.order), hidden: pick(d.hidden), replySeen: int(d.replySeen, 1e14), talkSeen: int(d.talkSeen, 1e14) };
+    return Object.assign({ order: pick(d.order), hidden: pick(d.hidden), replySeen: int(d.replySeen, 1e14), talkSeen: int(d.talkSeen, 1e14) }, d.arranged === true ? { arranged: true } : {});
   },
 };
 // Bytes each record may take once stored. Together they stay well under what one response can carry.

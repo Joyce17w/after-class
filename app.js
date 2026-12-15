@@ -939,10 +939,13 @@ let toastT;
 // A message stays up long enough to be read (longer for longer ones) and goes at a tap.
 // toastUndo carries an Undo: one-tap actions that take something away can be taken back for a few seconds.
 let undoFn = null;
-function toast(t){ const el = $("#toast"); undoFn = null; el.textContent = t; el.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { el.hidden = true; }, Math.min(9000, Math.max(2600, 1200 + 65 * String(t).length))); }
-function toastUndo(t, fn, ms){ const el = $("#toast"); undoFn = fn; el.innerHTML = `<span>${esc(t)}</span><button type="button" data-act="undo">Undo</button>`; el.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { el.hidden = true; undoFn = null; }, ms || 8000); }
+// The toast springs in and sinks out (ui-motion.js); without it, it simply shows and hides.
+function toastShow(el){ el.hidden = false; if (window.kewaiMotion) kewaiMotion.toastIn(el); }
+function toastHide(el){ if (window.kewaiMotion) kewaiMotion.toastOut(el); else el.hidden = true; }
+function toast(t){ const el = $("#toast"); undoFn = null; el.textContent = t; toastShow(el); clearTimeout(toastT); toastT = setTimeout(() => { toastHide(el); }, Math.min(9000, Math.max(2600, 1200 + 65 * String(t).length))); }
+function toastUndo(t, fn, ms){ const el = $("#toast"); undoFn = fn; el.innerHTML = `<span>${esc(t)}</span><button type="button" data-act="undo">Undo</button>`; toastShow(el); clearTimeout(toastT); toastT = setTimeout(() => { toastHide(el); undoFn = null; }, ms || 8000); }
 const restore = (doc, before) => { const o = JSON.parse(before); Object.keys(doc).forEach(k => delete doc[k]); Object.assign(doc, o); };
-const ICON = { gear: '<circle cx="8" cy="8" r="5.3" stroke-width="2" stroke-dasharray="2.08 2.08"/><circle cx="8" cy="8" r="4.1"/><circle cx="8" cy="8" r="1.5"/>', clock: '<circle cx="8" cy="8" r="5.500"/><path d="M8 5v3l2 1.500"/>', pay: '<rect x="2" y="4" width="12" height="8" rx="1.500"/><circle cx="8" cy="8" r="1.800"/>',
+const ICON = { chat: '<path d="M2.5 3.5h11v7.5H7l-3 2.5V11H2.5z" stroke-linejoin="round"/>', gear: '<circle cx="8" cy="8" r="5.3" stroke-width="2" stroke-dasharray="2.08 2.08"/><circle cx="8" cy="8" r="4.1"/><circle cx="8" cy="8" r="1.5"/>', clock: '<circle cx="8" cy="8" r="5.500"/><path d="M8 5v3l2 1.500"/>', pay: '<rect x="2" y="4" width="12" height="8" rx="1.500"/><circle cx="8" cy="8" r="1.800"/>',
   look: '<circle cx="8" cy="8" r="5.500"/><path d="M8 2.500v11M8 5a3 3 0 010 6"/>', user: '<circle cx="8" cy="5.500" r="2.500"/><path d="M3 13.500c.600-2.600 2.600-4 5-4s4.400 1.400 5 4"/>', plus: '<path d="M8 3v10M3 8h10"/>', sheets: '<path d="M4 2h6l3 3v9H4z"/><path d="M10 2v3h3"/>',
   students: '<circle cx="6" cy="5.5" r="2.5"/><path d="M1.5 13.5c.4-2.6 2.2-4 4.5-4s4.100 1.400 4.500 4"/><path d="M11 3.300a2.300 2.300 0 0 1 0 4.400M12.300 9.800c1.300.5 2 1.700 2.200 3.200"/>',
   import: '<path d="M8 2v8M5 7l3 3 3-3M3 13.500h10"/>', style: '<path d="M2.500 5h5M11.500 5h2M2.500 11h2M8.500 11h5"/><circle cx="9.500" cy="5" r="1.800"/><circle cx="6.500" cy="11" r="1.800"/>',
@@ -1089,7 +1092,7 @@ const takeBack = (s, k) => { const c = billable(s.id).find(c => bkey(c) === k), 
   net("api/bill", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ student: s.id, date: c.date, time: pad2(c.start.getHours()) + ":" + pad2(c.start.getMinutes()), second: !!c.at2, xid: c.xid || "", day: today(), cancel: true }) })
     .then(r => r.json().then(j => ({ r, j }), () => ({ r, j: {} })))
     .then(({ r, j }) => { const w = j.via === "mercury" ? "Mercury" : j.via === "paypal" ? "PayPal" : where;
-      return !(r.ok && j.ok) ? fin(j.error === "paypal" || j.error === "mercury" ? (j.error === "mercury" ? "Mercury" : "PayPal") + " didn't cancel it" + (j.why ? ": " + j.why : "") + ". Nothing changed." : "Couldn't cancel it. Nothing changed; try again.")
+      return !(r.ok && j.ok) ? fin(j.error === "paypal" || j.error === "mercury" ? (j.error === "mercury" ? "Mercury" : "PayPal") + " didn't cancel it" + (j.why ? ": " + String(j.why).replace(/[.\s]+$/, "") : "") + ". Nothing changed." : "Couldn't cancel it. Nothing changed; try again.")
       : j.paid ? fin(w + " says that one is already paid, so it stays, as paid.", m => { m[k] = Object.assign({}, m[k], { paid: today() }); })
       : j.processing ? fin(w + " says their payment is already on its way, so it can't be cancelled. Nothing changed.")
       : fin(j.none ? "Taken off the list." : "Cancelled in " + w + " and taken off the list. " + String(s.name || "").split(" ")[0] + " can't pay it now.", m => { delete m[k]; }); },
@@ -1205,10 +1208,10 @@ function shell(main){
   const v = S.view, cur = k => k === v || (k === "sheets" && v === "lesson") || (k === "students" && (v === "student" || (v === "plan" && S.planFrom === "student"))) || (k === "today" && v === "plan" && S.planFrom !== "student"), due = S.ready ? toWrite().length : 0;
   const nav = (k, label, icon, n, dot) => `<button class="navi" data-act="nav" data-id="${k}"${cur(k) ? ' aria-current="page"' : ""}>${ico(icon)}<span>${label}</span>${dot ? `<span class="dot" role="img" aria-label="${dot} new from students"></span>` : ""}${n ? `<span class="n">${n}</span>` : ""}</button>`;
   return `<div class="app"><aside class="side"><button class="brand" data-act="nav" data-id="today" aria-label="kewai, go to Home"><img class="logo-img" data-logo src="${window.kewaiAccent ? kewaiAccent.icon(192) : "icons/icon-192.png?v=4"}" alt="" width="28" height="28"><div><b>kewai</b><small>课外 · review sheets</small></div></button>
-      <button class="newbtn" data-act="nav" data-id="new">${ico("plus")}<span>New sheet</span><kbd>N</kbd></button>
-      <nav class="nav" aria-label="Main">${nav("today", "Home", "home", due, unreadAll())}${nav("sheets", "Sheets", "sheets", allLessons().filter(l => !l.example).length)}${nav("students", "Students", "students", students().filter(s => !s.example).length, unreadAll())}${nav("money", "Money", "pay", S.ready ? toBill().length : 0)}${nav("import", "Import", "import")}</nav>
+      <button class="newbtn" data-act="new-menu" aria-haspopup="menu" aria-expanded="${!!S.newMenu}"${v === "new" || v === "import" ? ' aria-current="page"' : ""}>${ico("plus")}<span>New</span><kbd>N</kbd></button>
+      <nav class="nav" aria-label="Main"><span class="navpill" aria-hidden="true"></span>${nav("today", "Home", "home", due, unreadAll())}${nav("sheets", "Sheets", "sheets", allLessons().filter(l => !l.example).length)}${nav("students", "Students", "students", students().filter(s => !s.example).length, notesUnreadAll())}${portal() ? nav("messages", "Messages", "chat", 0, talkUnreadAll()) : ""}${nav("money", "Money", "pay", S.ready ? toBill().length : 0)}</nav>
       <div class="foot">${nav("style", "Settings", "style")}<span id="inst" class="inst"></span><span class="saved" id="saved">${esc(savedText)}</span></div></aside>
-    <main class="main">${main}</main></div>`;
+    <main class="main">${main}</main>${S.newMenu ? `<button class="newshade" data-act="new-menu" aria-label="Close"></button><div class="newmenu" role="menu"><button role="menuitem" data-act="nav" data-id="new">${ico("sheets")}<span><b>Write a sheet</b><small>From today's class notes</small></span><kbd>N</kbd></button><button role="menuitem" data-act="nav" data-id="import">${ico("import")}<span><b>Import</b><small>Sheets you already have, or a list of students</small></span></button></div>` : ""}</div>`;
 }
 function paintInstall(){ const el = $("#inst"); if (el) el.innerHTML = canInstall ? `<button class="navi" data-act="install" style="width:100%">${ico("app")}<span>Install as app</span></button>` : ""; }
 
@@ -1288,13 +1291,15 @@ function setReply(ref, patchIt){
 }
 function noteZone(){ try { const z = Intl.DateTimeFormat().resolvedOptions().timeZone, st = settings(); if (z && st.tz !== z) { st.tz = z; save("settings"); } } catch (e) {} }
 const unreadAll = () => students().reduce((n, s) => n + unreadNotes(s.id).length + (talkUnread(s.id) ? 1 : 0), 0);
+const notesUnreadAll = () => students().reduce((n, s) => n + unreadNotes(s.id).length, 0);
+const talkUnreadAll = () => students().reduce((n, s) => n + (talkUnread(s.id) ? 1 : 0), 0);
 // Messages with each student, or whoever pays for them, kept in kewai (api/_talk.js). S.threads has a line per thread;
 // S.talk holds the one open on a student's page.
-const talkUnread = sid => { const t = (S.threads || {})[sid]; return t && t.unread > 0 && !(S.talk && S.talk.sid === sid && S.view === "student") ? t.unread : 0; };
+const talkUnread = sid => { const t = (S.threads || {})[sid]; return t && t.unread > 0 && !(S.talk && S.talk.sid === sid && ((S.view === "student" && S.talkOpen === sid) || S.view === "messages")) ? t.unread : 0; };
 function loadTalk(){
   if (!portal()) return; S.talkAt = Date.now();
   net("api/talk?all=1").then(r => (r.ok ? r.json() : null)).then(a => { if (!a || !a.threads) return; const was = JSON.stringify(S.threads || {}); S.threads = a.threads;
-    const t = S.talk, on = t && S.view === "student" && S.studentId === t.sid && a.threads[t.sid];
+    const t = S.talk, on = t && ((S.view === "student" && S.studentId === t.sid && S.talkOpen === t.sid) || (S.view === "messages" && S.msgSid === t.sid)) && a.threads[t.sid];
     if (on && t.items && (on.n !== t.items.length || on.unread)) talkOpen(t.sid);      // a reply came in while the page is open
     if (JSON.stringify(a.threads) !== was) renderSoon(); }, () => {});
 }
@@ -1307,8 +1312,11 @@ function talkOpen(sid){
 }
 const talkEnd = () => setTimeout(() => { const l = document.querySelector("#talk .talk"); if (l) l.scrollTop = l.scrollHeight; }, 30);      // newest in view
 function talkWhen(at){ const d = new Date(at); if (!at || isNaN(d)) return ""; return (d.toDateString() === new Date().toDateString() ? "Today" : d.getDate() + " " + MONTHS[d.getMonth()]) + ", " + fmtTime(d); }
-function talkCard(s){
+function talkCard(s, open){
   if (!portal() || s.example || !s.id) return "";
+  // On a student's page Messages is one folded line (the last message, and whether it's new) until it's opened.
+  if (!open && S.talkOpen !== s.id) { const th = (S.threads || {})[s.id], last = th && th.last, n = talkUnread(s.id);
+    return `<div class="card" id="talk"><button class="fold" data-act="talk-open" data-id="${s.id}" aria-expanded="false"><span class="grow"><b>Messages${n ? ` <span class="tag">${n} new</span>` : ""}</b><span class="hint">${last ? esc((last.by === "me" ? "You: " : "") + cut(String(last.text || "").replace(/\s+/g, " "), 100)) : "Nothing yet. Write to " + esc(s.name || "them") + " here."}</span></span>${ico("chev")}</button></div>`; }
   const t = S.talk && S.talk.sid === s.id ? S.talk : null, name = esc(s.name || "them"), items = t && t.items, to = t ? t.to : "";
   const shown = items ? (S.talkAll === s.id ? items : items.slice(-20)) : [];
   const list = !items ? `<p class="hint">Loading…</p>` : !items.length ? `<p class="hint">Write to ${name} here.${t && !t.to && t.page ? " It shows on their page." : t && t.to ? " It goes to them by email with a Write back button" + (t.page ? ", and shows on their page" : "") + "." : ""} Their answer comes back to this page and to Home.</p>`
@@ -1321,6 +1329,19 @@ function talkCard(s){
   return `<div class="card" id="talk"><h2>Messages</h2>${list}
     <textarea id="tk-text" rows="3" maxlength="4000" aria-label="Message to ${name}" placeholder="Write to ${name}"${off ? " disabled" : ""}></textarea>
     <div class="actions"><button class="btn primary" data-act="talk-send" data-id="${s.id}"${S.talking || off ? " disabled" : ""}>${S.talking ? "Sending…" : "Send"}</button></div>${where}</div>`;
+}
+// Every conversation in one place, newest first; the one picked opens beside the list (below it on a phone).
+function viewMessages(){
+  const th = S.threads || {}, ss = students().filter(s => !s.example && !isTutor(s.name));
+  const rows = ss.filter(s => th[s.id] && th[s.id].n).sort((a, b) => (Number((th[b.id].last || {}).at) || 0) - (Number((th[a.id].last || {}).at) || 0));
+  const rest = ss.filter(s => !(th[s.id] && th[s.id].n));
+  const sel = S.msgSid && docs[S.msgSid] ? docs[S.msgSid] : null;
+  const row = s => { const t = th[s.id], last = t.last || {}, n = talkUnread(s.id);
+    return `<button class="mthread${sel && sel.id === s.id ? " on" : ""}" data-act="msg-pick" data-id="${s.id}"${sel && sel.id === s.id ? ' aria-current="true"' : ""}>${ini(s)}<span class="m"><b>${esc(s.name)}${n ? ` <span class="tag">${n} new</span>` : ""}</b><span class="hint">${esc((last.by === "me" ? "You: " : "") + cut(String(last.text || "").replace(/\s+/g, " "), 80))}</span></span><span class="hint">${esc(talkWhen(last.at))}</span></button>`; };
+  const start = rest.length ? `<label class="f" style="margin-top:12px">Write to someone new<select id="msg-new"><option value="">Pick a student</option>${rest.map(s => `<option value="${s.id}">${esc(s.name)}</option>`).join("")}</select></label>` : "";
+  return `<div class="page"><div class="ph"><div class="grow"><h1>Messages</h1><p>With your students, or whoever pays for them. Their answers come back here.</p></div></div>
+    <div class="mlayout"><div class="card mlist">${rows.length ? rows.map(row).join("") : `<p class="hint">No messages yet.</p>`}${start}</div>
+    <div class="mopen">${sel ? `<div class="actions" style="margin-top:0"><button class="btn sm quiet" data-act="student" data-id="${sel.id}">${esc(sel.name)}'s page</button></div>${talkCard(sel, true)}` : rows.length ? `<div class="card"><p class="hint">Pick a conversation.</p></div>` : ""}</div></div></div>`;
 }
 function loadInbox(){
   if (!portal()) return;
@@ -1606,7 +1627,7 @@ function viewPlanClass(){
 }
 function viewStudent(){
   const s = docs[S.studentId]; if (!s) return viewStudents();
-  if (portal() && !s.example && s.id && (!S.talk || S.talk.sid !== s.id)) setTimeout(() => talkOpen(s.id));
+  if (portal() && !s.example && s.id && S.talkOpen === s.id && (!S.talk || S.talk.sid !== s.id)) setTimeout(() => talkOpen(s.id));      // opening a thread marks it read, so only once it's unfolded
   const ls = lessonsOf(s.id), bank = knownWords(s.id, null), ideas = ((ls.find(l => !l.prep) || {}).nextIdeas || []).slice(0, 3);
   const b = f => `id="s-${f}" data-sbind="${f}" data-sid="${s.id}"`;
   return `<div class="page narrow"><div class="toprow"><button class="btn sm quiet" data-act="nav" data-id="students">${ico("back")}Students</button></div>
@@ -1701,7 +1722,7 @@ function viewStyle(){
   return `<div class="page narrow"><div class="ph"><div><h1>Settings</h1></div></div>
     <div class="card set">${main.map(line).join("")}</div>${dev.length ? `<div class="card set">${dev.map(line).join("")}</div>` : ""}</div>`;
 }
-const VIEWS = { today: viewToday, new: viewNew, sheets: viewSheets, students: viewStudents, student: viewStudent, plan: viewPlanClass, money: viewMoney, lesson: viewLesson, import: viewImport, style: viewStyle };
+const VIEWS = { today: viewToday, messages: viewMessages, new: viewNew, sheets: viewSheets, students: viewStudents, student: viewStudent, plan: viewPlanClass, money: viewMoney, lesson: viewLesson, import: viewImport, style: viewStyle };
 // Drawing is guarded: if one view ever fails, the tutor is taken back to Today, never left on a blank page.
 // On the phone app, a reminder before each class in the next two weeks. Follows the class times as they change.
 function syncReminders(){
@@ -1721,7 +1742,7 @@ function syncWidget(){
 // The browser's Back goes to the screen before, not out of the app: each screen is a step in its history.
 // A sheet, a student or a plan keeps its own mark in the address, one the tab links below don't react to.
 let navKey = null;
-const navNow = () => S.view + ":" + (S.view === "lesson" ? S.lessonId || "" : S.view === "student" || S.view === "plan" ? S.studentId || "" : "");
+const navNow = () => S.view + ":" + (S.view === "lesson" ? S.lessonId || "" : S.view === "student" || S.view === "plan" ? S.studentId || "" : S.view === "messages" ? S.msgSid || "" : "");
 function navMark(){ const k = navNow(); if (k === navKey) return;
   const hash = "#" + ({ lesson: "sheet", student: "student", plan: "plan" }[S.view] || S.view);
   try { if (navKey === null) history.replaceState({ k }, "", hash); else history.pushState({ k }, "", hash); } catch (e) {}
@@ -1730,6 +1751,7 @@ window.addEventListener("popstate", ev => { const k = ev.state && ev.state.k; if
   const i = k.indexOf(":"), v = k.slice(0, i), id = k.slice(i + 1); if (!VIEWS[v]) return;
   if (v === "lesson") { if (!docs[id]) return; S.lessonId = id; }
   if (v === "student" || v === "plan") { if (!docs[id]) return; S.studentId = id; }
+  if (v === "messages") { S.msgSid = docs[id] ? id : ""; if (S.msgSid) talkOpen(S.msgSid); }
   S.view = v; S.confirm = null; S.undo = null; navKey = k; render(); window.scrollTo(0, 0); });
 const HELD = '#sx-title,#sx-text,#like-new,#tk-text,input[id^="rp-"]'; let heldAt = "";
 function render(){
@@ -1746,8 +1768,19 @@ function render(){
     try { if (was === "today") throw e; draw(); toast("That page had a problem, so you're back on Home. Nothing was lost."); }
     catch (e2) { $("#app").innerHTML = `<div style="max-width:520px;margin:12vh auto;padding:24px;font:16px/1.5 system-ui,sans-serif"><h1 style="font-size:24px;margin:0 0 8px">Something went wrong</h1><p>Your students and sheets are saved. Reload the page to carry on.</p><p><a href="./" style="display:inline-block;font:inherit;padding:10px 16px;border-radius:8px;border:1px solid #999;background:#fff;color:#111;text-decoration:none">Reload</a></p></div>`; } }
 }
+// Which page is showing. Motion plays only when this changes, never when the same page is redrawn (typing, a toggle).
+let drawnKey = "";
 function draw(){
-  const app = $("#app");
+  const app = $("#app"), km = window.kewaiMotion;
+  const key = S.view + "|" + (S.view === "lesson" ? S.lessonId : S.view === "student" ? S.studentId : "") + "|" + S.ready;
+  const moved = key !== drawnKey, navAt = km ? km.navTop() : null, segs = km ? km.segSnap() : null, menuWas = !!document.querySelector(".newmenu");
+  drawnKey = key;
+  try { paint(app); } finally {
+    if (km) { try { km.navPill(moved ? navAt : "same");
+      if (moved && S.ready) km.enterView(app.querySelector(".editor") || app.querySelector(".main > .page:last-child") || app.querySelector(".page")); else km.segThumb(segs);
+      if (!menuWas) km.pop(app.querySelector(".newmenu")); } catch (e) {} } }
+}
+function paint(app){
   if (S.view !== "new" && !S.busy && !String(S.box || "").trim()) S.forDate = "";
   if (!S.ready) { app.innerHTML = shell(`<div class="page narrow"><div class="skel" style="width:45%;height:28px"></div><div class="skel" style="height:220px"></div><div class="skel" style="width:70%"></div></div>`); return; }
   app.innerHTML = shell((S.loadErr ? `<div class="page narrow" style="padding-bottom:0"><div class="banner"><p>Your saved sheets can't be reached right now, so lists may be incomplete.</p><button class="btn" data-act="retry">Try again</button></div></div>` : "") + (VIEWS[S.view] || viewNew)());
@@ -1788,7 +1821,7 @@ use("desktop").then(async d => {
 /* ---------- actions ---------- */
 const ACT = {
   undo(){ const f = undoFn; undoFn = null; $("#toast").hidden = true; if (f) f(); },
-  nav(id){ S.fileReady = null; S.undo = null; S.setOpen = ""; S.view = VIEWS[id] ? id : "new"; if (!String(S.box || "").trim()) S.forDate = ""; S.err = ""; S.textOut = ""; S.justAdded = null;
+  nav(id){ S.newMenu = false; S.fileReady = null; S.undo = null; S.setOpen = ""; S.view = VIEWS[id] ? id : "new"; if (!String(S.box || "").trim()) S.forDate = ""; S.err = ""; S.textOut = ""; S.justAdded = null;
     // back from a sheet to the list: to the place it was left, not the top
     if (S.view === "sheets") showWho();
     if (S.view === "sheets" && S.sheetBack) { const y = S.sheetY || 0; S.sheetBack = false; window.scrollTo(0, 0); requestAnimationFrame(() => window.scrollTo(0, y)); } else { S.sheetBack = false; window.scrollTo(0, 0); } },
@@ -1930,7 +1963,7 @@ const ACT = {
     const fin = msg => { S.reminding = ""; toast(msg); render(); };
     net("api/bill", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ student: s.id, date: c.date, time: pad2(c.start.getHours()) + ":" + pad2(c.start.getMinutes()), second: !!c.at2, xid: c.xid || "", day: today(), remind: true }) })
       .then(r => r.json().then(j => ({ r, j }), () => ({ r, j: {} })))
-      .then(({ r, j }) => { if (r.ok && j.ok) { keep(); fin(j.via === "paypal" ? "PayPal sent " + j.to + " a reminder." : "Reminder emailed to " + j.to + "."); } else if (j.error === "paypal") fin("PayPal didn't send the reminder" + (j.why ? ": " + j.why : "") + "."); else if (j.error === "reminded") { keep(); fin("A reminder already went today."); } else fin(j.error === "too_many" ? "That's the daily limit for emails. Try again tomorrow." : "The reminder didn't go. Try again."); },
+      .then(({ r, j }) => { if (r.ok && j.ok) { keep(); fin(j.via === "paypal" ? "PayPal sent " + j.to + " a reminder." : "Reminder emailed to " + j.to + "."); } else if (j.error === "paypal") fin("PayPal didn't send the reminder" + (j.why ? ": " + String(j.why).replace(/[.\s]+$/, "") : "") + "."); else if (j.error === "reminded") { keep(); fin("A reminder already went today."); } else fin(j.error === "too_many" ? "That's the daily limit for emails. Try again tomorrow." : "The reminder didn't go. Try again."); },
         () => fin("Couldn't reach kewai. Nothing was sent; try again."));
     return "norender"; },
   "bill-open"(key){ S.bill = S.bill === key ? "" : key; },
@@ -1953,7 +1986,7 @@ const ACT = {
     settle(c.s.id).then(() => net("api/bill", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ student: c.s.id, date: c.date, time: pad2(c.start.getHours()) + ":" + pad2(c.start.getMinutes()), second: !!c.at2, xid: c.xid || "", day: today() }) }))
       .then(r => r.json().then(j => ({ r, j }), () => ({ r, j: {} })))
       .then(({ r, j }) => r.ok && j.ok ? fin(j.via === "mercury" ? "Invoice sent to " + j.to + " from Mercury." : j.via === "paypal" ? "PayPal sent the request to " + j.to + ". It's waiting in their PayPal." : "Emailed to " + j.to + ".", j.mark ? Object.assign({}, j.mark, { on: today() }) : { on: today(), amt: amountFor(c), how: howOf(c.s), mail: true })
-        : r.status === 409 ? fin("That one was already sent.", { on: today(), amt: amountFor(c), how: howOf(c.s), mail: true }) : fin(j.error === "mercury" ? "Mercury didn't take the invoice" + (j.why ? ": " + j.why : "") + ". Nothing was marked." : j.error === "paypal" ? "PayPal didn't take the request" + (j.why ? ": " + j.why : "") + ". Nothing was marked." : WHY[j.error] || "Couldn't send it. Nothing was marked; try again."),
+        : r.status === 409 ? fin("That one was already sent.", { on: today(), amt: amountFor(c), how: howOf(c.s), mail: true }) : fin(j.error === "mercury" ? "Mercury didn't take the invoice" + (j.why ? ": " + String(j.why).replace(/[.\s]+$/, "") : "") + ". Nothing was marked." : j.error === "paypal" ? "PayPal didn't take the request" + (j.why ? ": " + String(j.why).replace(/[.\s]+$/, "") : "") + ". Nothing was marked." : WHY[j.error] || "Couldn't send it. Nothing was marked; try again."),
         () => fin("Couldn't reach kewai. Nothing was sent; try again."));
     return "norender"; },
   // Asks kewai's server for the Apple Pay / card link for this class, then hands a ready-written message to the phone's share sheet.
@@ -1980,7 +2013,10 @@ const ACT = {
     if (noSheets(s)) { delete s.noSheets; toast("Sheets and plans are back on for " + (s.name || "them") + "."); }
     else { s.noSheets = true; S.needMore = ""; toast("Done. kewai won't ask for sheets or plans for " + (s.name || "them") + "."); }
     save(s.id); },
-  "talk-go"(sid){ if (!docs[sid]) return; S.studentId = sid; S.view = "student"; S.profileOpen = false; S.talkScroll = true; talkOpen(sid); window.scrollTo(0, 0); },
+  "talk-go"(sid){ if (!docs[sid]) return; S.view = "messages"; S.msgSid = sid; talkOpen(sid); window.scrollTo(0, 0); },
+  "talk-open"(sid){ if (!docs[sid]) return; S.talkOpen = sid; talkOpen(sid); setTimeout(() => { const t = document.getElementById("tk-text"); if (t) t.focus({ preventScroll: true }); talkEnd(); }, 60); },
+  "msg-pick"(sid){ if (!docs[sid]) return; S.msgSid = sid; talkOpen(sid); setTimeout(() => { const e = document.querySelector(".mopen"); if (e && window.innerWidth <= 820) e.scrollIntoView({ block: "start" }); }, 80); },
+  "new-menu"(){ S.newMenu = !S.newMenu; },
   "talk-all"(sid){ S.talkAll = sid; },
   "talk-send"(sid){ const el = document.getElementById("tk-text"), text = ((el && el.value) || "").trim().slice(0, 4000);
     if (!text) { toast("Write your message first."); return "norender"; } if (S.talking) return "norender";
@@ -2140,7 +2176,7 @@ document.addEventListener("click", ev => {
 // A rate or an email typed on Money or Home changes what the rows above it say; they catch up once the field is left.
 document.addEventListener("change", ev => { const t = ev.target; if (t && t.hasAttribute && t.hasAttribute("data-bill") && (S.view === "money" || S.view === "today")) setTimeout(() => { if (!typing() && (S.view === "money" || S.view === "today")) render(); }, 350); });
 document.addEventListener("focusin", ev => { if (ev.target && ev.target.id === "plink") { try { ev.target.select(); } catch (e) {} } });   // the link is selected ready to copy
-document.addEventListener("change", ev => { if (ev.target.id === "ph") addPhotos([...ev.target.files]); if (ev.target.id === "lk") addLike([...ev.target.files]); if (ev.target.id === "iph") addImportFiles([...ev.target.files]); });
+document.addEventListener("change", ev => { if (ev.target.id === "msg-new" && ev.target.value) { ACT["msg-pick"](ev.target.value); render(); return; } if (ev.target.id === "ph") addPhotos([...ev.target.files]); if (ev.target.id === "lk") addLike([...ev.target.files]); if (ev.target.id === "iph") addImportFiles([...ev.target.files]); });
 document.addEventListener("paste", ev => {
   const t = tgt(ev), files = ev.clipboardData ? [...ev.clipboardData.files].filter(f => /^image\//.test(f.type)) : [];
   if (t.id === "box" && files.length) { ev.preventDefault(); addPhotos(files); return; }
@@ -2148,7 +2184,7 @@ document.addEventListener("paste", ev => {
 });
 document.addEventListener("keydown", ev => {
   const t = tgt(ev);
-  if (ev.key === "Escape") document.querySelectorAll("details.menu[open]").forEach(d => { d.open = false; });
+  if (ev.key === "Escape") { document.querySelectorAll("details.menu[open]").forEach(d => { d.open = false; }); if (S.newMenu) { S.newMenu = false; render(); } }
   if (ev.isComposing || ev.keyCode === 229) return;      // Return that only confirms characters from a Chinese keyboard is not "send"
   if ((ev.key === "n" || ev.key === "N") && !ev.metaKey && !ev.ctrlKey && !ev.altKey && !/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || "") && !t.isContentEditable) { ev.preventDefault(); ACT.nav("new"); S.focusBox = true; render(); return; }
   if (ev.key === "Enter" && t.hasAttribute && t.hasAttribute("data-e") && !t.hasAttribute("data-multi")) { ev.preventDefault(); t.blur(); }
@@ -2226,9 +2262,9 @@ document.addEventListener("input", ev => {
   }
 });
 
-const h0 = (location.hash || "").slice(1); if (["new", "sheets", "students", "money", "import", "style"].includes(h0)) S.view = h0;
+const h0 = (location.hash || "").slice(1); if (["new", "sheets", "students", "messages", "money", "import", "style"].includes(h0)) S.view = h0;
 window.addEventListener("hashchange", () => { const h = (location.hash || "").slice(1);
-  if (/^talk-/.test(h) && S.ready) { let sid = ""; try { sid = decodeURIComponent(h.slice(5)); } catch (e) {} if (docs[sid] && docs[sid].kind === "student") { ACT["talk-go"](sid); render(); } return; } if (["today", "new", "sheets", "students", "money", "import", "style"].includes(h) && h !== S.view) { S.view = h; render(); } });
+  if (/^talk-/.test(h) && S.ready) { let sid = ""; try { sid = decodeURIComponent(h.slice(5)); } catch (e) {} if (docs[sid] && docs[sid].kind === "student") { ACT["talk-go"](sid); render(); } return; } if (["today", "new", "sheets", "students", "messages", "money", "import", "style"].includes(h) && h !== S.view) { S.view = h; render(); } });
 render();
 load();
 })();
