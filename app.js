@@ -90,12 +90,12 @@ function tidy(d){
       : Array.isArray(v) ? v.map(txt).filter(Boolean).join(", ") : typeof v === "object" ? Object.keys(v).map(k => txt(v[k])).filter(Boolean).join(" · ") : "";
     const pick = (o, ks) => { for (const k of ks) { const t = txt(o[k]); if (t) return t; } return ""; };
     const list = v => (Array.isArray(v) ? v.flat(4) : [v]).filter(x => x != null && x !== "" && txt(x) !== "");
-    if (!isObj(d.plan)) d.plan = Array.isArray(d.plan) ? { goal: (d.review && d.review.note) || "", words: ((d.review && d.review.vocab) || []).slice(), steps: d.plan, homework: (d.review && d.review.homework) || "" }
-      : { goal: txt(d.plan) || (d.review && d.review.note) || "", words: ((d.review && d.review.vocab) || []).slice(), homework: (d.review && d.review.homework) || "" };
+    if (!isObj(d.plan)) d.plan = Array.isArray(d.plan) ? { goal: (d.review && d.review.note) || "", words: ((d.review && d.review.vocab) || []).map(x => isObj(x) ? Object.assign({}, x) : x), steps: d.plan, homework: (d.review && d.review.homework) || "" }
+      : { goal: txt(d.plan) || (d.review && d.review.note) || "", words: ((d.review && d.review.vocab) || []).map(x => isObj(x) ? Object.assign({}, x) : x), homework: (d.review && d.review.homework) || "" };
     const P = d.plan;
     P.goal = txt(P.goal); P.homework = txt(P.homework);
     P.warmup = list(P.warmup).map(txt).filter(Boolean); P.watch = list(P.watch).map(txt).filter(Boolean);
-    P.words = list(P.words).map(x => isObj(x) ? Object.assign(x, { hanzi: pick(x, ["hanzi", "word", "text"]), pinyin: txt(x.pinyin), meaning: txt(x.meaning), note: txt(x.note) }) : { hanzi: txt(x), pinyin: "", meaning: "" });
+    P.words = list(P.words).map(x => isObj(x) ? Object.assign(x, { hanzi: pick(x, ["hanzi", "word", "text"]) || txt(Object.assign({}, x, { pinyin: null, meaning: null, note: null })), pinyin: txt(x.pinyin), meaning: txt(x.meaning), note: txt(x.note) }) : { hanzi: txt(x), pinyin: "", meaning: "" });
     P.steps = list(P.steps).map(x => isObj(x) ? Object.assign(x, { minutes: Math.max(0, Math.round(+x.minutes) || 0), do: pick(x, ["do", "text", "step"]) || txt(Object.assign({}, x, { minutes: null, say: null })), say: txt(x.say) }) : { minutes: 0, do: txt(x), say: "" });
     P.patterns = list(P.patterns).map(x => isObj(x) ? Object.assign(x, { pattern: pick(x, ["pattern", "text"]) || txt(Object.assign({}, x, { how: null, examples: null })), how: txt(x.how),
       examples: list(x.examples).map(e => isObj(e) ? Object.assign(e, { hanzi: pick(e, ["hanzi", "text"]), pinyin: txt(e.pinyin), meaning: txt(e.meaning) }) : { hanzi: txt(e), pinyin: "", meaning: "" }) }) : { pattern: txt(x), how: "", examples: [] });

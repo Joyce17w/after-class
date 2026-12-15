@@ -89,6 +89,7 @@ let pass = 0, fail = 0; const ok = (name, cond, extra) => { if (cond) pass++; el
     ["plan5", { goal: 42, homework: ["read", "write"], steps: { do: "not in a list" }, warmup: { do: "hello there" }, watch: [{ note: "watch tones" }, ["nested one"]] }, ["42", "read", "write", "not in a list", "hello there", "watch tones", "nested one"]],
     ["plan6", [{ do: "Role-play it" }, null, "Review it"], ["Role-play it", "Review it"]],
     ["plan7", { goal: "x", steps: [{ minutes: "<b id=inj>5</b>", do: "Talk a lot" }, { minutes: 5 }], patterns: [{ how: "only a how" }, { pattern: "把 sentences", examples: "把书给我" }] }, ["Talk a lot", "only a how", "把 sentences", "把书给我"]],
+    ["plan8", { goal: "y", words: [{ characters: "药店", pinyin: "yàodiàn" }] }, ["药店", "yàodiàn"]],
   ];
   for (const [id, plan, want] of odd) {
     await put(id, { id, kind: "lesson", prep: true, studentId: sid, date: new Date().toISOString().slice(0, 10), created: Date.now(), review: { title: "Odd " + id }, plan });
