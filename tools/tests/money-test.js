@@ -89,9 +89,11 @@ let pass = 0, fail = 0; const ok = (name, cond, extra) => { if (cond) pass++; el
   await p.goto(B + "/?m=2#money"); await p.waitForSelector("#m-ask"); await p.waitForTimeout(1200);
   const inv = await p.$('#m-ask [data-act="money-ask"]:has-text("Send invoice for $35.00")');
   ok("an invoiced student's button sends the invoice", !!inv, await p.$$eval('#m-ask [data-act="money-ask"]', (b) => b.map((x) => x.textContent)));
-  if (inv) { await inv.click(); await p.waitForTimeout(2000);
+  await p.click('#m-ask .need:has-text("One") [data-act="bill-open"]'); await p.waitForSelector("#bf-name"); await p.fill("#bf-name", "One Family Ltd");
+  if (inv) { await p.click('#m-ask [data-act="money-ask"]:has-text("Send invoice for $35.00")'); await p.waitForTimeout(2000);
     const mb = await doc("mb"), k = Object.keys(mb.billed || {})[0];
     ok("the invoice is sent through Mercury and the class is marked", !!k && mb.billed[k].bank === true && mb.billed[k].amt === 35, mb.billed);
+    ok("the name typed beside the invoice is saved before it goes", (mb.bill || {}).name === "One Family Ltd", mb.bill);
     ok("it waits under Waiting as an invoice", /One[\s\S]*Invoice sent/.test(await text("#m-wait")), await text("#m-wait"));
     const dup = await ctx.request.post(B + "/api/bill", { data: { student: "mb", date: day(1), time: "11:00", xid: "xm" }, headers: H });
     ok("the same class can't be invoiced twice", dup.status() === 409, dup.status());

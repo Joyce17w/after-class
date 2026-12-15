@@ -1,7 +1,7 @@
 // Mercury invoices, run against a small stand-in for Mercury's API on this machine, so the real requests, answers and failures are exercised.
 const http = require("http"), path = require("path"), ROOT = path.join(__dirname, "../..");
 let pass = 0, fail = 0; const ok = (name, cond, extra) => { if (cond) pass++; else { fail++; console.log("  FAIL " + name + (extra !== undefined ? " -> " + JSON.stringify(extra) : "")); } };
-const bank = { calls: [], invoices: [], customers: 0, mode: "ok", accounts: [{ id: "sav", kind: "savings", status: "active" }, { id: "old", kind: "checking", status: "closed" }, { id: "chk", kind: "checking", status: "active" }] };
+const bank = { calls: [], invoices: [], customers: 0, book: [], mode: "ok", accounts: [{ id: "sav", kind: "savings", status: "active" }, { id: "old", kind: "checking", status: "closed" }, { id: "chk", kind: "checking", status: "active" }] };
 const srv = http.createServer((req, res) => { let raw = ""; req.on("data", (d) => raw += d); req.on("end", () => {
   const body = raw ? JSON.parse(raw) : null, url = req.url.replace(/^\/api\/v1/, ""); bank.calls.push({ m: req.method, url, body, auth: req.headers.authorization });
   const out = (code, j) => { res.writeHead(code, { "Content-Type": "application/json" }); res.end(typeof j === "string" ? j : JSON.stringify(j)); };
@@ -9,6 +9,8 @@ const srv = http.createServer((req, res) => { let raw = ""; req.on("data", (d) =
   if (bank.mode === "hang") return;                                           // never answers
   if (req.headers.authorization !== "Bearer secret-token:" + "k".repeat(30)) return out(401, { message: "No matching token found" });
   if (req.method === "GET" && url === "/accounts") return out(200, { accounts: bank.accounts });
+  if (req.method === "GET" && url.indexOf("/ar/customers") === 0) return bank.mode === "nolist" ? out(403, { errors: { message: "scope" } }) : out(200, { customers: bank.book, page: {} });
+  if (req.method === "POST" && url.indexOf("/ar/customers") === 0 && bank.book.some((x) => !x.deletedAt && x.name === body.name && x.email === body.email)) return out(400, { errors: { message: "A customer with this email and name already exists for this organization." } });
   if (req.method === "POST" && url === "/ar/customers") return bank.mode === "nocust" ? out(403, { errors: { message: "scope" } }) : out(200, { id: "c" + (++bank.customers), name: body.name, email: body.email });
   if (req.method === "POST" && url.indexOf("/ar/customers/") === 0) return bank.mode === "pending" ? out(400, { errors: { message: "Customer has invoices with pending payments" } }) : out(200, { id: url.split("/")[3], name: body.name, email: body.email });
   if (req.method === "POST" && url === "/ar/invoices") { if (bank.mode === "nocard" && body.creditCardEnabled) return out(400, { errors: { message: "Stripe account is not connected" } });
@@ -49,6 +51,17 @@ const rows = new Map(), pool = { query: async (sql, a) => {
   ok("clearing the name goes back to the student's own", custs().length === cn + 1 && last().body.name === "Ana Lee", last());
   await M.invoice(pool, me, c({ sid: "s7", key: "n|5", bill: { name: "Bo Chen" } }), "bo@example.com", "2026-12-06");
   ok("a new student's first invoice is made out to the name for invoices", last().url === "/ar/customers" && last().body.name === "Bo Chen", last());
+  // a customer Mercury already has under that name and email, made by hand or by an earlier try
+  bank.book = [{ id: "gone", name: "Dan Petra", email: "dan@example.com", deletedAt: "2026-12-01T00:00:00Z" }, { id: "other", name: "Dan", email: "dan@example.com" }, { id: "hand", name: "Dan Petra", email: "dan@example.com" }];
+  const inv = () => bank.calls.filter((x) => x.m === "POST" && x.url === "/ar/invoices").pop().body;
+  await M.invoice(pool, me, c({ sid: "s8", key: "x|1", s: { name: "Dan" } }), "dan@example.com", "2026-12-06").catch((x) => x);
+  ok("a customer Mercury already has is used, not refused", inv().customerId === "other", inv());
+  await M.invoice(pool, me, c({ sid: "s8", key: "x|2", s: { name: "Dan" }, bill: { name: "Dan Petra" } }), "dan@example.com", "2026-12-06").catch((x) => x);
+  ok("a new name that another customer already carries switches to that customer, not a deleted one", inv().customerId === "hand", inv());
+  cn = bank.calls.length; await M.invoice(pool, me, c({ sid: "s8", key: "x|3", s: { name: "Dan" }, bill: { name: "Dan Petra" } }), "dan@example.com", "2026-12-06");
+  ok("and is remembered, so the next invoice asks nothing about the customer", bank.calls.length === cn + 1 && inv().customerId === "hand");
+  bank.mode = "nolist"; let no = null; try { await M.invoice(pool, me, c({ sid: "s10", key: "x|4", s: { name: "Dan" } }), "dan@example.com", "2026-12-06"); } catch (x) { no = x; } bank.mode = "ok"; bank.book = [];
+  ok("if it can't be looked up, Mercury's own reason is what is shown", no && no.status === 400 && /already exists/.test(no.why), no && no.why);
   ok("an invoice can be paid by card or from a bank account", sent.creditCardEnabled === true && sent.achDebitEnabled === true, sent);
   bank.mode = "nocard"; const plain = await M.invoice(pool, me, c({ key: "card|1" }), "new@example.com", "2026-12-06"); bank.mode = "ok";
   ok("when Mercury won't take cards, the invoice still goes out, for bank payment", !!plain.id && bank.calls[bank.calls.length - 1].body.creditCardEnabled === false && bank.calls[bank.calls.length - 1].body.invoiceNumber === plain.number, plain);

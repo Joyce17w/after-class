@@ -1047,7 +1047,7 @@ function billForm(c){
   // kewai can email the request itself when the server is set up for it, the student has an email, and replies have somewhere to go.
   const card = how === "card", cardOk = card && S.card && cardUsd();
   const ppOk = ppFor(c.s), byMail = S.mail && (how === "paypal" || how === "other" || cardOk), canMail = ppOk || (byMail && !!email && !!String(settings().replyTo || "").trim());
-  return `<div class="addc">${how === "invoice" || ((how === "paypal" || byMail) && email) ? line("Send to", email || "No email yet", !!email) : ""}${line("Amount", money(amt), how !== "cash")}${how === "cash" ? "" : line("For", billLine(c), true)}${pp && !ppOk ? line("Link", "https://paypal.me/" + pp + "/" + amt, true) : ""}
+  return `<div class="addc">${how === "invoice" || ((how === "paypal" || byMail) && email) ? line("Send to", email || "No email yet", !!email) : ""}${how === "invoice" && S.merc ? `<label class="f">Name on the invoice<input id="bf-name" data-bill="name" data-sid="${c.s.id}" value="${esc(b.name || "")}" placeholder="${esc(c.s.name)}" maxlength="200" autocomplete="off"></label>` : ""}${line("Amount", money(amt), how !== "cash")}${how === "cash" ? "" : line("For", billLine(c), true)}${pp && !ppOk ? line("Link", "https://paypal.me/" + pp + "/" + amt, true) : ""}
     ${how === "invoice" && !email ? `<label class="f">${esc(c.s.name)}'s email, for the invoice<input type="email" data-bill="email" data-sid="${c.s.id}" placeholder="name@example.com" autocomplete="off" autocapitalize="off"></label>` : ""}
     ${how === "invoice" && !u && !S.merc ? `<p class="hint">Add the address of your invoicing page in Settings, and a button here opens it.</p>` : ""}
     ${byMail && !canMail ? `<p class="hint">To have kewai email this for you: ${email ? "" : "add " + esc(c.s.name) + "'s email on their page"}${email || String(settings().replyTo || "").trim() ? "" : ", and "}${String(settings().replyTo || "").trim() ? "" : "add your own email in Settings, so replies reach you"}.</p>` : ""}
@@ -1951,7 +1951,7 @@ const ACT = {
     settle(c.s.id).then(() => net("api/bill", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ student: c.s.id, date: c.date, time: pad2(c.start.getHours()) + ":" + pad2(c.start.getMinutes()), second: !!c.at2, xid: c.xid || "", day: today() }) }))
       .then(r => r.json().then(j => ({ r, j }), () => ({ r, j: {} })))
       .then(({ r, j }) => r.ok && j.ok ? fin(j.via === "mercury" ? "Invoice sent to " + j.to + " from Mercury." : j.via === "paypal" ? "PayPal sent the request to " + j.to + ". It's waiting in their PayPal." : "Emailed to " + j.to + ".", j.mark ? Object.assign({}, j.mark, { on: today() }) : { on: today(), amt: amountFor(c), how: howOf(c.s), mail: true })
-        : r.status === 409 ? fin("That one was already sent.", { on: today(), amt: amountFor(c), how: howOf(c.s), mail: true }) : fin(j.error === "mercury" ? "Mercury didn't take the invoice" + (j.why ? ": " + j.why : "") + ". Nothing was marked." : j.error === "paypal" ? "PayPal didn't take the request" + (j.why ? ": " + j.why : "") + ". Nothing was marked." : WHY[j.error] || "Couldn't send it. Nothing was marked; try again."),
+        : r.status === 409 ? fin("That one was already sent.", { on: today(), amt: amountFor(c), how: howOf(c.s), mail: true }) : fin(j.error === "mercury" ? "Mercury didn't take the invoice" + (j.why ? ": " + j.why.replace(/[.\s]+$/, "") : "") + ". Nothing was marked." : j.error === "paypal" ? "PayPal didn't take the request" + (j.why ? ": " + j.why.replace(/[.\s]+$/, "") : "") + ". Nothing was marked." : WHY[j.error] || "Couldn't send it. Nothing was marked; try again."),
         () => fin("Couldn't reach kewai. Nothing was sent; try again."));
     return "norender"; },
   // Asks kewai's server for the Apple Pay / card link for this class, then hands a ready-written message to the phone's share sheet.
@@ -2201,7 +2201,7 @@ document.addEventListener("input", ev => {
     const f = el.getAttribute("data-f"); x[f] = f === "day" || f === "mins" || f === "every" ? +el.value : f === "place" ? el.value.slice(0, 300) : el.value; if (f === "day" || (f === "every" && !okDay(x.since))) x.since = today(); if (f === "where") { const was = x.place || ""; x.place = x.alt || ""; x.alt = was; } save(s.id); noteZone();
     if (f === "where") render(); return; }
   if (el.hasAttribute("data-bill")) { const s = docs[el.getAttribute("data-sid")]; if (!s || s.example) return;
-    const f = el.getAttribute("data-bill"), b = s.bill = Object.assign({}, billOf(s)); if (S.view === "student") S.billEdit = s.id;
+    const f = el.getAttribute("data-bill"), b = s.bill = Object.assign({}, billOf(s)); if (S.view === "student" && el.id !== "bf-name") S.billEdit = s.id;
     if (f === "email") b.email = el.value.trim().slice(0, 200); else if (f === "name") b.name = el.value.replace(/\s+/g, " ").slice(0, 200); else if (f === "rate") b.rate = el.value.replace(/[^0-9.,]/g, "").slice(0, 10); else if (f === "per") b.per = el.value === "hour" ? "hour" : "class"; else if (f === "how") b.how = own(HOWS, el.value) ? el.value : "invoice";
     if (!b.since && rateOf(s)) b.since = today();
     save(s.id); if (f === "per" || f === "how") render(); return; }

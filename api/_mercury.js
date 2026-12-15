@@ -18,6 +18,7 @@ function pretend(method, path, body) {
   if (method === "GET" && path === "/accounts") return { accounts: [{ id: "acc-fake", kind: "checking", status: "active" }] };
   if (method === "POST" && path === "/ar/customers") return { id: "cust-fake-" + (++FAKE.n), name: body.name, email: body.email };
   if (method === "POST" && path.indexOf("/ar/customers/") === 0) return { id: path.split("/")[3], name: body.name, email: body.email };
+  if (method === "GET" && path.indexOf("/ar/customers") === 0) return { customers: [], page: {} };
   if (method === "POST" && path === "/ar/invoices") {
     if (FAKE.inv.some((i) => i.invoiceNumber === body.invoiceNumber)) throw Object.assign(new Error("mercury 400: invoice number already used"), { mercury: true, status: 400 });
     const inv = { id: "inv-fake-" + (++FAKE.n), slug: "slug" + FAKE.n, status: "Unpaid", invoiceNumber: body.invoiceNumber, amount: body.lineItems[0].unitPrice, sent: body }; FAKE.inv.push(inv); return inv; }
@@ -63,6 +64,12 @@ async function account(pool, me) {
 // The customer's name is what the invoice is made out to: the name the tutor gave for invoices, or else the student's name.
 // When that name changes, the customer Mercury already has is renamed (invoices already sent stay as they were); if
 // Mercury won't rename it, which it refuses while a payment is on its way, a new customer is made under the new name.
+// Mercury also refuses a second customer with the same name and email, for instance one made by hand in Mercury or for
+// another student of the same family; then the one it already has is looked up and used from then on.
+async function known(name, email) {
+  const same = (a, b) => String(a || "").replace(/\s+/g, " ").trim().toLowerCase() === String(b || "").replace(/\s+/g, " ").trim().toLowerCase();
+  return ((await mercury("GET", "/ar/customers?limit=1000&order=desc")).customers || []).find((c) => c && c.id && !c.deletedAt && same(c.email, email) && same(c.name, name)) || null;
+}
 async function customer(pool, me, sid, name, email, usual) {
   name = name || email;
   const had = await row(pool, me, "cust:" + sid), was = had && (had.name == null ? usual || email : had.name);      // customers made before names were kept were made with the student's name
@@ -72,7 +79,10 @@ async function customer(pool, me, sid, name, email, usual) {
       await keep(pool, me, "cust:" + sid, { id: had.id, email, name }); return had.id; }
     catch (e) { if (!e.mercury || !e.status || e.status === 401 || e.status === 403 || e.status >= 500) throw e; }
   }
-  const c = await mercury("POST", "/ar/customers", { name, email });
+  let c = null;
+  try { c = await mercury("POST", "/ar/customers", { name, email }); }
+  catch (e) { if (!e.mercury || e.status < 400 || e.status >= 500 || !/already exists/i.test(e.why || "")) throw e;
+    c = await known(name, email).catch(() => null); if (!c) throw e; }      // not in sight: Mercury's own reason says more than ours would
   if (!c || !c.id) throw Object.assign(new Error("no customer"), { mercury: true, why: "Mercury didn't make the customer." });
   await keep(pool, me, "cust:" + sid, { id: c.id, email, name }); return c.id;
 }
