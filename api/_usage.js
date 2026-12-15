@@ -2,9 +2,16 @@
 // Rows (owner "usage"): "<YYYY-MM>|<tutor>" {cents, calls} for each tutor, "<YYYY-MM>|all" for everyone,
 // "<YYYY-MM>|told" {steps: [...]} for the alerts already sent.
 //
+// Each AI answer is paid for before it starts: reserve() sets aside the most it could cost, in one statement that also
+// checks the tutor's monthly allowance, so answers asked for at the same moment can't all pass it together. When the
+// answer ends, settle() puts in what it really cost. An answer cut off part-way is charged what is known of it (the
+// input, which Anthropic reports first) and the most its output could have been, since that isn't known.
+// enter() lets a tutor (other than the first) have only a couple of AI answers running at once; rows owner "aicall".
+//
 // Prices are US dollars per million tokens, from https://platform.claude.com/docs/en/about-claude/pricing; set
 // AI_PRICES (JSON: {"model": [input, output]}) to change them without a release. Writing to the prompt cache costs
 // 1.25 times the input price and reading from it 0.05 times, as on that page.
+const crypto = require("crypto");
 const { notify } = require("./_push");
 
 const PRICES = Object.assign({ "claude-opus-5-5": [4, 20], "claude-sonnet-5-5": [2, 10], "claude-haiku-5-5": [0.1, 0.5] },
@@ -30,7 +37,76 @@ async function record(pool, tutor, model, usage) {
     if (!usage || pool.demo) return;
     const cents = centsOf(model, usage), m = month();
     await add(pool, m + "|" + (tutor || "tutor"), cents);
-    const all = await add(pool, m + "|all", cents);
+    await alert(pool, m, await add(pool, m + "|all", cents));
+  } catch (e) {}
+}
+
+// The most an answer can cost: its input (guessed from the characters sent, generously: Chinese runs about a token a
+// character, and a picture about 1,600 tokens) and every output token it is allowed.
+function estimate(model, messages, maxOut) {
+  let chars = 0;
+  const count = (c) => { if (typeof c === "string") chars += c.length; else if (Array.isArray(c)) c.forEach((p) => { if (!p || typeof p !== "object") return;
+    if (p.type === "image" || p.type === "document") chars += 3200; else chars += String(p.text || "").length; }); };
+  (Array.isArray(messages) ? messages : [messages]).forEach((m) => count(m && typeof m === "object" ? m.content : m));
+  const input = Math.min(1e6, Math.ceil(chars / 2) + 200);
+  return { input: centsOf(model, { input_tokens: input }), output: centsOf(model, { output_tokens: maxOut }) };
+}
+
+// Sets aside what an answer may cost, before it starts. Null when that would take a tutor (other than the first) past
+// their monthly allowance. The check and the setting aside are one statement, so answers asked for together each see
+// the others' share. The hold says which month it was taken from, so it is settled there.
+async function reserve(pool, tutor, est) {
+  tutor = tutor || "tutor";
+  const hold = { tutor, m: month(), input: est.input, output: est.output, held: est.input + est.output, done: false };
+  if (pool.demo) return Object.assign(hold, { demo: true });
+  const cap = tutor === "tutor" ? null : TUTOR_MONTH * 100;
+  const r = await pool.query(
+    `insert into docs (owner, id, data) select 'usage', $1, jsonb_build_object('cents', $2::numeric, 'calls', 0) where $3::numeric is null or $2::numeric <= $3::numeric
+     on conflict (owner, id) do update set updated_at = now(), data = docs.data || jsonb_build_object('cents', coalesce((docs.data->>'cents')::numeric, 0) + $2::numeric)
+       where $3::numeric is null or coalesce((docs.data->>'cents')::numeric, 0) + $2::numeric <= $3::numeric
+     returning 1`, [hold.m + "|" + tutor, hold.held, cap]);
+  return r.rowCount ? hold : null;
+}
+
+// Puts in what an answer really cost, in place of what was set aside. `usage`: the answer's token counts; with
+// `partial` (cut off part-way) only its input counts are known, and its output is charged at the most it could be.
+// With no usage at all the whole hold stays charged, except when Anthropic refused the request outright (`refused`):
+// then nothing was used and the hold is given back. Once per hold; never throws.
+async function settle(pool, hold, model, usage, how) {
+  try {
+    if (!hold || hold.done || hold.demo) return; hold.done = true;
+    how = how || {};
+    const cents = how.refused ? 0 : !usage ? hold.held : how.partial ? centsOf(model, Object.assign({}, usage, { output_tokens: 0 })) + hold.output : centsOf(model, usage);
+    await pool.query(
+      `update docs set updated_at = now(), data = data || jsonb_build_object('cents', greatest(coalesce((data->>'cents')::numeric, 0) + $2::numeric, 0),
+         'calls', coalesce((data->>'calls')::int, 0) + $3::int) where owner = 'usage' and id = $1`, [hold.m + "|" + hold.tutor, cents - hold.held, how.refused ? 0 : 1]);
+    if (!how.refused) await alert(pool, hold.m, await add(pool, hold.m + "|all", cents));
+  } catch (e) {}
+}
+
+// Two AI answers at a time for a tutor with their own account (the first tutor's are not limited). `kind` keeps the
+// tutor's own drafting apart from their students' (tidying a list, "build the sentence"). Null: wait and try again.
+// A slot left behind by a function that was stopped mid-way stops counting after 15 minutes.
+async function enter(pool, tutor, kind, limit) {
+  const none = { leave: async () => {} };
+  if (!tutor || tutor === "tutor" || pool.demo) return none;
+  const id = tutor + "|" + kind + "|" + crypto.randomBytes(6).toString("hex"), client = await pool.connect();
+  try {
+    await client.query("begin");
+    await client.query("select pg_advisory_xact_lock(hashtext($1))", ["kewai-ai|" + tutor + "|" + kind]);
+    await client.query("delete from docs where owner = 'aicall' and split_part(id, '|', 1) = $1 and updated_at < now() - interval '15 minutes'", [tutor]);
+    const { rows } = await client.query("select count(*)::int as n from docs where owner = 'aicall' and split_part(id, '|', 1) = $1 and split_part(id, '|', 2) = $2", [tutor, kind]);
+    if (rows[0].n >= limit) { await client.query("rollback"); return null; }
+    await client.query("insert into docs (owner, id, data) values ('aicall', $1, '{}')", [id]);
+    await client.query("commit");
+  } catch (e) { try { await client.query("rollback"); } catch (e2) {} throw e; } finally { client.release(); }
+  let left = false;
+  return { leave: async () => { if (left) return; left = true; await pool.query("delete from docs where owner = 'aicall' and id = $1", [id]).catch(() => {}); } };
+}
+
+// Tells the first tutor once when the month's total passes a step.
+async function alert(pool, m, all) {
+  try {
     const passed = STEPS.filter((s) => all >= s * 100);
     if (!passed.length) return;
     const top = passed[passed.length - 1];
@@ -68,4 +144,4 @@ async function summary(pool) {
   return { now: one(now), last: one(last), steps: STEPS, perTutor: TUTOR_MONTH };
 }
 
-module.exports = { record, allowed, summary, centsOf, PRICES };
+module.exports = { record, allowed, summary, centsOf, PRICES, estimate, reserve, settle, enter, TUTOR_MONTH };
