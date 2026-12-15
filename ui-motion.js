@@ -6,7 +6,10 @@
 (function () {
   var M = window.Motion;
   var less = window.matchMedia ? matchMedia("(prefers-reduced-motion: reduce)") : { matches: false };
-  function on() { return !!(M && M.animate) && !less.matches; }
+  // kewai keeps still: pages, menus, the sidebar and notices appear in place. The one movement kept is a practice card
+  // turning over, which shows that it was turned.
+  function on() { return false; }
+  function live() { return !!(M && M.animate) && !less.matches; }
   var SPRING = { type: "spring", stiffness: 420, damping: 34, mass: 1 };
   var SOFT = { type: "spring", stiffness: 300, damping: 30, mass: 1 };
   var QUICK = { duration: 0.2, ease: [0.2, 0.8, 0.2, 1] };
@@ -121,9 +124,9 @@
 
   // Practice, on the student's page.
   function flip(card) {
-    if (!on() || !card) return;
+    if (!live() || !card) return;
     card.style.transformOrigin = "50% 50%";
-    M.animate(card, { transform: ["perspective(900px) rotateY(-90deg)", "perspective(900px) rotateY(0deg)"], opacity: [0.4, 1] }, { type: "spring", stiffness: 260, damping: 22 })
+    M.animate(card, { transform: ["perspective(900px) rotateY(-90deg)", "perspective(900px) rotateY(0deg)"], opacity: [0.4, 1] }, { duration: 0.22, ease: [0.2, 0.8, 0.2, 1] })
       .then(function () { card.style.transform = ""; card.style.opacity = ""; });
   }
   function good(el) {

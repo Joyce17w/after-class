@@ -77,7 +77,9 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
   // ---- the tutor's email link opens the thread
   await p.goto(B + "/#talk-mc"); await p.waitForTimeout(1500);
-  ok("the link in the tutor's email opens Bill's messages", /Messages/.test(await text("#talk")) && /One more thing/.test(await text("#talk")), await text("main").then((t) => t.slice(0, 200)));
+  ok("the link in the tutor's email opens Bill's messages", /^Messages/.test(await text("main h1")) && /Bill Chen/.test(await text("#talk h2")) && /One more thing/.test(await text("#talk")), await text("main").then((t) => t.slice(0, 300)));
+  const fresh = await ctx.newPage(); await fresh.goto(B + "/#talk-mc"); await fresh.waitForTimeout(2000);
+  ok("opened in a new window, the link still opens Bill's conversation in Messages", /^Messages/.test(await fresh.evaluate(() => (document.querySelector("main h1") || {}).innerText || "")) && /One more thing/.test(await fresh.evaluate(() => (document.querySelector("#talk") || {}).innerText || "")), await fresh.evaluate(() => document.querySelector("main").innerText.slice(0, 200))); await fresh.close();
 
   // ---- one New button: Write a sheet or Import
   await p.click('[data-act="new-menu"]'); await p.waitForTimeout(300);

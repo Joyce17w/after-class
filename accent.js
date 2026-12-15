@@ -4,7 +4,7 @@
 (function () {
   var LIST = [["orange", "Orange", "#F2651C"], ["vermilion", "Vermilion", "#E8421A"], ["lacquer", "Lacquer red", "#A3201E"], ["indigo", "Indigo", "#1F2F5C"], ["pine", "Pine", "#14503F"], ["plum", "Plum", "#4A1D4F"], ["ink", "Ink", "#1A1614"]];
   var THEMES = ["auto", "light", "dark"];
-  function get() { var v = ""; try { v = localStorage.getItem("kewai-accent") || ""; } catch (e) {} return LIST.some(function (x) { return x[0] === v; }) ? v : "orange"; }
+  function get() { var v = ""; try { v = localStorage.getItem("kewai-accent") || ""; } catch (e) {} return LIST.some(function (x) { return x[0] === v; }) ? v : "pine"; }
   function theme() { var v = ""; try { v = localStorage.getItem("kewai-theme") || ""; } catch (e) {} return THEMES.indexOf(v) > 0 ? v : "auto"; }
   function hex(id) { return LIST.filter(function (x) { return x[0] === id; })[0][2]; }
   function icon(size) { return "icons/a/" + get() + "-" + (size || 192) + ".png?v=1"; }

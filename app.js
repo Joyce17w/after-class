@@ -177,7 +177,7 @@ async function load(){
   if (back && docs[back] && docs[back].kind === "student") { S.studentId = back; S.view = "student"; }
   if (back) history.replaceState(null, "", location.pathname);
   const tg = /^#talk-(.+)$/.exec(location.hash || ""); let tsid = ""; try { tsid = tg ? decodeURIComponent(tg[1]) : ""; } catch (e) {}
-  if (tsid && docs[tsid] && docs[tsid].kind === "student") { S.studentId = tsid; S.view = "student"; S.talkScroll = true; }
+  if (tsid && docs[tsid] && docs[tsid].kind === "student") { S.view = "messages"; S.msgSid = tsid; talkOpen(tsid); }      // the link in "they wrote back" opens that conversation
   draftsFromDevice();
   S.ready = true; render();
   if (portal()) {
@@ -1205,11 +1205,11 @@ const lessonRow = l => `<div class="trow"><button class="tmain" data-act="lesson
 const sheetTable = (ls, empty) => `<div class="tbl">${ls.length ? `<div class="thead"><span>Sheet</span><span>Student</span><span>Class date</span><span>Words</span></div>${ls.map(lessonRow).join("")}` : `<div class="empty">${empty}</div>`}</div>`;
 
 function shell(main){
-  const v = S.view, cur = k => k === v || (k === "sheets" && v === "lesson") || (k === "students" && (v === "student" || (v === "plan" && S.planFrom === "student"))) || (k === "today" && v === "plan" && S.planFrom !== "student"), due = S.ready ? toWrite().length : 0;
+  const v = S.view, cur = k => k === v || (k === "students" && (v === "lesson" || v === "sheets" || v === "student" || (v === "plan" && S.planFrom === "student"))) || (k === "today" && v === "plan" && S.planFrom !== "student"), due = S.ready ? toWrite().length : 0;
   const nav = (k, label, icon, n, dot) => `<button class="navi" data-act="nav" data-id="${k}"${cur(k) ? ' aria-current="page"' : ""}>${ico(icon)}<span>${label}</span>${dot ? `<span class="dot" role="img" aria-label="${dot} new from students"></span>` : ""}${n ? `<span class="n">${n}</span>` : ""}</button>`;
   return `<div class="app"><aside class="side"><button class="brand" data-act="nav" data-id="today" aria-label="kewai, go to Home"><img class="logo-img" data-logo src="${window.kewaiAccent ? kewaiAccent.icon(192) : "icons/icon-192.png?v=4"}" alt="" width="28" height="28"><div><b>kewai</b><small>课外 · review sheets</small></div></button>
       <button class="newbtn" data-act="new-menu" aria-haspopup="menu" aria-expanded="${!!S.newMenu}"${v === "new" || v === "import" ? ' aria-current="page"' : ""}>${ico("plus")}<span>New</span><kbd>N</kbd></button>
-      <nav class="nav" aria-label="Main"><span class="navpill" aria-hidden="true"></span>${nav("today", "Home", "home", due, unreadAll())}${nav("sheets", "Sheets", "sheets", allLessons().filter(l => !l.example).length)}${nav("students", "Students", "students", students().filter(s => !s.example).length, notesUnreadAll())}${portal() ? nav("messages", "Messages", "chat", 0, talkUnreadAll()) : ""}${nav("money", "Money", "pay", S.ready ? toBill().length : 0)}</nav>
+      <nav class="nav" aria-label="Main"><span class="navpill" aria-hidden="true"></span>${nav("today", "Home", "home", due, unreadAll())}${nav("students", "Students", "students", students().filter(s => !s.example).length, notesUnreadAll())}${portal() ? nav("messages", "Messages", "chat", 0, talkUnreadAll()) : ""}${nav("money", "Money", "pay", S.ready ? toBill().length : 0)}</nav>
       <div class="foot">${nav("style", "Settings", "style")}<span id="inst" class="inst"></span><span class="saved" id="saved">${esc(savedText)}</span></div></aside>
     <main class="main">${main}</main>${S.newMenu ? `<button class="newshade" data-act="new-menu" aria-label="Close"></button><div class="newmenu" role="menu"><button role="menuitem" data-act="nav" data-id="new">${ico("sheets")}<span><b>Write a sheet</b><small>From today's class notes</small></span><kbd>N</kbd></button><button role="menuitem" data-act="nav" data-id="import">${ico("import")}<span><b>Import</b><small>Sheets you already have, or a list of students</small></span></button></div>` : ""}</div>`;
 }
@@ -1224,7 +1224,7 @@ function viewNew(){
       <div class="padbar">${busy ? working("Reading your notes and writing the sheet…") : `<label class="btn sm" for="ph">${ico("photo")}Add photo</label><input id="ph" type="file" accept="image/*" multiple hidden>
         ${ss.length ? `<span class="hint">For</span><button class="pick" data-act="for" data-id="" aria-pressed="${!S.forId}">Work it out</button>${ss.slice(0, 10).map(s => `<button class="pick" data-act="for" data-id="${s.id}" aria-pressed="${S.forId === s.id}">${esc(s.name)}</button>`).join("")}` : ""}
         <span class="grow"></span><span class="hint" title="Kept on this device and in your account until the sheet is made">Saved as you type</span><span class="kbd">⌘ Enter</span><button class="btn primary" data-act="make">Make the sheet</button>`}</div></div>
-    ${recent.length ? `<div class="sec"><div class="sh"><h2>Recent sheets</h2><span class="grow"></span><button class="btn sm quiet" data-act="nav" data-id="sheets">All sheets</button></div>${sheetTable(recent, "")}</div>` : ""}</div>`;
+    ${recent.length ? `<div class="sec"><div class="sh"><h2>Recent sheets</h2></div>${sheetTable(recent, "")}</div>` : ""}</div>`;
 }
 // Searching ignores tone marks, capitals and the spaces inside pinyin, so "kafei" finds kā fēi.
 const plainText = t => String(t || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/ü/g, "u");
@@ -1312,7 +1312,7 @@ function talkOpen(sid){
 }
 const talkEnd = () => setTimeout(() => { const l = document.querySelector("#talk .talk"); if (l) l.scrollTop = l.scrollHeight; }, 30);      // newest in view
 function talkWhen(at){ const d = new Date(at); if (!at || isNaN(d)) return ""; return (d.toDateString() === new Date().toDateString() ? "Today" : d.getDate() + " " + MONTHS[d.getMonth()]) + ", " + fmtTime(d); }
-function talkCard(s, open){
+function talkCard(s, open, extra){
   if (!portal() || s.example || !s.id) return "";
   // On a student's page Messages is one folded line (the last message, and whether it's new) until it's opened.
   if (!open && S.talkOpen !== s.id) { const th = (S.threads || {})[s.id], last = th && th.last, n = talkUnread(s.id);
@@ -1326,7 +1326,7 @@ function talkCard(s, open){
     : to && t.mail ? `<p class="hint">Goes to ${esc(to)} by email, with a Write back button${t.page ? ", and shows on their page" : ""}. Their answer comes back here.</p>`
     : t.page ? `<p class="hint">Shows on ${name}'s page${to ? " (email isn't set up here)" : ", since there's no email for them"}. They see it when they open it, and their answer comes back here.</p>`
     : `<p class="hint">Email isn't set up here, so messages are kept but not sent.</p>`;
-  return `<div class="card" id="talk"><h2>Messages</h2>${list}
+  return `<div class="card" id="talk"><div class="chead"><h2>${open ? name : "Messages"}</h2>${extra || ""}</div>${list}
     <textarea id="tk-text" rows="3" maxlength="4000" aria-label="Message to ${name}" placeholder="Write to ${name}"${off ? " disabled" : ""}></textarea>
     <div class="actions"><button class="btn primary" data-act="talk-send" data-id="${s.id}"${S.talking || off ? " disabled" : ""}>${S.talking ? "Sending…" : "Send"}</button></div>${where}</div>`;
 }
@@ -1338,10 +1338,11 @@ function viewMessages(){
   const sel = S.msgSid && docs[S.msgSid] ? docs[S.msgSid] : null;
   const row = s => { const t = th[s.id], last = t.last || {}, n = talkUnread(s.id);
     return `<button class="mthread${sel && sel.id === s.id ? " on" : ""}" data-act="msg-pick" data-id="${s.id}"${sel && sel.id === s.id ? ' aria-current="true"' : ""}>${ini(s)}<span class="m"><b>${esc(s.name)}${n ? ` <span class="tag">${n} new</span>` : ""}</b><span class="hint">${esc((last.by === "me" ? "You: " : "") + cut(String(last.text || "").replace(/\s+/g, " "), 80))}</span></span><span class="hint">${esc(talkWhen(last.at))}</span></button>`; };
-  const start = rest.length ? `<label class="f" style="margin-top:12px">Write to someone new<select id="msg-new"><option value="">Pick a student</option>${rest.map(s => `<option value="${s.id}">${esc(s.name)}</option>`).join("")}</select></label>` : "";
-  return `<div class="page"><div class="ph"><div class="grow"><h1>Messages</h1><p>With your students, or whoever pays for them. Their answers come back here.</p></div></div>
-    <div class="mlayout"><div class="card mlist">${rows.length ? rows.map(row).join("") : `<p class="hint">No messages yet.</p>`}${start}</div>
-    <div class="mopen">${sel ? `<div class="actions" style="margin-top:0"><button class="btn sm quiet" data-act="student" data-id="${sel.id}">${esc(sel.name)}'s page</button></div>${talkCard(sel, true)}` : rows.length ? `<div class="card"><p class="hint">Pick a conversation.</p></div>` : ""}</div></div></div>`;
+  const start = rest.length ? `<select id="msg-new" aria-label="New message to"><option value="">New message to…</option>${rest.map(s => `<option value="${s.id}">${esc(s.name)}</option>`).join("")}</select>` : "";
+  const page = sel ? `<button class="btn sm" data-act="student" data-id="${sel.id}">${ico("user")}Open their page</button>` : "";
+  return `<div class="page wide"><div class="ph"><div class="grow"><h1>Messages</h1><p>With your students, or whoever pays for them. Their answers come back here.</p></div></div>
+    <div class="mlayout${sel ? " picked" : ""}"><div class="mlist">${start ? `<div class="mnew">${start}</div>` : ""}<div class="mrows">${rows.length ? rows.map(row).join("") : `<p class="hint" style="padding:12px">No messages yet.</p>`}</div></div>
+    <div class="mopen">${sel ? talkCard(sel, true, page) : `<div class="mempty"><p class="hint">${rows.length ? "Pick a conversation on the left." : "Pick a student above to write to them."}</p></div>`}</div></div></div>`;
 }
 function loadInbox(){
   if (!portal()) return;
@@ -1407,7 +1408,7 @@ function viewToday(){
   const now = new Date(), ss = students().filter(s => !s.example),
     // a weekly class that was moved shows once, at its new time, not also as a cancelled row at the old one
     all = classes(0, 7).filter(c => !(c.off && (c.s.extras || []).some(x => x.from === c.date))), due = toWrite();
-  const head = `<div class="ph"><div class="grow"><p class="eyebrow">Today</p><h1>${DAYS[now.getDay()]}, ${now.getDate()} ${MONTHS[now.getMonth()]}</h1></div><button class="btn sm quiet show-m" data-act="nav" data-id="style" aria-label="Settings" title="Settings">${ico("gear")}</button>${portal() && ss.length ? `<button class="btn" data-act="send-pick">Send something</button>` : ""}<button class="btn primary hide-m" data-act="nav" data-id="new">${ico("plus")}New sheet</button></div>`;
+  const head = `<div class="ph"><div class="grow"><p class="eyebrow">Today</p><h1>${DAYS[now.getDay()]}, ${now.getDate()} ${MONTHS[now.getMonth()]}</h1></div><button class="btn sm quiet show-m" data-act="nav" data-id="style" aria-label="Settings" title="Settings">${ico("gear")}</button>${portal() && ss.length ? `<button class="btn" data-act="send-pick">Send something</button>` : ""}</div>`;
   if (!ss.length) return `<div class="page narrow">${head}<div class="card"><h2>Three steps to get going</h2>
       <ol class="steps3"><li><span>Add your students. A name is enough.</span></li><li><span>Give each one their class time, and this page shows your week.</span></li><li><span>After a class, put in your notes and the review sheet is written for you to check.</span></li></ol>
       <div class="actions"><button class="btn primary" data-act="nav" data-id="students">Add a student</button><button class="btn" data-act="nav" data-id="import">Bring in a list</button></div></div></div>`;
@@ -1495,7 +1496,8 @@ function viewStudents(){
       <p class="hint">A name is enough, or add what you know: Tom, 12, speaks Cantonese at home, traditional, loves basketball. Leave the level out and it's set from their first class.</p></div>
     <div class="tbl people${portal() ? " eyes" : ""}">${ss.length ? `<div class="thead"><span>Student</span><span>Level</span><span>Sheets</span><span>Words</span></div>${ss.map(s =>
       `<div class="trow"><button class="tmain" data-act="student" data-id="${s.id}"><b>${ini(s)}${esc(s.name)}${s.example ? `<span class="tag pen">Sample</span>` : ""}${unreadNotes(s.id).length ? `<span class="tag pen">New note</span>` : ""}</b><span>${esc(levelName(s))}</span><span class="c4">${lessonsOf(s.id).length}</span><span class="c4">${knownWords(s.id, null).length}</span></button>${portal() && !s.example ? `<a class="eye" href="s?as=${encodeURIComponent(s.id)}" aria-label="See what ${esc(s.name)} sees" title="See what ${esc(s.name)} sees">${ico("eye")}</a>` : portal() ? `<span class="eye none"></span>` : ""}</div>`).join("")}`
-      : `<div class="empty"><p>No students yet. Add one above, or just make a sheet and name them in your notes.</p></div>`}</div></div>`;
+      : `<div class="empty"><p>No students yet. Add one above, or just make a sheet and name them in your notes.</p></div>`}</div>
+    ${(() => { const loose = allLessons().filter(l => !l.example && !(docs[l.studentId] && docs[l.studentId].kind === "student")); return loose.length ? `<div class="sec"><div class="sh"><h2>Not assigned to anyone</h2></div><p class="hint">Open a sheet to say who it's for, and it moves under that student.</p>${sheetTable(loose, "")}</div>` : ""; })()}</div>`;
 }
 function viewPlan(l){
   const P = l.plan, s = studentOf(l), busy = S.busy && S.busy.id === l.id;
@@ -1522,7 +1524,7 @@ function viewLesson(){
   if (l.prep) return viewPlan(l);
   const s = studentOf(l), busy = S.busy && S.busy.id === l.id, ss = students().filter(x => !x.example && !isTutor(x.name));
   const sel = (f, map) => `<select class="mini" id="ls-${f}" data-sbind="${f}" data-sid="${s.id}" aria-label="${f}">${opts(map, s[f])}</select>`;
-  return `<div class="topbar"><button class="btn sm quiet" data-act="nav" data-id="sheets" aria-label="Back to sheets">${ico("back")}<span class="lbl">Sheets</span></button>
+  return `<div class="topbar">${docs[l.studentId] && docs[l.studentId].kind === "student" ? `<button class="btn sm quiet" data-act="student" data-id="${l.studentId}" aria-label="Back to ${esc(docs[l.studentId].name)}">${ico("back")}<span class="lbl">${esc(docs[l.studentId].name)}</span></button>` : `<button class="btn sm quiet" data-act="nav" data-id="students" aria-label="Back to students">${ico("back")}<span class="lbl">Students</span></button>`}
       ${s.id ? `<button class="name" data-act="student" data-id="${s.id}">${esc(s.name)}</button>${l.example ? `<span class="tag pen">Sample, not saved</span>` : ""}<div class="tmeta">${l.example ? "" : `<button class="btn sm quiet" data-act="unassign">Change student</button>`}${sel("level", LEVELS)}${sel("script", SCRIPTS)}${sel("pinyin", PINYIN)}<input class="mini" id="f-date" type="date" data-lbind="date" value="${esc(l.date)}" aria-label="Class date"></div>`
         : `<span class="hint">Who was this class with?</span>${ss.map(x => `<button class="pick" data-act="assign" data-id="${x.id}">${esc(x.name)}</button>`).join("")}<input class="mini" id="newname" placeholder="New student's name" aria-label="New student's name"><button class="btn sm" data-act="assign-new">Add</button>`}
       <span class="grow"></span>
@@ -1867,7 +1869,7 @@ const ACT = {
   "portal-copy"(){ const el = $("#plink"); if (!el) return "norender";
     (navigator.clipboard ? navigator.clipboard.writeText(el.value) : Promise.reject()).then(() => toast("Link copied."), () => { el.focus(); el.select(); toast("Select the link and copy it."); }); return "norender"; },
   "portal-share-all"(){ lessonsOf(S.studentId).forEach(l => { if (!l.prep && !l.shared && !l.example) { l.shared = true; save(l.id); } }); toast("All of their sheets are on their side."); },
-  "del-lesson"(id){ remove(id); if (S.view === "lesson" && S.lessonId === id) S.view = "sheets"; },
+  "del-lesson"(id){ const sid = docs[id] && docs[id].studentId; remove(id); if (S.view === "lesson" && S.lessonId === id) { if (sid && docs[sid]) { S.studentId = sid; S.view = "student"; } else S.view = "students"; } },
   "sheet-kind"(id){ S.fKind = S.fKind === id ? "" : id; },
   "sheet-who"(id){ S.fStudent = docs[id] ? id : ""; keepSheetPrefs({ who: S.fStudent }); window.scrollTo(0, 0); showWho(); },
   grp(id){ S.open[id] = !S.open[id]; },
@@ -2107,7 +2109,7 @@ const ACT = {
   "cal-export"(){ const t = icsText(); if (!t) { toast("Add a class time first."); return "norender"; }
     if (!downloads) { toast("Saving files isn't available here."); return "norender"; }
     downloads.save({ filename: "My classes.ics", data: t }).then(() => toast("Open the file and choose Add All."), e => { if (!e || e.code !== "declined") toast("Couldn't hand the file to your phone."); }); return "norender"; },
-  "del-sample"(){ dropExample(); settings().noSample = true; save("settings"); if (S.view === "student" && !docs[S.studentId]) S.view = "students"; if (S.view === "lesson" && !docs[S.lessonId]) S.view = "sheets"; },
+  "del-sample"(){ dropExample(); settings().noSample = true; save("settings"); if (S.view === "student" && !docs[S.studentId]) S.view = "students"; if (S.view === "lesson" && !docs[S.lessonId]) S.view = "students"; },
   lesson(id){ S.sheetBack = S.view === "sheets"; S.sheetY = window.scrollY; sawSheet(id); S.fileReady = null; S.lessonId = id; S.view = "lesson"; S.tryIt = false; S.err = ""; S.textOut = ""; S.revise = ""; window.scrollTo(0, 0); },
   try(id){ S.tryIt = id === "view"; },
   assign(id){ const l = docs[S.lessonId]; l.studentId = id; save(l.id); },

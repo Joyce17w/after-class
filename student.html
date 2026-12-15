@@ -12,7 +12,8 @@
 <link rel="icon" href="icons/icon-192.png?v=4">
 <script src="accent.js"></script>
 <title>kewai 课外</title>
-<link rel="preload" href="fonts/CalSansTextUI.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Sans+3:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Source+Serif+4:opsz,wght@8..60,500;8..60,600&display=swap">
 <link rel="stylesheet" href="ui.css">
 <style>
 /* The student's page. Tokens and controls come from ui.css (always light here: data-light on <html>).
@@ -36,7 +37,7 @@ h2{font-size:17px;font-weight:600}
 .box{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:10px}
 .box.due{border-color:var(--ink);box-shadow:4px 4px 0 var(--ink)}
 .hello{flex-direction:row;align-items:center;gap:22px;padding:24px 22px;flex-wrap:wrap}
-.hello .hw{flex:none;line-height:1}.hello .hw .zh{font-size:92px;font-weight:400;color:var(--red)}.hello .hw .py{font-size:44px;font-weight:600;color:var(--red);letter-spacing:-.01em}
+.hello .hw{flex:none;line-height:1}.hello .hw .zh{font-size:92px;font-weight:400;color:var(--red)}.hello .hw .py{font-size:44px;font-weight:600;color:var(--red);letter-spacing:0}
 .hello .ht{flex:1 1 260px;display:flex;flex-direction:column;gap:8px;min-width:0}.hello h1{font-size:28px}
 .step{display:flex;gap:14px;align-items:flex-start;padding:12px 0;border-top:1px solid var(--line)}.step:first-of-type{border-top:0;padding-top:2px}.step:last-child{padding-bottom:0}
 .step>i{flex:none;width:36px;height:36px;border-radius:50%;background:var(--soft);display:grid;place-items:center;font-style:normal;font-family:var(--kai);font-size:20px}
@@ -236,10 +237,10 @@ nav button[aria-current="page"] .zh{color:var(--red)}
 .brand{font-size:12px;font-weight:650;letter-spacing:.06em;text-transform:uppercase;color:var(--accent-ink)}
 h1{font-size:32px;line-height:1.1}
 h1 .zh{font-weight:400;font-family:var(--kai)}
-h2{font:600 18px/1.25 var(--display);letter-spacing:-.015em}
-.big,.fig b,.hero .big{font-family:var(--display);letter-spacing:-.03em}
+h2{font:600 18px/1.25 var(--display);letter-spacing:0}
+.big,.fig b,.hero .big{font-family:var(--display);letter-spacing:0}
 .box{border:0;border-radius:var(--r-xl);padding:20px;background:var(--raised);box-shadow:var(--sh-2)}
-.box.due{box-shadow:0 0 0 2px var(--accent),0 5px 0 var(--accent-deep),0 18px 40px -22px color-mix(in oklab,var(--accent) 60%,transparent)}
+.box.due{box-shadow:0 0 0 2px var(--accent)}
 .box.said{box-shadow:0 0 0 1.5px var(--accent),var(--sh-2)}
 .hello{background:radial-gradient(120% 120% at 0% 0%,var(--accent-soft),transparent 60%),var(--raised)}
 .hello .hw .zh,.hello .hw .py{color:var(--accent)}
@@ -248,13 +249,13 @@ h2{font:600 18px/1.25 var(--display);letter-spacing:-.015em}
 .paper{border:0;border-radius:var(--r-lg);box-shadow:var(--sh-2)}
 /* cards you practise on */
 .fc,.q{border:0;border-radius:28px;background:var(--raised);box-shadow:0 0 0 1px var(--line),0 6px 0 var(--line-2),0 22px 44px -26px rgba(17,17,16,.3);transition:transform var(--t-1) var(--ease),box-shadow var(--t-1) var(--ease)}
-.fc:not(.still):active{transform:translateY(4px);box-shadow:0 0 0 1px var(--line),0 2px 0 var(--line-2)}
+.fc:not(.still):active{box-shadow:0 0 0 1px var(--line),0 2px 0 var(--line-2)}
 .fc .p,.word .p{color:var(--accent-ink)}
-.play{border:0;background:var(--accent);color:var(--on-accent);box-shadow:inset 0 1px 0 rgba(255,255,255,.25),0 5px 0 var(--accent-deep),0 14px 26px -12px var(--accent);transition:transform var(--t-1) var(--ease),box-shadow var(--t-1) var(--ease)}
-.play:active{transform:translateY(4px);box-shadow:inset 0 1px 0 rgba(255,255,255,.2),0 1px 0 var(--accent-deep)}
+.play{border:0;background:var(--accent);color:var(--on-accent);box-shadow:none;transition:transform var(--t-1) var(--ease),box-shadow var(--t-1) var(--ease)}
+.play:active{box-shadow:none}
 .opt,.chip,.tile{border:0;background:var(--raised);box-shadow:0 0 0 1.5px var(--line),0 3px 0 var(--line-2);transition:transform var(--t-1) var(--ease),box-shadow var(--t-1) var(--ease),background var(--t-1)}
 .opt{border-radius:var(--r-lg)}.chip{border-radius:var(--r-md)}.tile{border-radius:var(--r-lg)}
-.opt:active,.chip:active,.tile:active{transform:translateY(2px);box-shadow:0 0 0 1.5px var(--line),0 1px 0 var(--line-2)}
+.opt:active,.chip:active,.tile:active{box-shadow:0 0 0 1.5px var(--line),0 1px 0 var(--line-2)}
 .tile:hover{box-shadow:0 0 0 1.5px var(--ink-2),0 3px 0 var(--ink-2)}
 .tile svg{color:var(--accent)}
 .opt.sel{box-shadow:0 0 0 2px var(--ink),0 3px 0 var(--ink)}
@@ -263,10 +264,10 @@ h2{font:600 18px/1.25 var(--display);letter-spacing:-.015em}
 .opt kbd{border:0;background:var(--soft)}
 .fb{border-radius:var(--r-lg)}.fb.ok{background:var(--ok-soft)}.fb.no{background:var(--bad-soft)}.fb .p{color:var(--bad)}
 .ticks i.no{background:var(--bad)}
-.hero{border-radius:var(--r-xl);padding:26px 24px;background:radial-gradient(130% 150% at 100% 0%,color-mix(in oklab,var(--accent) 50%,transparent),transparent 58%),var(--ink)}
+.hero{border-radius:var(--r-xl);padding:26px 24px;background:var(--ink)}
 .hero .btn.go{background:#fff;color:var(--ink);box-shadow:0 3px 0 #C9C9C4}
 .hero.calm{background:var(--soft)}
-.hero.calm .btn.go{background:var(--accent);color:var(--on-accent);box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 3px 0 var(--accent-deep)}
+.hero.calm .btn.go{background:var(--accent);color:var(--on-accent);box-shadow:none}
 .fig b{font-size:30px}
 .kswitch[aria-checked="true"]{background:var(--accent)}
 .kswitch::after{transition:transform var(--t-2) cubic-bezier(.3,1.5,.6,1)}
@@ -280,7 +281,7 @@ nav{background:color-mix(in srgb,var(--bg) 84%,transparent);-webkit-backdrop-fil
 nav button{transition:color var(--t-1)}
 nav button[aria-current="page"],nav button[aria-current="page"] .zh{color:var(--accent-ink)}
 nav button .zh{transition:transform var(--t-2) var(--ease)}
-nav button:active .zh{transform:scale(.9)}
+nav button:active .zh{}
 </style>
 </head>
 <body>
