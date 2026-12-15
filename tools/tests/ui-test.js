@@ -5,6 +5,7 @@ const fs = require("fs"), { execSync } = require("child_process");
 const ROOT = require("path").join(__dirname, "../.."), B = "http://localhost:" + (process.env.KEWAI_TEST_PORT || 4199);
 const env = {}; fs.readFileSync(__dirname + "/../.env.test", "utf8").split("\n").forEach((l) => { const m = /^([A-Z_]+)=(.*)$/.exec(l); if (m) env[m[1]] = m[2]; });
 if (process.env.DATABASE_URL) env.DATABASE_URL = process.env.DATABASE_URL;      // tools/check.sh may point the run at another scratch database
+if (!/(localhost|127\.0\.0\.1).*(stress|test)/.test(env.DATABASE_URL || "")) { console.error("Refusing: DATABASE_URL is not a local scratch database."); process.exit(2); }      // as tools/check.sh
 const reseed = () => execSync(`python3 ${ROOT}/tools/monkey-seed.py | psql "${env.DATABASE_URL}" -q`, { stdio: "ignore" });
 let pass = 0, fail = 0; const errs = [];
 const ok = (name, cond, extra) => { if (cond) pass++; else { fail++; console.log("  FAIL " + name + (extra !== undefined ? " -> " + JSON.stringify(extra) : "")); } };

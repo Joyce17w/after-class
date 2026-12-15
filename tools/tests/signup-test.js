@@ -101,12 +101,15 @@ let pass = 0, fail = 0; const ok = (name, cond, extra) => { if (cond) pass++; el
   await p.waitForTimeout(2500);
   const docsNow = await p3.evaluate(() => fetch("api/docs").then((r) => r.json()));
   ok("a save from a tab still open for the first account doesn't land in the other account", !(docsNow.docs || []).some((d) => d.id === "from-old-tab"), (docsNow.docs || []).map((d) => d.id));
-  ok("that tab starts again instead", await p.evaluate(() => !window.__old).catch(() => true));
+  await p.waitForLoadState("load"); await p.waitForSelector(".nav", { timeout: 10000 });
+  ok("that tab starts again instead", (await p.evaluate(() => window.__old)) === undefined);
+  ok("now as the account signed in", (await p.evaluate(() => fetch("api/account").then((r) => r.json()))).email === other);
+  // Sign out pressed in one tab: the other starts again at once, at the sign-in screen
+  await p3.goto(B + "/?s=6#style"); await p3.waitForSelector('[data-act="set-open"][data-id="device"]'); await p3.click('[data-act="set-open"][data-id="device"]'); await p3.waitForSelector('[data-local="signout"]');
   await p.evaluate(() => { window.__old = 1; });
-  await p3.evaluate(() => fetch("api/session", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: "{}" }));
-  await p3.evaluate(() => localStorage.removeItem("kehou-who"));          // what Sign out does in a tab, which other tabs hear of
-  await p.waitForTimeout(1500);
-  ok("a sign-out in another tab starts this one again at once", await p.evaluate(() => !window.__old).catch(() => true));
+  await p3.click('[data-local="signout"]'); await p3.waitForSelector("#signin form", { timeout: 10000 });
+  await p.waitForTimeout(1500); await p.waitForLoadState("load"); await p.waitForSelector("#signin form", { timeout: 10000 }).catch(() => {});
+  ok("a sign-out in another tab starts this one again at once", (await p.evaluate(() => window.__old)) === undefined && !!(await p.$("#signin form")));
   await p3.close();
   await p.goto(B + "/"); await signin();
   await p.fill("#signin input[name=email]", email); await p.fill("#signin input[name=password]", PW + "#"); await p.click("#signin button[type=submit]");
