@@ -1080,17 +1080,19 @@ const usualBill = s => { const st = settings(), r = amountOf(st.rate); if (s && 
 const bankFor = s => !!S.merc && howOf(s) === "invoice" && cardUsd() && !!String(billOf(s).email || "").trim();
 // Whether PayPal itself sends this student the request, from the tutor's PayPal business account.
 const ppFor = s => !!S.pp && howOf(s) === "paypal" && cardUsd() && !!String(billOf(s).email || "").trim();
-// Taking back a request PayPal sent cancels it in PayPal first, so it can't be paid by mistake; only then does it come off the list.
-// If PayPal says it was paid meanwhile, it is kept, as paid.
-const ppTakeBack = (s, k) => { const c = billable(s.id).find(c => bkey(c) === k);
-  if (!c) { toast("That class is too old to cancel from here. Cancel the request in PayPal."); return "norender"; }
+// Taking back a request PayPal sent, or an invoice Mercury wrote, cancels it there first, so it can't be paid by mistake; only then does it come off the list.
+// If PayPal or Mercury says it was paid meanwhile, it is kept, as paid.
+const takeBack = (s, k) => { const c = billable(s.id).find(c => bkey(c) === k), r0 = billedOf(s)[k], where = isObj(r0) && r0.bank ? "Mercury" : "PayPal", thing = where === "Mercury" ? "invoice" : "request";
+  if (!c) { toast("That class is too old to cancel from here. Cancel the " + thing + " in " + where + "."); return "norender"; }
   if (S.undoing) return "norender"; S.undoing = k; render();
   const fin = (msg, change) => { S.undoing = ""; if (change) { const m = Object.assign({}, s.billed); change(m); s.billed = m; save(s.id); } toast(msg); render(); };
   net("api/bill", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ student: s.id, date: c.date, time: pad2(c.start.getHours()) + ":" + pad2(c.start.getMinutes()), second: !!c.at2, xid: c.xid || "", day: today(), cancel: true }) })
     .then(r => r.json().then(j => ({ r, j }), () => ({ r, j: {} })))
-    .then(({ r, j }) => !(r.ok && j.ok) ? fin(j.error === "paypal" ? "PayPal didn't cancel it" + (j.why ? ": " + j.why : "") + ". Nothing changed." : "Couldn't cancel it. Nothing changed; try again.")
-      : j.paid ? fin("PayPal says that one is already paid, so it stays, as paid.", m => { m[k] = Object.assign({}, m[k], { paid: today() }); })
-      : fin(j.none ? "Taken off the list." : "Cancelled in PayPal and taken off the list. " + String(s.name || "").split(" ")[0] + " can't pay it now.", m => { delete m[k]; }),
+    .then(({ r, j }) => { const w = j.via === "mercury" ? "Mercury" : j.via === "paypal" ? "PayPal" : where;
+      return !(r.ok && j.ok) ? fin(j.error === "paypal" || j.error === "mercury" ? (j.error === "mercury" ? "Mercury" : "PayPal") + " didn't cancel it" + (j.why ? ": " + j.why : "") + ". Nothing changed." : "Couldn't cancel it. Nothing changed; try again.")
+      : j.paid ? fin(w + " says that one is already paid, so it stays, as paid.", m => { m[k] = Object.assign({}, m[k], { paid: today() }); })
+      : j.processing ? fin(w + " says their payment is already on its way, so it can't be cancelled. Nothing changed.")
+      : fin(j.none ? "Taken off the list." : "Cancelled in " + w + " and taken off the list. " + String(s.name || "").split(" ")[0] + " can't pay it now.", m => { delete m[k]; }); },
       () => fin("Couldn't reach kewai. Nothing changed; try again."));
   return "norender"; };
 const canMailFor = s => { const how = howOf(s); if (bankFor(s) || ppFor(s)) return true; return !!S.mail && how !== "cash" && (how !== "card" || (S.card && cardUsd())) && !(how === "invoice" && invUrl()) && !!String(billOf(s).email || "").trim() && !!String(settings().replyTo || "").trim(); };
@@ -1904,7 +1906,7 @@ const ACT = {
   "money-unpaid"(id){ const i = id.indexOf(" "), s = docs[id.slice(0, i)], k = id.slice(i + 1), r = s && billedOf(s)[k]; if (!isObj(r)) return; const m = Object.assign({}, s.billed);
     if (r.paid) { const o = Object.assign({}, r); delete o.paid; m[k] = o; toast("Back under Waiting."); } else { delete m[k]; toast("Taken off. If the class was in the last six weeks it's back under To request."); } s.billed = m; save(s.id); },
   "money-undo"(id){ const i = id.indexOf(" "), s = docs[id.slice(0, i)], k = id.slice(i + 1); if (!s || !own(billedOf(s), k)) return;
-    if (isObj(billedOf(s)[k]) && billedOf(s)[k].pp && S.pp) return ppTakeBack(s, k);
+    if (isObj(billedOf(s)[k]) && ((billedOf(s)[k].pp && S.pp) || (billedOf(s)[k].bank && S.merc))) return takeBack(s, k);
     const m = Object.assign({}, s.billed); const r = billedOf(s)[k]; delete m[k]; s.billed = m; save(s.id);
     toast(isObj(r) && r.bank ? "Taken off the list. The Mercury invoice is still open: cancel it in Mercury too, or they can still pay it." : isObj(r) && r.mail ? "Taken off the list. The email already sent can't be taken back." : "Taken off the waiting list."); },
   "money-allpaid"(){ S.confirm = null; let n = 0; ledger().filter(x => !x.paid).forEach(x => { const m = Object.assign({}, x.s.billed); m[x.k] = Object.assign({}, x.r, { paid: today() }); x.s.billed = m; n++; }); students().forEach(s => { if (!s.example && isObj(s.billed)) save(s.id); }); toast(n + " marked paid."); },
@@ -1972,7 +1974,7 @@ const ACT = {
     return "norender"; },
   "bill-skip"(key){ return ACT["bill-done"](key, true); },
   "bill-undo"(key){ const c = billable().find(c => c.key === key); if (!c || !own(billedOf(c.s), bkey(c))) return;
-    if (isObj(billedOf(c.s)[bkey(c)]) && billedOf(c.s)[bkey(c)].pp && S.pp) return ppTakeBack(c.s, bkey(c));
+    { const r = billedOf(c.s)[bkey(c)]; if (isObj(r) && ((r.pp && S.pp) || (r.bank && S.merc))) return takeBack(c.s, bkey(c)); }
     const m = Object.assign({}, c.s.billed); delete m[bkey(c)]; c.s.billed = m; save(c.s.id); toast("Back on the list."); },
   "no-sheets"(sid){ const s = docs[sid]; if (!s || s.kind !== "student") return "norender";
     if (noSheets(s)) { delete s.noSheets; toast("Sheets and plans are back on for " + (s.name || "them") + "."); }

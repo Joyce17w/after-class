@@ -14,6 +14,10 @@ const srv = http.createServer((req, res) => { let raw = ""; req.on("data", (d) =
   if (req.method === "POST" && url === "/ar/invoices") { if (bank.mode === "nocard" && body.creditCardEnabled) return out(400, { errors: { message: "Stripe account is not connected" } });
     if (bank.invoices.some((i) => i.invoiceNumber === body.invoiceNumber)) return out(400, { errors: { message: "Invoice number already exists" } });
     const inv = { id: "i" + (bank.invoices.length + 1), slug: "slug" + (bank.invoices.length + 1), status: "Unpaid", invoiceNumber: body.invoiceNumber }; bank.invoices.push(inv); return out(200, inv); }
+  const one = /^\/ar\/invoices\/([^/?]+)(\/cancel)?$/.exec(url), it = one && bank.invoices.find((i) => i.id === decodeURIComponent(one[1]));
+  if (one && !it) return out(404, { errors: { message: "invoiceId not found" } });
+  if (one && req.method === "POST" && one[2]) { if (it.status !== "Unpaid") return out(400, { errors: { message: "Only unpaid invoices can be canceled" } }); it.status = "Cancelled"; return out(200, {}); }
+  if (one && req.method === "GET") return out(200, it);
   if (req.method === "GET" && url.indexOf("/ar/invoices") === 0) return out(200, { invoices: bank.invoices, page: {} });
   out(404, { message: "nope" }); }); });
 // a pool that keeps rows in memory and understands the three statements _mercury.js uses
@@ -21,6 +25,7 @@ const rows = new Map(), pool = { query: async (sql, a) => {
   if (/^select data from docs/.test(sql)) { const r = rows.get(a[0] + "\n" + a[1]); return { rows: r ? [{ data: r.data }] : [] }; }
   if (/^insert into docs/.test(sql)) { rows.set(a[0] + "\n" + a[1], { data: JSON.parse(a[2]), at: Date.now() }); return { rows: [] }; }
   if (/^select id, data from docs/.test(sql)) return { rows: [...rows].filter(([k]) => k.indexOf(a[0] + "\n") === 0 && k.indexOf("|") > 0).map(([k, r]) => ({ id: k.split("\n")[1], data: r.data })) };
+  if (/^delete from docs/.test(sql)) { rows.delete(a[0] + "\n" + a[1]); return { rows: [] }; }
   throw new Error("pool: " + sql); } };
 (async () => {
   await new Promise((r) => srv.listen(0, "127.0.0.1", r));
@@ -66,6 +71,23 @@ const rows = new Map(), pool = { query: async (sql, a) => {
   const other = await M.invoice(pool, me, c({ amount: 40 }), "ana@example.com", "2026-12-06").catch((x) => x);
   ok("the same class at a different amount is a different invoice", other && other.number && other.number !== one.number, other);
   ok("another tutor's invoice for the same class has its own number", (await M.invoice(pool, "tutor2", c(), "ana@example.com", "2026-12-06")).number !== one.number);
+
+  // ---- Undo: cancelling the invoice in Mercury
+  const u = await M.invoice(pool, me, c({ sid: "s9", key: "2026-12-09|u" }), "eve@example.com", "2026-12-09"), uInv = () => bank.invoices.find((i) => i.id === u.id);
+  let r = await M.cancel(pool, me, "s9", "2026-12-09|u");
+  ok("Undo cancels the invoice in Mercury and forgets it here", r.cancelled && uInv().status === "Cancelled" && !(await M.sent(pool, me, "s9", "2026-12-09|u")) && bank.calls.some((x) => x.m === "POST" && x.url === "/ar/invoices/" + u.id + "/cancel"), r);
+  const u2 = await M.invoice(pool, me, c({ sid: "s9", key: "2026-12-09|u" }), "eve@example.com", "2026-12-09");
+  ok("after Undo, sending again writes a new invoice, under the next number", u2.id !== u.id && u2.number === u.number + "-2" && bank.invoices.find((i) => i.id === u2.id).status === "Unpaid", u2);
+  ok("cancelling something never invoiced does nothing", (await M.cancel(pool, me, "s9", "nope|x")).none === true);
+  bank.invoices.find((i) => i.id === u2.id).status = "Processing"; r = await M.cancel(pool, me, "s9", "2026-12-09|u");
+  ok("an invoice whose payment is on its way is not cancelled", r.processing && bank.invoices.find((i) => i.id === u2.id).status === "Processing" && !!(await M.sent(pool, me, "s9", "2026-12-09|u")), r);
+  bank.invoices.find((i) => i.id === u2.id).status = "Paid"; r = await M.cancel(pool, me, "s9", "2026-12-09|u");
+  ok("a paid invoice is never cancelled, and is kept as paid", r.paid && bank.invoices.find((i) => i.id === u2.id).status === "Paid" && (await M.sent(pool, me, "s9", "2026-12-09|u")).paid === true, r);
+  const u3 = await M.invoice(pool, me, c({ sid: "s8", key: "2026-12-09|v" }), "eve@example.com", "2026-12-09"); bank.invoices.find((i) => i.id === u3.id).status = "Cancelled";
+  const nCancel = bank.calls.filter((x) => /\/cancel$/.test(x.url)).length; r = await M.cancel(pool, me, "s8", "2026-12-09|v");
+  ok("one already cancelled in Mercury by hand just comes off the list", r.cancelled && bank.calls.filter((x) => /\/cancel$/.test(x.url)).length === nCancel, r);
+  for (const k of [...rows.keys()]) if (/\ns[89]\|/.test(k)) rows.delete(k);
+  bank.invoices.filter((i) => i.id === u.id || i.id === u2.id || i.id === u3.id).forEach((i) => { i.status = "Cancelled"; });
 
   ok("nothing is paid yet", JSON.stringify(await M.paid(pool, me)) === "{}");
   bank.invoices.find((i) => i.invoiceNumber === other.number).status = "Paid"; bank.invoices[1].status = "Cancelled"; const before = bank.calls.length;

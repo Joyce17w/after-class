@@ -95,6 +95,10 @@ let pass = 0, fail = 0; const ok = (name, cond, extra) => { if (cond) pass++; el
     ok("it waits under Waiting as an invoice", /One[\s\S]*Invoice sent/.test(await text("#m-wait")), await text("#m-wait"));
     const dup = await ctx.request.post(B + "/api/bill", { data: { student: "mb", date: day(1), time: "11:00", xid: "xm" }, headers: H });
     ok("the same class can't be invoiced twice", dup.status() === 409, dup.status());
+    await p.click('#m-wait .need:has-text("One") [data-act="money-undo"]'); await p.waitForTimeout(1500);
+    ok("Undo cancels the invoice in Mercury and says so", /Cancelled in Mercury and taken off the list/.test(await text("#toast")) && !Object.keys((await doc("mb")).billed || {}).length, await text("#toast"));
+    await p.click('#m-ask [data-act="money-ask"]:has-text("Send invoice for $35.00")'); await p.waitForTimeout(2000);
+    ok("invoicing again after Undo sends a new invoice", Object.keys((await doc("mb")).billed || {}).length === 1 && /One[\s\S]*Invoice sent/.test(await text("#m-wait")), await text("#m-wait"));
     await p.goto(B + "/?m=3#money"); await p.waitForSelector("#m-got"); await p.waitForTimeout(2000);
     ok("once Mercury says it's paid, it moves to History by itself", /One[\s\S]*by invoice/.test(await text("#m-got")) && !/One/.test(await text("#m-wait")), { got: await text("#m-got"), wait: await text("#m-wait") }); }
 
