@@ -86,7 +86,9 @@ let pass = 0, fail = 0; const ok = (name, cond, extra) => { if (cond) pass++; el
   const odd = [
     ["plan3", { goal: "Patterns", patterns: ["了 for done things", { pattern: "A 比 B", how: "compare" }], steps: ["Role-play", "Review"], words: ["药"], warmup: ["Chat"], watch: "tones" }, ["了 for done things", "A 比 B", "Role-play", "Review", "药", "Chat", "tones"]],
     ["plan4", "Only a goal, as text", ["Only a goal, as text"]],
-    ["plan5", { goal: 42, homework: ["read"], steps: { do: "not in a list" } }, ["42"]],
+    ["plan5", { goal: 42, homework: ["read", "write"], steps: { do: "not in a list" }, warmup: { do: "hello there" }, watch: [{ note: "watch tones" }, ["nested one"]] }, ["42", "read", "write", "not in a list", "hello there", "watch tones", "nested one"]],
+    ["plan6", [{ do: "Role-play it" }, null, "Review it"], ["Role-play it", "Review it"]],
+    ["plan7", { goal: "x", steps: [{ minutes: "<b id=inj>5</b>", do: "Talk a lot" }, { minutes: 5 }], patterns: [{ how: "only a how" }, { pattern: "把 sentences", examples: "把书给我" }] }, ["Talk a lot", "only a how", "把 sentences", "把书给我"]],
   ];
   for (const [id, plan, want] of odd) {
     await put(id, { id, kind: "lesson", prep: true, studentId: sid, date: new Date().toISOString().slice(0, 10), created: Date.now(), review: { title: "Odd " + id }, plan });
@@ -96,9 +98,15 @@ let pass = 0, fail = 0; const ok = (name, cond, extra) => { if (cond) pass++; el
     const body = await text("main");
     ok(id + ": opens", new RegExp("Odd " + id).test(await text("h1")), await text("h1"));
     ok(id + ": shows everything that was written", want.every((w) => body.includes(w)), want.filter((w) => !body.includes(w)));
+    ok(id + ": no undefined, null or [object Object] on the page", !/\bundefined\b|\bnull\b|\[object Object\]/.test(body), (body.match(/.{0,30}(undefined|null|\[object Object\]).{0,30}/) || [])[0]);
+    ok(id + ": nothing written turns into HTML", !(await p.$("#inj")));
     await p.evaluate(() => { window.__copied = null; try { navigator.clipboard.writeText = (t) => { window.__copied = t; return Promise.resolve(); }; } catch (e) {} });
     await p.click('[data-act="plan-copy"]'); await p.waitForTimeout(300);
     ok(id + ": Copy as text works", errs.length === before, errs.slice(before));
+    // what gets saved back keeps every word too
+    await p.evaluate(() => new Promise((r) => setTimeout(r, 200)));
+    const saved = JSON.stringify(((await all()).find((d) => d.id === id) || {}));
+    ok(id + ": what is stored still has every word", want.every((w) => saved.includes(w)), want.filter((w) => !saved.includes(w)));
     await ctx.request.delete(B + "/api/docs?id=" + id, { headers: H });
   }
   // "Plan a different class" on one student doesn't hide another student's plan, and can be taken back.

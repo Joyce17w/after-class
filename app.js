@@ -82,17 +82,26 @@ const lessonsOf = sid => allLessons().filter(d => d.studentId === sid);
 const studentOf = l => docs[l.studentId] || { id: "", name: "", level: (l.guess && l.guess.level) || "hsk1", script: (l.guess && l.guess.script) || "simplified", pinyin: "all", lang: "", memory: [] };
 function tidy(d){
   if (d.kind === "student" && !Array.isArray(d.memory)) d.memory = [];
-  if (d.kind === "lesson" && d.prep && !isObj(d.plan)) d.plan = { goal: typeof d.plan === "string" || typeof d.plan === "number" ? String(d.plan) : (d.review && d.review.note) || "", warmup: [], words: ((d.review && d.review.vocab) || []).slice(), patterns: [], steps: (Array.isArray(d.plan) ? d.plan : []).map(x => ({ minutes: 0, do: String(x), say: "" })), watch: [], homework: (d.review && d.review.homework) || "" };
-  // A plan missing a part (an older version, a save cut short) still opens: each part is filled in with an empty one.
-  // Nothing written is thrown away: a step or a word kept as plain text becomes one of the right kind.
-  if (d.kind === "lesson" && d.prep && isObj(d.plan)) { const P = d.plan, txt = v => v == null ? "" : typeof v === "string" ? v : typeof v === "object" ? "" : String(v);
-    const list = v => (Array.isArray(v) ? v : txt(v) ? [v] : []).filter(x => x != null && x !== "");
+  // A plan in any saved shape opens, and nothing written in it is lost: every value is turned into text of the right kind
+  // (a list is joined, an object gives its words), an item kept as plain text becomes an item, and a plan saved as a
+  // list of steps or as plain text keeps them as its steps or its goal.
+  if (d.kind === "lesson" && d.prep) {
+    const txt = v => v == null || v === false ? "" : typeof v === "string" ? v : typeof v === "number" || v === true ? String(v)
+      : Array.isArray(v) ? v.map(txt).filter(Boolean).join(", ") : typeof v === "object" ? Object.keys(v).map(k => txt(v[k])).filter(Boolean).join(" · ") : "";
+    const pick = (o, ks) => { for (const k of ks) { const t = txt(o[k]); if (t) return t; } return ""; };
+    const list = v => (Array.isArray(v) ? v.flat(4) : [v]).filter(x => x != null && x !== "" && txt(x) !== "");
+    if (!isObj(d.plan)) d.plan = Array.isArray(d.plan) ? { goal: (d.review && d.review.note) || "", words: ((d.review && d.review.vocab) || []).slice(), steps: d.plan, homework: (d.review && d.review.homework) || "" }
+      : { goal: txt(d.plan) || (d.review && d.review.note) || "", words: ((d.review && d.review.vocab) || []).slice(), homework: (d.review && d.review.homework) || "" };
+    const P = d.plan;
     P.goal = txt(P.goal); P.homework = txt(P.homework);
-    P.warmup = list(P.warmup).map(x => isObj(x) ? txt(x.do || x.text) : txt(x)).filter(Boolean);
-    P.watch = list(P.watch).map(x => isObj(x) ? txt(x.do || x.text) : txt(x)).filter(Boolean);
-    P.words = list(P.words).map(x => isObj(x) ? x : { hanzi: txt(x), pinyin: "", meaning: "" }).filter(x => isObj(x));
-    P.steps = list(P.steps).map(x => isObj(x) ? x : { minutes: 0, do: txt(x), say: "" });
-    P.patterns = list(P.patterns).map(x => isObj(x) ? Object.assign(x, { examples: Array.isArray(x.examples) ? x.examples.filter(isObj) : [] }) : { pattern: txt(x), how: "", examples: [] }); }
+    P.warmup = list(P.warmup).map(txt).filter(Boolean); P.watch = list(P.watch).map(txt).filter(Boolean);
+    P.words = list(P.words).map(x => isObj(x) ? Object.assign(x, { hanzi: pick(x, ["hanzi", "word", "text"]), pinyin: txt(x.pinyin), meaning: txt(x.meaning), note: txt(x.note) }) : { hanzi: txt(x), pinyin: "", meaning: "" });
+    P.steps = list(P.steps).map(x => isObj(x) ? Object.assign(x, { minutes: Math.max(0, Math.round(+x.minutes) || 0), do: pick(x, ["do", "text", "step"]) || txt(Object.assign({}, x, { minutes: null, say: null })), say: txt(x.say) }) : { minutes: 0, do: txt(x), say: "" });
+    P.patterns = list(P.patterns).map(x => isObj(x) ? Object.assign(x, { pattern: pick(x, ["pattern", "text"]) || txt(Object.assign({}, x, { how: null, examples: null })), how: txt(x.how),
+      examples: list(x.examples).map(e => isObj(e) ? Object.assign(e, { hanzi: pick(e, ["hanzi", "text"]), pinyin: txt(e.pinyin), meaning: txt(e.meaning) }) : { hanzi: txt(e), pinyin: "", meaning: "" }) }) : { pattern: txt(x), how: "", examples: [] });
+    if (d.check != null && !Array.isArray(d.check)) d.check = list(d.check).map(txt).filter(Boolean);
+    else if (Array.isArray(d.check)) d.check = list(d.check).map(txt).filter(Boolean);
+  }
   if (d.kind === "lesson") { d.review = Object.assign(emptyReview(), d.review); d.review.grammar.forEach(g => { if (!Array.isArray(g.examples)) g.examples = parseExamples(g.examples); }); }
   return d;
 }
