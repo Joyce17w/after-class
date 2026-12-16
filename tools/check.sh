@@ -3,22 +3,28 @@
 # Starts the app on port 4199 against a scratch database (never the real one) and runs each suite in tools/tests.
 # Needs tools/.env.test (not in the repository) with DATABASE_URL pointing at a local scratch database whose name
 # contains "stress" or "test", plus SESSION_SECRET, TUTOR_PASSWORD and DEMO_PASSWORD made up for testing.
+# To run a second copy alongside (another checkout), give it its own port and database:
+#   KEWAI_TEST_PORT=4188 KEWAI_TEST_DATABASE_URL=postgres://localhost:5499/other_test sh tools/check.sh
+# Some suites start their own server just below that port (1, 2, 3 and 5 below), so leave those free too.
 cd "$(dirname "$0")/.." || exit 2
 [ -f tools/.env.test ] || { echo "tools/.env.test is missing; see the top of tools/check.sh"; exit 2; }
 set -a; . tools/.env.test; set +a
+[ -n "$KEWAI_TEST_DATABASE_URL" ] && DATABASE_URL=$KEWAI_TEST_DATABASE_URL
+KEWAI_TEST_PORT=${KEWAI_TEST_PORT:-4199}; export KEWAI_TEST_PORT
+case "$KEWAI_TEST_PORT" in *[!0-9]*|"") echo "KEWAI_TEST_PORT must be a number"; exit 2;; esac
 case "$DATABASE_URL" in *localhost*stress*|*localhost*test*|*127.0.0.1*stress*|*127.0.0.1*test*) ;; *) echo "Refusing: DATABASE_URL is not a local scratch database."; exit 2;; esac
 for f in app.js student.js sheet.js sheetmd.js connect.js platform.js native.js api/*.js; do node --check "$f" || exit 1; done
-lsof -ti tcp:4199 | xargs kill 2>/dev/null; sleep 1
+lsof -ti tcp:$KEWAI_TEST_PORT | xargs kill 2>/dev/null; sleep 1
 LOG=$(mktemp)
 FAKE_SHEET='{"student":{"name":"Rich"},"kind":"A sentence cut into labelled parts, each with its role.","title":"Away test sheet","note":"","vocab":[{"hanzi":"司机","pinyin":"sījī","meaning":"driver","note":""}],"sentences":[],"grammar":[],"practice":[],"homework":""}'
 export DRAFT_FAKE="6|$FAKE_SHEET"
 export ORDER_FAKE="VERDICT: OK NOTE: Both orders work here."   # no AI key on this Mac: a stand-in answer for the build-the-sentence check
-MAIL_FAKE=1 MERCURY_FAKE=1 TIDY_FAKE=1 SAY_FAKE=1 AZURE_SPEECH_KEY=fake AZURE_SPEECH_REGION=fake PORT=4199 node tools/dev.js > "$LOG" 2>&1 & SERVER=$!
+MAIL_FAKE=1 MERCURY_FAKE=1 TIDY_FAKE=1 SAY_FAKE=1 AZURE_SPEECH_KEY=fake AZURE_SPEECH_REGION=fake PORT=$KEWAI_TEST_PORT node tools/dev.js > "$LOG" 2>&1 & SERVER=$!
 trap 'kill $SERVER 2>/dev/null' EXIT
-sleep 2; curl -sf -o /dev/null http://localhost:4199/ || { echo "The test server did not start:"; cat "$LOG"; exit 1; }
+sleep 2; curl -sf -o /dev/null http://localhost:$KEWAI_TEST_PORT/ || { echo "The test server did not start:"; cat "$LOG"; exit 1; }
 # On a brand-new database the tables appear on kewai's first database call. Make that call now, before any test seeds
 # sample data straight into the tables (a wrong password is enough; it is cleared from login_fails before each test).
-curl -s -o /dev/null -X POST -H "Content-Type: application/json" -H "Origin: http://localhost:4199" -d '{"password":"warm-up"}' http://localhost:4199/api/session
+curl -s -o /dev/null -X POST -H "Content-Type: application/json" -H "Origin: http://localhost:$KEWAI_TEST_PORT" -d '{"password":"warm-up"}' http://localhost:$KEWAI_TEST_PORT/api/session
 clear() { psql "$DATABASE_URL" -qc "delete from login_fails; delete from demo_login_fails" 2>/dev/null; }
 bad=0
 run() { name=$1; shift; clear; out=$("$@" 2>&1); code=$?; last=$(printf '%s\n' "$out" | grep -E "passed|checks over|problems|card gone" | tail -1)
@@ -42,6 +48,12 @@ run "classes: nothing a tutor could do before is lost" node tools/tests/class-fi
 run "Class notes are never lost" node tools/tests/notes-test.js
 run "files on a phone"                     node tools/tests/share-test.js
 run "leaving the app while a sheet is written" node tools/tests/away-test.js
+run "tutor accounts kept apart"            node tools/tests/accounts-test.js
+run "making an account in the browser"      node tools/tests/signup-test.js
+run "class notes stay with their tutor"    node tools/tests/device-notes-test.js
+run "what the AI costs, and the alerts"     node tools/tests/usage-test.js
+run "accounts: limits and hard edges"      node tools/tests/security-test.js
+run "AI cost set aside, slow email, notices" node tools/tests/security-server-test.js
 for who in tutor md mc; do run "random tapping as $who" node tools/tests/monkey-run.js $who 600 71 72; done
 [ $bad -eq 0 ] && echo "All clear." || echo "Something failed: do not deploy."
 exit $bad

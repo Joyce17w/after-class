@@ -12,7 +12,7 @@
 // Nothing here can change who an email goes to: it is always the email saved for that student.
 // One thread per student, the newest 300 messages. A key opens one thread only and can do nothing else.
 const crypto = require("crypto");
-const { db, send, guard, live, isDemo, ownRequest, ipOf, attempt } = require("./_lib");
+const { db, send, guard, live, isDemo, ownRequest, ipOf, attempt, tutorOfStudent, verified } = require("./_lib");
 const { notify } = require("./_push");
 
 const OWNER = "talk", KEEP = 300, MAX = 4000, THEIRS_A_DAY = 40, MINE_A_DAY = 60;
@@ -30,8 +30,9 @@ const okId = (id) => typeof id === "string" && id.length > 0 && id.length <= 200
 const day = () => new Date().toISOString().slice(0, 10);
 
 async function thread(pool, sid) { const r = await pool.query("select data from docs where owner = $1 and id = $2", [OWNER, sid]); return r.rows[0] ? r.rows[0].data : null; }
-async function student(pool, sid) { const r = await pool.query("select data from docs where owner = 'tutor' and id = $1 and data->>'kind' = 'student'", [sid]); return r.rows[0] ? r.rows[0].data : null; }
-async function settings(pool) { const r = await pool.query("select data from docs where owner = 'tutor' and id = 'settings'"); return (r.rows[0] && r.rows[0].data) || {}; }
+// A student of this tutor, and this tutor's settings. Asking for another tutor's student finds nothing.
+async function student(pool, sid, owner) { const r = await pool.query("select data from docs where owner = $2 and id = $1 and data->>'kind' = 'student'", [sid, owner]); return r.rows[0] ? r.rows[0].data : null; }
+async function settings(pool, owner) { const r = await pool.query("select data from docs where owner = $1 and id = 'settings'", [owner]); return (r.rows[0] && r.rows[0].data) || {}; }
 const emailOf = (s) => { const b = s && s.bill && typeof s.bill === "object" ? s.bill : {}; const e = String(b.email || "").trim(); return EMAIL.test(e) ? e : ""; };
 const tutorName = (st) => line(st.tutorName, 60) || "Your tutor";
 const hasPage = async (pool, sid) => !!(await pool.query("select 1 from student_links where student_id = $1", [sid])).rows[0];
@@ -62,7 +63,9 @@ async function counted(pool, sid, who, limit) {
 }
 
 async function email(to, from, replyTo, subject, text, html, idem) {
-  if (fake()) { sent.push({ to, from, replyTo, subject, text, html }); if (sent.length > 50) sent.shift(); return true; }
+  if (fake()) { sent.push({ to, from, replyTo, subject, text, html }); if (sent.length > 50) sent.shift();
+    const slow = Number(process.env.MAIL_FAKE_DELAY_MS) || 0; if (slow) await new Promise((r) => setTimeout(r, slow));      // tests: a slow email service
+    return true; }
   try {
     const r = await fetch("https://api.coss.com/v1/emails", { method: "POST", signal: AbortSignal.timeout(9000),
       headers: { Authorization: "Bearer " + process.env.MAIL_KEY, "Content-Type": "application/json", "Idempotency-Key": "kewai-talk-" + idem },
@@ -85,15 +88,16 @@ module.exports = async (req, res) => {
     if (!(await live(pool, req))) return send(res, 401, { error: "signed_out" });
     const real = !isDemo(req) && !pool.demo;
     if (req.method === "GET") {
-      if (req.query && req.query.outbox && fake()) return send(res, 200, { sent });      // local tests only: what would have been emailed
+      if (req.query && req.query.outbox && fake()) return send(res, 200, { sent, pushed: require("./_push").pushed });      // local tests only: what would have been emailed (and notified)
       if (req.query && req.query.all) {
-        const r = await pool.query("select id, data from docs where owner = $1", [OWNER]), out = {};
+        // only this tutor's students' threads
+        const r = await pool.query("select t.id, t.data from docs t where t.owner = $1 and exists (select 1 from docs s where s.owner = $2 and s.id = t.id and s.data->>'kind' = 'student')", [OWNER, me]), out = {};
         r.rows.forEach(({ id, data }) => { const items = view(data && data.items); if (!items.length) return; const seen = Number(data.read) || 0;
           out[id] = { n: items.length, unread: items.filter((x) => x.by === "them" && x.at > seen).length, last: items[items.length - 1] }; });
         return send(res, 200, { threads: out });
       }
       const sid = String((req.query && req.query.student) || ""); if (!okId(sid)) return send(res, 400, { error: "bad_id" });
-      const s = await student(pool, sid); if (!s) return send(res, 404, { error: "no_student" });
+      const s = await student(pool, sid, me); if (!s) return send(res, 404, { error: "no_student" });
       const t = await thread(pool, sid);
       if (t) await pool.query("update docs set data = jsonb_set(data, '{read}', to_jsonb($3::bigint)) where owner = $1 and id = $2", [OWNER, sid, Date.now()]);
       return send(res, 200, { items: view(t && t.items), to: emailOf(s), mail: mailOn() && real, page: await hasPage(pool, sid) });
@@ -102,7 +106,7 @@ module.exports = async (req, res) => {
     const sid = String((req.body && req.body.student) || ""), text = clean(req.body && req.body.text, MAX);
     if (!okId(sid)) return send(res, 400, { error: "bad_id" });
     if (!text) return send(res, 400, { error: "empty" });
-    const s = await student(pool, sid); if (!s) return send(res, 404, { error: "no_student" });
+    const s = await student(pool, sid, me); if (!s) return send(res, 404, { error: "no_student" });
     if (!(await counted(pool, sid, "me", MINE_A_DAY))) return send(res, 429, { error: "too_many" });
     const to = emailOf(s), page = await hasPage(pool, sid);
     // In the demo, and with no email set up, the message is kept but goes nowhere by email: the answer says so.
@@ -112,7 +116,9 @@ module.exports = async (req, res) => {
     if (!real) return send(res, 200, { ok: true, item, mailed: false, page, why: "demo" });
     if (!to) return send(res, 200, { ok: true, item, mailed: false, page, why: "no_email" });
     if (!mailOn()) return send(res, 200, { ok: true, item, mailed: false, why: "no_mail" });
-    const st = await settings(pool), who = tutorName(st), url = await linkFor(pool, sid), first = line(s.name, 60).split(" ")[0];
+    // A tutor with a new account emails nobody until they have confirmed their own email address.
+    if (!(await verified(pool, me))) return send(res, 200, { ok: true, item, mailed: false, page, why: "unverified" });
+    const st = await settings(pool, me), who = tutorName(st), url = await linkFor(pool, sid), first = line(s.name, 60).split(" ")[0];
     const foot = "Sent by " + who + " with kewai. Press Write back to answer: your reply goes straight to " + who + ".";
     const ok = await email(to, who + " via kewai", String(st.replyTo || "").trim(), "Message from " + who, text + "\n\nWrite back: " + url + "\n\n--\n" + foot,
       wrap(para(text) + button(url, "Write back to " + who), foot), item.id);
@@ -132,12 +138,12 @@ async function theirs(req, res, key) {
     });
     if (r.blocked) return send(res, 429, { error: "too_many" });
     if (!r.got) return send(res, 404, { error: "bad_key" });
-    const sid = r.got.id, s = await student(pool, sid);
+    const sid = r.got.id, owner = await tutorOfStudent(pool, sid), s = owner && await student(pool, sid, owner);
     if (!s) return send(res, 404, { error: "bad_key" });                    // the student was deleted: their thread stays shut
-    const st = await settings(pool), who = tutorName(st);
+    const st = await settings(pool, owner), who = tutorName(st);
     const text = clean(req.body.text, MAX);
     if (!text) return send(res, 200, { tutor: who, name: line(s.name, 60).split(" ")[0], items: view(r.got.data.items) });
-    const got = await fromThem(pool, sid, s, st, text);
+    const got = await fromThem(pool, sid, s, st, text, owner);
     if (got.error) return send(res, 429, { error: got.error });
     const item = got.item;
     return send(res, 200, { ok: true, item });
@@ -146,14 +152,17 @@ async function theirs(req, res, key) {
 
 // A message from the student, or whoever pays, into the thread: from the Write back page or from the student's own page.
 // The tutor is told: a notification on their phone, and an email at most every ten minutes per thread.
-async function fromThem(pool, sid, s, st, text) {
+async function fromThem(pool, sid, s, st, text, owner) {
   if (!(await counted(pool, sid, "them", THEIRS_A_DAY))) return { error: "too_many" };
   const item = await add(pool, sid, "them", text);
   const name = line(s.name, 60) || "A student";
   // The notification says only who wrote; what they wrote is in kewai.
-  await notify(pool, "tutor", name, "Wrote back to you in kewai.").catch(() => {});
-  // An email to the tutor too, so nothing waits unseen: at most one every ten minutes per thread.
-  const reply = String(st.replyTo || "").trim();
+  await notify(pool, owner || "tutor", name, "Wrote back to you in kewai.").catch(() => {});
+  // An email to the tutor too, so nothing waits unseen: at most one every ten minutes per thread. It carries what the
+  // student wrote, so for a tutor with their own account it goes only to the address they confirmed, never to whatever
+  // address Settings holds (that would let anyone send kewai's emails, with their own words, to anyone).
+  let reply = String(st.replyTo || "").trim();
+  if (owner && owner !== "tutor") reply = ((await pool.query("select email from tutors where id = $1 and verified_at is not null", [owner])).rows[0] || {}).email || "";
   if (EMAIL.test(reply) && mailOn()) {
     const last = await pool.query("insert into docs (owner, id, data) values ('talklog', $1, $2) on conflict (owner, id) do update set data = excluded.data where (docs.data->>'at')::bigint < $3 returning 1",
       [sid + "|told", JSON.stringify({ at: Date.now() }), Date.now() - 10 * 60000]);
@@ -173,3 +182,7 @@ module.exports.items = async (pool, sid) => view((await thread(pool, sid) || {})
 module.exports.MAX = MAX;
 module.exports.clean = clean;
 module.exports.sent = sent;
+module.exports.email = email;
+module.exports.mailOn = mailOn;
+module.exports.wrap = wrap;
+module.exports.button = button;

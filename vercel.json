@@ -73,6 +73,10 @@
       "destination": "/api/session?route=push"
     },
     {
+      "source": "/api/account",
+      "destination": "/api/session?route=account"
+    },
+    {
       "source": "/s",
       "destination": "/student.html"
     },

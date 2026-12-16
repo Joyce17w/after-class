@@ -1,5 +1,5 @@
 // Attack-and-abuse battery against a local copy. Usage: node battery.js <tutor password>
-const B = "http://localhost:4199", PW = process.argv[2] || process.env.TUTOR_PASSWORD;
+const B = "http://localhost:" + (process.env.KEWAI_TEST_PORT || 4199), PW = process.argv[2] || process.env.TUTOR_PASSWORD;
 let pass = 0, fail = 0; const bad = [];
 const ok = (name, cond, extra) => { if (cond) pass++; else { fail++; bad.push(name + (extra !== undefined ? " -> " + JSON.stringify(extra) : "")); } };
 const jar = () => ({ c: {} });
@@ -82,7 +82,7 @@ async function call(j, method, path, body, headers) {
   ok("B's cookie can't use the Google reader after the side is off", (await call(B2, "GET", "/api/gdoc?url=https://docs.google.com/document/d/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/edit")).s === 401);
   await call(T, "DELETE", "/api/docs?id=sa", {}); ok("deleting the student ends their session", (await call(A, "GET", "/api/student")).s === 401);
   r = await call(T, "GET", "/api/invite?student=_all"); ok("deleting the student removes their notes", !r.j.notes.sa, Object.keys(r.j.notes));
-  r = await call(T, "GET", "/api/invite?student=sa"); ok("...and their link and words", r.j.token === null && !r.j.own.cards, r.j);
+  r = await call(T, "GET", "/api/invite?student=sa"); ok("...and their link and words", (r.s === 404 && !r.j.token && !r.j.own) || (r.j.token === null && !r.j.own.cards), r.j);
   await mk("sa", "Ana"); const la3 = (await call(T, "POST", "/api/invite?student=sa", {})).j;
 
   // ---------- guessing limits are per address ----------

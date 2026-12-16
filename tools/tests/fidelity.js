@@ -7,7 +7,7 @@
 //   DATABASE_URL=postgres://localhost/kewai_stress TUTOR_PASSWORD=... node tools/tests/fidelity.js [http://localhost:4199]
 const { chromium } = require(process.env.PLAYWRIGHT || "/Users/joyce17w/Development/fusial-signer-reminders/node_modules/playwright-core");
 const { execSync } = require("child_process"), fs = require("fs"), os = require("os"), path = require("path");
-const B = process.argv[2] || "http://localhost:4199", ROOT = path.join(__dirname, "../.."), TMP = fs.mkdtempSync(path.join(os.tmpdir(), "fidelity-"));
+const B = process.argv[2] || "http://localhost:" + (process.env.KEWAI_TEST_PORT || 4199), ROOT = path.join(__dirname, "../.."), TMP = fs.mkdtempSync(path.join(os.tmpdir(), "fidelity-"));
 if (!/localhost|127\.0\.0\.1/.test(B) || !/stress|test|scratch/.test(process.env.DATABASE_URL || "")) { console.error("Refusing to run: needs a local server and a scratch DATABASE_URL."); process.exit(2); }
 
 // Hand-written, so the expected tone numbers do not come from the code under test.

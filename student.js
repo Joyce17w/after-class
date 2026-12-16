@@ -972,7 +972,7 @@ function fillIn(imp) {
       const lot = lots[nextLot++];
       try {
         const r = await call("POST", "api/tidy", { rows: lot.map((c) => [c.h, c.p, c.m]) }), j = await r.json().catch(() => ({}));
-        if (!r.ok) { imp.fill.why = j.error === "daily_limit" ? "limit" : "failed"; break; }
+        if (!r.ok) { imp.fill.why = j.error === "daily_limit" || j.error === "month_limit" ? "limit" : "failed"; break; }
         (j.rows || []).forEach((x) => { const c = lot[x.n]; if (!c) return; c.h = String(x.h || c.h); c.p = String(x.p || c.p); c.m = String(x.m || c.m); imp.fill.filled++; });
         (j.dropped || []).forEach((n) => { const c = lot[n]; if (c) { c.out = true; imp.left.push(c); } });
       } catch (e) { imp.fill.why = "failed"; break; }

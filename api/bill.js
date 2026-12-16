@@ -10,7 +10,7 @@
 // Who is billed, how much, and what the email says are all worked out here from what is saved: nothing in the request can
 // change the recipient, the amount or the wording. Each class can be emailed once, and there is a cap on emails per day.
 const crypto = require("crypto");
-const { db, send, guard, live, isDemo } = require("./_lib");
+const { db, send, guard, live, isDemo, verified } = require("./_lib");
 
 const { findCharge, EMAIL, stripeOn, usd, issueLink } = require("./_bill");
 const merc = require("./_mercury");
@@ -27,8 +27,11 @@ module.exports = async (req, res) => {
   try {
     const pool = await db(req);
     if (!(await live(pool, req))) return send(res, 401, { error: "signed_out" });
-    const real = !isDemo(req) && !pool.demo, ready = on() && real, bank = merc.mercuryOn() && real, ppOn = paypal.paypalOn() && real;
-    if (req.method === "GET") { if (req.query && req.query.check) return send(res, 200, real ? (req.query.check === "paypal" ? await paypal.check() : await merc.check()) : {});
+    // Mercury, PayPal and Stripe are connected with the first tutor's own keys, so only that tutor can bill through them.
+    // Other tutors mark payments by hand until they can connect accounts of their own.
+    const mine = me === "tutor", real = !isDemo(req) && !pool.demo, ready = on() && real, bank = merc.mercuryOn() && real && mine, ppOn = paypal.paypalOn() && real && mine, cardOn = stripeOn() && mine;
+    // The live check of the Mercury and PayPal connections is about the first tutor's own accounts: nobody else sees it.
+    if (req.method === "GET") { if (req.query && req.query.check) return send(res, 200, real && mine ? (req.query.check === "paypal" ? await paypal.check() : await merc.check()) : {});
       if (req.query && req.query.paid) { const out = {};
         // One side being unreachable doesn't hide what the other says.
         if (bank) Object.assign(out, await merc.paid(pool, me).catch(() => ({})));
@@ -37,6 +40,8 @@ module.exports = async (req, res) => {
       return send(res, 200, { on: ready, mercury: bank, paypal: ppOn }); }
     if (req.method !== "POST") return send(res, 405, { error: "method" });
     if (!ready && !bank && !ppOn) return send(res, 503, { error: "not_set_up" });
+    // A tutor with a new account sends no payment emails until they have confirmed their own email address.
+    if (!(req.body && req.body.cancel === true) && !(await verified(pool, me))) return send(res, 403, { error: "unverified" });
 
     const c = await findCharge(pool, me, req.body), { s, st, bill, sid, key, amount, mins } = c;
     // Taking back a Mercury invoice or a PayPal request cancels it there too, whatever the student's details say now.
@@ -55,7 +60,7 @@ module.exports = async (req, res) => {
     if (c.charge && !bank) return send(res, 400, { error: "no_mercury" });
     const how = c.charge ? "invoice" : ["paypal", "other", "card", "cash"].indexOf(bill.how) >= 0 ? bill.how : "invoice", remind = !!(req.body && req.body.remind === true);
     if (how === "cash") return send(res, 400, { error: "not_by_email" });
-    if (how === "card" && (!stripeOn() || !usd(st))) return send(res, 400, { error: stripeOn() ? "not_usd" : "no_card" });
+    if (how === "card" && (!cardOn || !usd(st))) return send(res, 400, { error: cardOn ? "not_usd" : "no_card" });
     if (!EMAIL.test(to)) return send(res, 400, { error: "no_email" });
     // An invoiced student gets a Mercury invoice, written and emailed by Mercury, when it is connected. A reminder is still an email from kewai.
     const viaBank = bank && how === "invoice" && !remind;
@@ -112,17 +117,19 @@ module.exports = async (req, res) => {
     // The words are the tutor's own if they have written some (see _words.js). The message goes as a web page too, so the link shows as a short
     // button: some mail apps (Outlook) rewrite a bare link in plain text into a very long one.
     const { subject, text, html } = compose(st, remind, { name: first, date: when, minutes: mins, amount: money, class: what, me: tutor }, payUrl ? { url: payUrl, word: payWord, line: payLine } : null, back);
+    // Always the tutor's name "via kewai", so a name like "PayPal Billing" can't pass for another company's own email.
+    const from = tutor.replace(/[,;:@\\<>"]/g, " ").replace(/\s+/g, " ").trim() + " via kewai";
     let sent = false;
     if (fake()) sent = true;
     else try {
       const r = await fetch("https://api.coss.com/v1/emails", { method: "POST", signal: AbortSignal.timeout(9000),
         headers: { Authorization: "Bearer " + process.env.MAIL_KEY, "Content-Type": "application/json", "Idempotency-Key": "kewai-" + crypto.createHash("sha256").update(me + "|" + sid + "|" + key + "|" + to + "|" + (remind ? day + "|" : "") + html).digest("hex").slice(0, 40) },
-        body: JSON.stringify({ from: tutor.replace(/[,;:@\\]/g, " ") + " via kewai <" + process.env.MAIL_FROM + ">", to: [to], reply_to: reply, subject, text, html }) });
+        body: JSON.stringify({ from: from + " <" + process.env.MAIL_FROM + ">", to: [to], reply_to: reply, subject, text, html }) });
       sent = r.ok;
     } catch (e) {}
     if (!sent) { await undo(); pool.query("update docs set data = jsonb_set(data, '{n}', to_jsonb(greatest((data->>'n')::int - 1, 0))) where owner = $1 and id = 'mail' and data->>'d' = $2", ["log:" + me, utc]).catch(() => {});
       return send(res, 502, { error: "not_sent" }); }      // an email that was not sent does not use up the day's allowance
-    const was = fake() ? { sent: { subject, text, html } } : {};      // the local stand-in hands back what it would have sent, for the tests
+    const was = fake() ? { sent: { from, subject, text, html } } : {};      // the local stand-in hands back what it would have sent, for the tests
     return send(res, 200, Object.assign(remind ? { ok: true, to, amount, reminded: day } : { ok: true, to, amount, mark }, was));
   } catch (e) { if (e.status) return send(res, e.status, { error: e.error });
     return send(res, e.code === "not_set_up" ? 503 : 500, { error: e.code === "not_set_up" ? "not_set_up" : "failed" }); }

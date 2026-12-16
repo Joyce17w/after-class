@@ -1,6 +1,8 @@
 // A student's sheets for their own AI: the access key, the connector sign-in (OAuth), and what either one can reach.
-const fs = require("fs"), crypto = require("crypto"); const B = "http://localhost:4199";
+const fs = require("fs"), crypto = require("crypto"); const B = "http://localhost:" + (process.env.KEWAI_TEST_PORT || 4199);
 const env = {}; fs.readFileSync(__dirname + "/../.env.test", "utf8").split("\n").forEach((l) => { const m = /^([A-Z_]+)=(.*)$/.exec(l); if (m) env[m[1]] = m[2]; });
+if (process.env.DATABASE_URL) env.DATABASE_URL = process.env.DATABASE_URL;      // tools/check.sh may point the run at another scratch database
+if (!/(localhost|127\.0\.0\.1).*(stress|test)/.test(env.DATABASE_URL || "")) { console.error("Refusing: DATABASE_URL is not a local scratch database."); process.exit(2); }      // as tools/check.sh
 process.env.SESSION_SECRET = env.SESSION_SECRET;
 const { demoCode } = require("../../api/_demo.js"), { okRedirect } = require("../../api/_ai.js");
 let pass = 0, fail = 0; const ok = (name, cond, extra) => { if (cond) pass++; else { fail++; console.log("  FAIL " + name + (extra !== undefined ? " -> " + JSON.stringify(extra).slice(0, 300) : "")); } };
@@ -22,7 +24,7 @@ const psql = (q) => require("child_process").execSync(`psql "${env.DATABASE_URL}
   try { psql("update demo_docs set updated_at = updated_at - interval '2 hours'"); psql("delete from ai_grants; delete from demo_ai_grants"); } catch (e) {}
   let r;
   // ---- nobody gets in without a secret, and the refusal says where to sign in
-  r = await rpc(null, "initialize", {}); ok("no secret: the connector says sign in", r.s === 401 && /resource_metadata="http:\/\/localhost:4199\/\.well-known\/oauth-protected-resource"/.test(r.h.get("www-authenticate") || ""), [r.s, r.h.get("www-authenticate")]);
+  r = await rpc(null, "initialize", {}); ok("no secret: the connector says sign in", r.s === 401 && new RegExp("resource_metadata=\"" + B.replace(/[./]/g, "\\$&") + "\\/\\.well-known\\/oauth-protected-resource\"").test(r.h.get("www-authenticate") || ""), [r.s, r.h.get("www-authenticate")]);
   r = await call(null, "GET", "/api/ai/sheets"); ok("no secret: no sheets", r.s === 401 && !/咖啡/.test(r.t), r.s);
   r = await call(null, "GET", "/api/ai/sheets", undefined, bearer("kw_" + "x".repeat(43))); ok("a made-up key is refused", r.s === 401, r.s);
   r = await call(null, "GET", "/api/ai/sheets?k=kw_" + "x".repeat(43)); ok("a secret in the address is never accepted", r.s === 401, r.s);

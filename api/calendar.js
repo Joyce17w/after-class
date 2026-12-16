@@ -4,11 +4,15 @@
 // GET ?u=<student id>&sk=<key>  (a student's calendar app)  that one student's classes, in the tutor's time zone
 // In the tutor's own feed, times carry no time zone, so the calendar shows them at the same clock time the tutor typed.
 const crypto = require("crypto");
-const { db, send, live, same, ownRequest, spaceOk, isDemo, demoOn, feedKey } = require("./_lib");
+const { db, send, live, who, same, ownRequest, spaceOk, isDemo, demoOn, feedKey, okTutorId } = require("./_lib");
 
 // The key is made from the server's secret and a counter the tutor can bump ("Reset the address"), which retires the old address.
-const key = (n, demo) => crypto.createHmac("sha256", process.env.SESSION_SECRET || "").update((demo ? "demo-" : "") + "calendar-feed" + (n ? ":" + n : "")).digest("base64url").slice(0, 32);
-const turn = async (pool) => { const { rows } = await pool.query("select data->>'n' as n from docs where owner = 'sys' and id = 'calendar'"); return rows[0] ? Number(rows[0].n) || 0 : 0; };
+// A tutor with their own account has a key that starts with their id ("t_….<key>"), so the feed knows whose classes to give;
+// the first tutor's key is as it always was, so a calendar already subscribed keeps working.
+const mac = (n, demo, t) => crypto.createHmac("sha256", process.env.SESSION_SECRET || "").update(t && t !== "tutor" ? "acct-calendar-feed:" + t + ":" + n : (demo ? "demo-" : "") + "calendar-feed" + (n ? ":" + n : "")).digest("base64url").slice(0, 32);
+const key = (n, demo, t) => (t && t !== "tutor" ? t + "." : "") + mac(n, demo, t);
+const turnId = (t) => (t && t !== "tutor" ? "calendar:" + t : "calendar");
+const turn = async (pool, t) => { const { rows } = await pool.query("select data->>'n' as n from docs where owner = 'sys' and id = $1", [turnId(t)]); return rows[0] ? Number(rows[0].n) || 0 : 0; };
 const p2 = (n) => String(n).padStart(2, "0");
 const E = (t) => String(t).replace(/\\/g, "\\\\").replace(/([;,])/g, "\\$1").replace(/\n/g, "\\n");
 const okTime = (t) => /^\d{2}:\d{2}$/.test(t || ""), okDate = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d || "");
@@ -26,29 +30,30 @@ module.exports = async (req, res) => {
     if (req.method === "POST") {      // the tutor asks for a new address
       if (!ownRequest(req)) return send(res, 403, { error: "forbidden" });
       if (!spaceOk(req) || !(await live(pool, req))) return send(res, 401, { error: "signed_out" });
-      const n = (await turn(pool)) + 1;
-      await pool.query("insert into docs (owner, id, data) values ('sys', 'calendar', $1) on conflict (owner, id) do update set data = excluded.data, updated_at = now()", [JSON.stringify({ n })]);
-      return send(res, 200, { k: key(n, isDemo(req)) });
+      const t = who(req), n = (await turn(pool, t)) + 1;
+      await pool.query("insert into docs (owner, id, data) values ('sys', $2, $1) on conflict (owner, id) do update set data = excluded.data, updated_at = now()", [JSON.stringify({ n }), turnId(t)]);
+      return send(res, 200, { k: key(n, isDemo(req), t) });
     }
     if (req.method !== "GET") return send(res, 405, { error: "method" });
     const Q = req.query || {};
-    if (Q.link) return (await live(pool, req)) ? send(res, 200, { k: key(await turn(pool), isDemo(req)) }) : send(res, 401, { error: "signed_out" });
+    if (Q.link) return (await live(pool, req)) ? send(res, 200, { k: key(await turn(pool, who(req)), isDemo(req), who(req)) }) : send(res, 401, { error: "signed_out" });
     // A calendar app sends no sign-in, so the key alone says whose feed this is and which space it is in.
     const real = await db(req, "real"), demo = demoOn() ? await db(req, "demo") : null;
-    let only = "", zone = "";
+    let only = "", zone = "", tutor = "tutor";
     if (Q.u || Q.sk) {
-      const u = String(Q.u || "").slice(0, 200), sk = String(Q.sk || ""), q = "select token from student_links where student_id = $1";
+      const u = String(Q.u || "").slice(0, 200), sk = String(Q.sk || ""), q = "select token, owner from student_links where student_id = $1";
       const a = (await real.query(q, [u])).rows[0], b = demo && (await demo.query(q, [u])).rows[0];
-      if (a && same(sk, feedKey(a.token))) pool = real; else if (b && same(sk, feedKey(b.token))) pool = demo; else return send(res, 404, { error: "not_found" });
+      if (a && same(sk, feedKey(a.token))) { pool = real; tutor = a.owner; } else if (b && same(sk, feedKey(b.token))) { pool = demo; tutor = b.owner; } else return send(res, 404, { error: "not_found" });
       only = u;
-      const set = await pool.query("select data->>'tz' as tz from docs where owner = 'tutor' and id = 'settings'");
+      const set = await pool.query("select data->>'tz' as tz from docs where owner = $1 and id = 'settings'", [tutor]);
       zone = set.rows[0] && /^[A-Za-z_]+(\/[A-Za-z0-9_+-]+){1,2}$/.test(set.rows[0].tz || "") ? ";TZID=" + set.rows[0].tz : "";
     } else {
-      const k = String(Q.k || "");
-      if (same(k, key(await turn(real)))) pool = real; else if (demo && same(k, key(await turn(demo), true))) pool = demo; else return send(res, 404, { error: "not_found" });
+      const k = String(Q.k || ""), dot = k.indexOf("."), t = dot > 0 ? k.slice(0, dot) : "";
+      if (t) { if (!okTutorId(t) || !same(k, key(await turn(real, t), false, t))) return send(res, 404, { error: "not_found" }); pool = real; tutor = t; }
+      else if (same(k, key(await turn(real)))) pool = real; else if (demo && same(k, key(await turn(demo), true))) pool = demo; else return send(res, 404, { error: "not_found" });
     }
-    const { rows } = only ? await pool.query("select data from docs where owner = 'tutor' and data->>'kind' = 'student' and id = $1", [only])
-      : await pool.query("select data from docs where owner = 'tutor' and data->>'kind' = 'student'");
+    const { rows } = only ? await pool.query("select data from docs where owner = $2 and data->>'kind' = 'student' and id = $1", [only, tutor])
+      : await pool.query("select data from docs where owner = $1 and data->>'kind' = 'student'", [tutor]);
     const from = plus(new Date().toISOString().slice(0, 10), -1), BY = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
     const now = new Date().toISOString().replace(/[-:]/g, "").slice(0, 15) + "Z";
     const out = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//After-Class//EN", "CALSCALE:GREGORIAN", "X-WR-CALNAME:" + (only ? "Chinese classes" : "Mandarin classes"), "REFRESH-INTERVAL;VALUE=DURATION:PT30M", "X-PUBLISHED-TTL:PT30M"];

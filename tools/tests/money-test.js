@@ -1,7 +1,7 @@
 // The Money page: one tap asks for payment, what is owed waits in its own list, and what is paid lands in History with the right totals.
 const { chromium } = require(process.env.PLAYWRIGHT || "/Users/joyce17w/Development/fusial-signer-reminders/node_modules/playwright-core");
 const { execSync } = require("child_process"), path = require("path"), os = require("os");
-const B = "http://localhost:4199", ROOT = path.join(__dirname, "../.."), H = { Origin: B };
+const B = "http://localhost:" + (process.env.KEWAI_TEST_PORT || 4199), ROOT = path.join(__dirname, "../.."), H = { Origin: B };
 const shot = (name) => path.join(os.tmpdir(), "money-" + name + ".png");
 let pass = 0, fail = 0; const ok = (name, cond, extra) => { if (cond) pass++; else { fail++; console.log("  FAIL " + name + (extra !== undefined ? " -> " + JSON.stringify(extra) : "")); } };
 (async () => {

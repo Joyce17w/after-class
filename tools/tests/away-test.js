@@ -2,7 +2,7 @@
 // collects the finished sheet when it is back. Needs the test server started with DRAFT_FAKE (tools/check.sh does).
 const { chromium } = require(process.env.PLAYWRIGHT || "/Users/joyce17w/Development/fusial-signer-reminders/node_modules/playwright-core");
 const { execSync } = require("child_process"), path = require("path");
-const B = "http://localhost:4199", ROOT = path.join(__dirname, "../..");
+const B = "http://localhost:" + (process.env.KEWAI_TEST_PORT || 4199), ROOT = path.join(__dirname, "../..");
 let pass = 0, fail = 0; const ok = (name, cond, extra) => { if (cond) pass++; else { fail++; console.log("  FAIL " + name + (extra !== undefined ? " -> " + JSON.stringify(extra) : "")); } };
 (async () => {
   execSync(`python3 ${ROOT}/tools/monkey-seed.py | psql "${process.env.DATABASE_URL}" -q`, { stdio: "ignore" });

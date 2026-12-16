@@ -4,7 +4,7 @@
 // was invoiced for; a class moved to another time on the same day stays on Home; and a plan made for one class doesn't
 // hide the plan for the class before it.
 const { chromium } = require(process.env.PLAYWRIGHT || "/Users/joyce17w/dev/fusial/node_modules/playwright-core");
-const B = "http://localhost:4199", H = { Origin: B, "Content-Type": "application/json" };
+const B = "http://localhost:" + (process.env.KEWAI_TEST_PORT || 4199), H = { Origin: B, "Content-Type": "application/json" };
 let pass = 0, fail = 0; const ok = (name, cond, extra) => { if (cond) pass++; else { fail++; console.log("  FAIL " + name + (extra !== undefined ? " -> " + JSON.stringify(extra).slice(0, 300) : "")); } };
 const pad = (n) => String(n).padStart(2, "0"), day = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()); };
 

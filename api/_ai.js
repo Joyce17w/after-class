@@ -15,7 +15,7 @@
 // Replacing or switching off a student's link also ends every key and connection made under it.
 const crypto = require("crypto");
 const md = require("../sheetmd.js");
-const { db, send, demoOn, isDemo, spaceOk, ownRequest, currentStudent, ipOf, attempt, stampOf } = require("./_lib");
+const { db, send, demoOn, isDemo, spaceOk, ownRequest, currentStudent, ipOf, attempt, stampOf } = require("./_lib"); const { OWNER_OF_1 } = require("./_lib");
 
 const HOUR = 3600e3, ACCESS_MS = HOUR, REFRESH_MS = 60 * 864e5, CODE_MS = 3 * 60e3, PER_HOUR = 300;
 const fp = (secret) => crypto.createHash("sha256").update(String(secret)).digest("hex");
@@ -52,11 +52,11 @@ const clientRow = async (req, id) => {
 
 // The student's shared sheets, their name and the words they added themselves: all that an AI is ever given.
 async function load(pool, id) {
-  const st = await pool.query("select data->>'name' as name, data->>'script' as script, data->>'level' as level, data->>'levelUnset' as unset from docs where owner = 'tutor' and id = $1 and data->>'kind' = 'student'", [id]);
+  const st = await pool.query("select data->>'name' as name, data->>'script' as script, data->>'level' as level, data->>'levelUnset' as unset from docs where owner = " + OWNER_OF_1 + " and id = $1 and data->>'kind' = 'student'", [id]);
   if (!st.rows[0]) return null;
   const who = { name: String(st.rows[0].name || ""), script: st.rows[0].script === "traditional" ? "traditional" : "simplified", level: st.rows[0].unset === "true" ? "" : String(st.rows[0].level || "") };
   const ls = await pool.query(
-    "select id, data from docs where owner = 'tutor' and data->>'kind' = 'lesson' and data->>'studentId' = $1 and coalesce(data->>'prep', '') <> 'true' and coalesce(data->>'example', '') <> 'true' and data->>'shared' = 'true'", [id]);
+    "select id, data from docs where owner = " + OWNER_OF_1 + " and data->>'kind' = 'lesson' and data->>'studentId' = $1 and coalesce(data->>'prep', '') <> 'true' and coalesce(data->>'example', '') <> 'true' and data->>'shared' = 'true'", [id]);
   const own = await pool.query("select data from docs where owner = $1 and id = 'cards'", ["s:" + id]);
   const sheets = ls.rows.map((r) => ({ id: r.id, date: String(r.data.date || ""), review: r.data.review || {} })).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : a.id < b.id ? 1 : -1));
   const cards = ((own.rows[0] && own.rows[0].data && own.rows[0].data.items) || []).filter((c) => c && c.h).map((c) => ({ hanzi: String(c.h || ""), pinyin: String(c.p || ""), meaning: String(c.m || "") }));
@@ -256,7 +256,7 @@ async function own(req, res) {
   if (req.method === "GET" && what === "ask") {
     const app = await asked(q); if (!app) return send(res, 400, { error: "unknown_app" });
     let name = "";
-    if (me && !me.admin) { const st = await pool.query("select data->>'name' as name from docs where owner = 'tutor' and id = $1", [me.id]); name = (st.rows[0] && st.rows[0].name) || ""; }
+    if (me && !me.admin) { const st = await pool.query("select data->>'name' as name from docs where owner = " + OWNER_OF_1 + " and id = $1", [me.id]); name = (st.rows[0] && st.rows[0].name) || ""; }
     return send(res, 200, { app, student: me && !me.admin ? { name } : null, demo: isDemo(req) || undefined });
   }
   // Turning an app down needs no sign-in: it only sends the visitor back to the app with "no".

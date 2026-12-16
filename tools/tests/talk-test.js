@@ -1,12 +1,12 @@
 // Messages in kewai: the tutor writes to a student from their page, it is emailed with a Write back button, the other
 // person answers on the Write back page, and the answer shows on Home and on the student's page. Also the guards: wrong
 // keys, other people's threads, sizes, and that a payment email and a PayPal request carry the Write back link.
-// Starts its own copy of the app on port 4197 with MAIL_FAKE=1 and PAYPAL_FAKE=1, against the scratch database.
+// Starts its own copy of the app on port 4197 (two below KEWAI_TEST_PORT, if set) with MAIL_FAKE=1 and PAYPAL_FAKE=1, against the scratch database.
 const { chromium } = require(process.env.PLAYWRIGHT || "/Users/joyce17w/Development/fusial-signer-reminders/node_modules/playwright-core");
 const { spawn, execSync } = require("child_process"), path = require("path"), ROOT = path.join(__dirname, "../..");
-const B = "http://localhost:4197", H = { Origin: B };
+const SIDE = String(Number(process.env.KEWAI_TEST_PORT || 4199) - 2), B = "http://localhost:" + SIDE, H = { Origin: B };
 let pass = 0, fail = 0; const ok = (n, c, x) => { if (c) pass++; else { fail++; console.log("  FAIL " + n + (x !== undefined ? " -> " + JSON.stringify(x).slice(0, 400) : "")); } };
-const srv = spawn(process.execPath, [path.join(ROOT, "tools/dev.js")], { env: Object.assign({}, process.env, { PORT: "4197", PAYPAL_FAKE: "1", MAIL_FAKE: "1" }), stdio: "ignore" });
+const srv = spawn(process.execPath, [path.join(ROOT, "tools/dev.js")], { env: Object.assign({}, process.env, { PORT: SIDE, PAYPAL_FAKE: "1", MAIL_FAKE: "1" }), stdio: "ignore" });
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 (async () => {
   for (let i = 0; i < 40; i++) { try { if ((await fetch(B + "/")).ok) break; } catch (e) {} await wait(250); }
