@@ -31,7 +31,7 @@ const student = (id, name) => ({ id, name, kind: "student", level: "hsk2", scrip
   const notes = async (name, words) => {
     await p.goto(B + "/#today"); await p.waitForTimeout(1000);
     await p.click('[data-act="need-all"]:has-text("more")', { timeout: 1500 }).catch(() => {});
-    await p.click('.need:has-text("' + name + '") [data-act="class-sheet"]'); await p.waitForSelector("#box");
+    await p.click('.ar.wk:has-text("' + name + '") [data-act="class-sheet"]'); await p.waitForSelector("#box");
     await p.type("#box", words); await p.waitForTimeout(1500);
   };
   const signOut = async () => { await p.goto(B + "/?s=" + rnd() + "#style"); await p.waitForSelector('[data-act="set-open"][data-id="device"]'); await p.click('[data-act="set-open"][data-id="device"]');
