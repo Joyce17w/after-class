@@ -126,13 +126,15 @@ let pass = 0, fail = 0; const ok = (name, cond, extra) => { if (cond) pass++; el
     await p.goto(B + "/?m=3#money"); await p.waitForSelector("#m-got"); await p.waitForTimeout(2000);
     ok("once Mercury says it's paid, it moves to History by itself", /One[\s\S]*by invoice/.test(await text("#m-got")) && !/One/.test(await text("#m-wait")), { got: await text("#m-got"), wait: await text("#m-wait") }); }
 
-  // Home's "Needs you" sends the Mercury invoice too, not only the copy-and-mark-by-hand details
+  // Home: the class's Invoice step opens the class page, whose invoice form sends it from Mercury too (it used to be in Needs you)
   if (inv) { const mb0 = await doc("mb"); await put("mb", Object.assign(mb0, { extras: (mb0.extras || []).concat([{ id: "xh", date: day(2), time: "09:00", mins: 50 }]) }));
     await p.goto(B + "/?m=4#today"); await p.waitForTimeout(1500);
-    const row = '.needs .need:has-text("One")'; await p.click(row + ' [data-act="bill-open"]').catch(() => {}); await p.waitForTimeout(600);
-    const send = await p.$('[data-act="bill-mail"]:has-text("Send invoice from Mercury")');
-    ok("Needs you has a Send invoice from Mercury button for an invoiced student", !!send, await text(".needs"));
-    ok("and says Mercury will email it", /Mercury emails one@example\.com an invoice/.test(await text(".needs")), await text(".needs"));
+    const step = await p.$(`.ar.wk [data-act="class-bill"][data-id="mb|${day(2)}|xh"]`);
+    ok("This week shows the class's Invoice step", !!step, await text("main"));
+    if (step) { await step.click(); await p.waitForTimeout(700); }
+    const send = await p.$('.classpage [data-act="bill-mail"]:has-text("Send invoice from Mercury")');
+    ok("its class page has a Send invoice from Mercury button for an invoiced student", !!send, await text(".classpage"));
+    ok("and says Mercury will email it", /Mercury emails one@example\.com an invoice/.test(await text(".classpage")), await text(".classpage"));
     if (send) { const before = Object.keys((await doc("mb")).billed || {}).length; await send.click(); await p.waitForTimeout(2000);
       const b = (await doc("mb")).billed || {};
       ok("tapping it sends through Mercury and marks the class", Object.keys(b).length === before + 1 && Object.values(b).filter((r) => r.bank).length === before + 1, b);

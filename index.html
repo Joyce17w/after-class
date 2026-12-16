@@ -185,6 +185,17 @@ details.setup[open]>summary{margin-bottom:10px}
 .gname span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .gh h2{font:600 16px/1.2 var(--display);letter-spacing:0}
 .gmeta{color:var(--muted);font-size:12.5px;margin-left:auto;white-space:nowrap}
+/* This week rows and a class's steps */
+.ar.wk .art{gap:10px}.ar.wk .art>.btn{flex:none}
+.ar.wk .arh .tag{flex:none}
+@media (max-width:600px){.ar.wk .art{flex-wrap:wrap;gap:0 8px}.ar.wk .arh{flex:1 1 100%}.ar.wk .art>.btn{margin:-6px 0 12px 0}.ar.wk .art>.btn:nth-child(2){margin-left:56px}}
+.stepbar{display:flex;flex-wrap:wrap;gap:6px;list-style:none;padding:0;margin:0 0 16px}
+.stepbar li{display:flex;align-items:center;gap:6px;padding:5px 11px;border:1px solid var(--line);border-radius:999px;font-size:14px;color:var(--muted)}
+.stepbar li span{display:inline-grid;place-items:center;width:16px;height:16px;border-radius:50%;border:1.5px solid currentColor;font-size:10px;line-height:1}
+.stepbar li.done{color:var(--accent-ink,var(--ink))}.stepbar li.done span{background:var(--accent);border-color:var(--accent);color:#fff}
+.stepbar li.now{color:var(--ink);font-weight:600;border-color:var(--ink)}
+.classpage .planhead p{margin:2px 0 0}
+.planrow{display:flex;gap:12px;align-items:center;width:100%;box-sizing:border-box;border:1px solid var(--line);background:var(--card,transparent);border-radius:var(--r-md);padding:12px 14px;margin:2px 0 12px;text-align:left;font:inherit;color:inherit;cursor:pointer}.planrow .m{flex:1;display:grid;gap:2px}.planrow .m span{color:var(--muted);font-size:14px}.planrow:hover{border-color:var(--ink)}.planrow>svg.i,.ar.wk .arh>svg.i{flex:none;transform:rotate(-90deg);color:var(--muted)}
 .srow{display:flex;gap:12px;align-items:center;width:100%;border:0;background:transparent;text-align:left;padding:11px 14px;color:inherit;font:inherit;border-radius:var(--r-md);transition:background var(--t-1)}
 .srow:hover{background:var(--soft)}
 .srow .d{flex:none;white-space:nowrap;color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums;text-align:right}

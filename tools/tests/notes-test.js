@@ -21,7 +21,7 @@ let pass = 0, fail = 0; const ok = (n, c, x) => { if (c) pass++; else { fail++; 
   await p.goto(B + "/#today"); await p.waitForTimeout(1000); await expandNeeds();
 
   // write notes for Arlo's class, during class
-  await p.click('.need:has-text("Arlo Notes") [data-act="class-sheet"]'); await p.waitForSelector("#box");
+  await p.click('.ar.wk:has-text("Arlo Notes") [data-act="class-sheet"]'); await p.waitForSelector("#box");
   await p.type("#box", "Arlo today\n咖啡 杯\nkept mixing up 杯 and 被");
   ok("the page says notes save as you type", /Saved as you type/.test(await text(".padbar")));
   await p.waitForTimeout(1500);
@@ -44,7 +44,7 @@ let pass = 0, fail = 0; const ok = (n, c, x) => { if (c) pass++; else { fail++; 
 
   // opening another class doesn't wipe Arlo's notes
   await p.goto(B + "/#today"); await p.waitForTimeout(800); await expandNeeds();
-  await p.click('.need:has-text("Bea Notes") [data-act="class-sheet"]'); await p.waitForSelector("#box");
+  await p.click('.ar.wk:has-text("Bea Notes") [data-act="class-sheet"]'); await p.waitForSelector("#box");
   ok("Bea's class opens empty, not with Arlo's notes", !/Arlo/.test(await p.inputValue("#box")), await p.inputValue("#box"));
   ok("and Arlo's notes are listed there to go back to", /Unfinished notes[\s\S]*Arlo Notes/.test(await text("main")));
   await p.type("#box", "Bea: 打车, 司机");

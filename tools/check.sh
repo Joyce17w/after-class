@@ -43,6 +43,8 @@ run "PayPal, answered by a stand-in PayPal" node tools/tests/paypal-test.js
 run "PayPal requests on the Money page" node tools/tests/paypal-ui-test.js
 run "Messages, and the Write back page" node tools/tests/talk-test.js
 run "No sheets or plans for a student" node tools/tests/nosheets-test.js
+run "classes: This week, class pages, plans per class" node tools/tests/class-test.js
+run "classes: nothing a tutor could do before is lost" node tools/tests/class-fixes-test.js
 run "Class notes are never lost" node tools/tests/notes-test.js
 run "files on a phone"                     node tools/tests/share-test.js
 run "leaving the app while a sheet is written" node tools/tests/away-test.js
