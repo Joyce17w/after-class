@@ -58,13 +58,20 @@
   // The tutor this page was opened for ("tutor", or an account's id), once known. Sent with every request (X-Tutor): if
   // another account has signed in on this browser since, the server answers "signed out" and the page starts again,
   // instead of saving what it holds into the other account. Other tabs hear of a new sign-in at once (WHO, below).
-  var meId = "", WHO = "kehou-who";
+  var meId = "", WHO = "kehou-who", WHO_SPACE = "kehou-who-space";      // (and the space it is in, "real" or "demo")
   function api(path, o) { o = o || {}; var h = {}; if (space) h["X-Space"] = space; if (meId) h["X-Tutor"] = meId; o.headers = Object.assign(h, o.headers); return fetch(path, Object.assign({ credentials: "same-origin", cache: "no-store" }, o)); }
-  function setMe(id) { meId = id || ""; try { id ? localStorage.setItem(WHO, id) : localStorage.removeItem(WHO); } catch (e) {} }
+  function setMe(id) { meId = id || "";
+    try { if (id) { localStorage.setItem(WHO, id); localStorage.setItem(WHO_SPACE, space); } else { localStorage.removeItem(WHO); localStorage.removeItem(WHO_SPACE); } } catch (e) {} }
+  // The account this browser was last signed in as, and its space: null if not known (both are needed, or a demo page
+  // could be taken for the first tutor's).
+  function lastMe() { try { var id = localStorage.getItem(WHO), sp = localStorage.getItem(WHO_SPACE); return id && (sp === "real" || sp === "demo") ? { id: id, space: sp } : null; } catch (e) { return null; } }
   // Which account this page holds, for what the app keeps on the device per account (unsent class notes): "" until known.
   window.kewaiWho = function () { return meId ? (space === "demo" ? "demo:" : "") + meId : ""; };
   // Signing out (or deleting the account) leaves nothing of the account on this device: its copy, and its unsent notes.
   function forgetHere() { try { localStorage.removeItem(MIRROR); var k = window.kewaiWho(); if (k) localStorage.removeItem("kewai-drafts:" + k); } catch (e) {} }
+  // The session ended without Sign out on this browser (signed out everywhere, a new password, the account deleted
+  // elsewhere): what was kept here for the account it was signed in as goes too.
+  function forgetLast() { var l = lastMe(); try { if (l) localStorage.removeItem("kewai-drafts:" + (l.space === "demo" ? "demo:" : "") + l.id); localStorage.removeItem(WHO); localStorage.removeItem(WHO_SPACE); } catch (e) {} }
   window.addEventListener("storage", function (e) { if (e.key === WHO && meId && e.newValue !== meId) location.reload(); });
   // A short note at the bottom of the page (a confirmed email, a link that didn't work).
   function notice(text, keep) {
@@ -118,7 +125,7 @@
     return p;
   }
   function flag(on) { try { on ? localStorage.setItem(SIGNED, "1") : localStorage.removeItem(SIGNED); } catch (e) {} }
-  function expired() { flag(false); try { localStorage.removeItem(MIRROR); } catch (e) {} location.reload(); return new Promise(function () {}); }
+  function expired() { flag(false); forgetHere(); location.reload(); return new Promise(function () {}); }
   function mirror() { try { return JSON.parse(localStorage.getItem(MIRROR) || "null"); } catch (e) { return null; } }
   function setMirror(o) { try { localStorage.setItem(MIRROR, JSON.stringify(o)); } catch (e) {} }
 
@@ -293,6 +300,7 @@
         unverifiedBar(!!s.unverified);
         if (/^#reset=/.test(location.hash || "")) return resetWhileIn();
         return true; }
+      forgetLast();
       // A student who lands on the front door goes straight to their own side.
       var mine = false; try { mine = localStorage.getItem("kehou-tutor-device") === "1"; } catch (e) {}
       if (s.student && !mine && !/[?&]tutor\b/.test(location.search)) { location.replace("s"); return new Promise(function () {}); }
@@ -301,7 +309,8 @@
       var kept = false; try { kept = localStorage.getItem(SIGNED) === "1" && !!mirror(); } catch (e) {}
       // offline: open the last copy this device saw, for the account it was signed in as (so requests still say which,
       // and a sign-in in another tab still restarts this one)
-      if (kept) { try { meId = localStorage.getItem(WHO) || ""; } catch (e) {} return true; }
+      // (Not knowing which, nothing is kept on the device from this page.)
+      if (kept) { var l = lastMe(); if (l) { inSpace(l.space === "demo"); meId = l.id; } return true; }
       if (!hosted()) return false;
       if (tries > 0) return new Promise(function (go) { setTimeout(go, 1200); }).then(function () { return checkSession(tries - 1); });
       return cantReach();
