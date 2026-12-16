@@ -14,7 +14,8 @@ const ipn = () => "10." + (1 + Math.floor(Math.random() * 250)) + "." + Math.flo
 const month = new Date().toISOString().slice(0, 7);
 
 // ---- the stand-in for Anthropic. What it does is picked by a word in the request: HANG streams a little and then waits
-// until the caller goes away; FAIL answers 400 at once; anything else streams a short answer and its token counts.
+// until the caller goes away (HANZI: 3000 Chinese characters first; COUNTED: Anthropic's count so far, 20000 output
+// tokens, first); FAIL answers 400 at once; anything else streams a short answer and its token counts.
 const open = new Set();
 const fake = http.createServer((req, res) => {
   let body = ""; req.on("data", (d) => (body += d)); req.on("end", () => {
@@ -30,6 +31,8 @@ const fake = http.createServer((req, res) => {
     const ev = (type, data) => res.write("event: " + type + "\ndata: " + JSON.stringify(Object.assign({ type }, data)) + "\n\n");
     ev("message_start", { message }); ev("content_block_start", { index: 0, content_block: { type: "text", text: "" } });
     ev("content_block_delta", { index: 0, delta: { type: "text_delta", text: "Hello " } });
+    if (/HANZI/.test(said)) ev("content_block_delta", { index: 0, delta: { type: "text_delta", text: "学".repeat(3000) } });
+    if (/COUNTED/.test(said)) ev("message_delta", { delta: { stop_reason: null, stop_sequence: null }, usage: { output_tokens: 20000 } });
     if (/HANG/.test(said)) { open.add(res); const t = setInterval(() => { try { ev("content_block_delta", { index: 0, delta: { type: "text_delta", text: "more " } }); } catch (e) {} }, 300);
       res.on("close", () => { clearInterval(t); open.delete(res); }); return; }
     ev("content_block_delta", { index: 0, delta: { type: "text_delta", text: "there." } }); ev("content_block_stop", { index: 0 });
@@ -105,6 +108,15 @@ let srv;
   // cent, nowhere near the $1.28 its whole output allowance would have cost.
   ok("cut off part-way, it is charged its input and what was streamed, not its whole allowance", cents(T3.id) > 0.4 && cents(T3.id) < 1, cents(T3.id));
   ok("and counted as one answer", psql("select data->>'calls' from docs where owner = 'usage' and id = " + lit(month + "|" + T3.id)) === "1");
+  // Chinese runs at a token or more a character: a cut-off answer of 3000 characters is charged at least 3000 tokens
+  // of output (6 cents), not half that.
+  const T3z = await tutor("Cuts off in Chinese", true);
+  d = await T3z.draft("HANG HANZI"); await sleep(700); d.stop(); await sleep(1200);
+  ok("cut off part-way in Chinese, charged at least a token for every character", cents(T3z.id) >= 0.4 + 3000 * 0.002, cents(T3z.id));
+  // and when Anthropic has already said how much it wrote, at least that
+  const T3c = await tutor("Cuts off counted", true);
+  d = await T3c.draft("HANG COUNTED"); await sleep(700); d.stop(); await sleep(1200);
+  ok("cut off after Anthropic counted 20000 tokens of output, charged at least those", cents(T3c.id) >= 0.4 + 20000 * 0.002, cents(T3c.id));
   const fc = cents("tutor"), fcut = await first.draft("HANG"); await sleep(700); fcut.stop(); await sleep(1200);
   ok("the same for the first tutor: a cancelled draft adds about a cent to their cost, not $1.28", cents("tutor") - fc > 0.4 && cents("tutor") - fc < 1, cents("tutor") - fc);
   const T4 = await tutor("Refused", true);
@@ -120,7 +132,16 @@ let srv;
   ok("of three drafts at once, two start", many.filter((x) => x.s === 200).length === 2, many.map((x) => x.s));
   ok("the third is told to wait", many.some((x) => x.s === 429 && (x.j || {}).error === "busy"), many.map((x) => (x.j || {}).error));
   ok("and it doesn't use up one of the day's drafts", daily(T5.id) === 2, daily(T5.id));
+  // turned away just as the day turns: what it counted on the day before isn't taken off the new day's count
+  const lock = spawn("psql", [process.env.DATABASE_URL, "-Atqc", "select pg_advisory_lock(hashtext(" + lit("kewai-ai|" + T5.id + "|draft") + ")), pg_sleep(2)"], { stdio: "ignore" }), unlocked = new Promise((r) => lock.on("exit", r));
+  await sleep(500);
+  const late = T5.draft("HANG"); await sleep(700);
+  psql("update docs set data = '{\"day\": \"2099-01-01\", \"n\": 7}' where owner = 'sys' and id = " + lit("drafts:" + T5.id));
+  const lateR = await late; await unlocked; await sleep(200);
+  ok("(it was turned away as busy)", lateR.s === 429 && (lateR.j || {}).error === "busy", lateR.s);
+  ok("a draft turned away after midnight leaves the new day's count alone", psql("select data::text from docs where owner = 'sys' and id = " + lit("drafts:" + T5.id)) === '{"n": 7, "day": "2099-01-01"}', psql("select data::text from docs where owner = 'sys' and id = " + lit("drafts:" + T5.id)));
   many.forEach((x) => x.stop()); await sleep(1200);
+  psql("delete from docs where owner = 'sys' and id = " + lit("drafts:" + T5.id));
   d = await T5.draft("hello"); if (d.rest) await d.rest();
   ok("once they end, the next one starts", d.s === 200, d.s);
   const fd = await Promise.all([1, 2, 3].map(() => first.draft("HANG")));

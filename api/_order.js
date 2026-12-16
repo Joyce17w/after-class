@@ -67,8 +67,10 @@ module.exports = async (req, res) => {
     const today = new Date().toISOString().slice(0, 10);
     const spend = async (owner, key, n) => (await pool.query(
       `insert into docs (owner, id, data) values ($1, $2, jsonb_build_object('day', $3::text, 'n', $4::int))
-       on conflict (owner, id) do update set updated_at = now(), data = jsonb_build_object('day', $3::text, 'n',
-         case when docs.data->>'day' = $3::text then coalesce((docs.data->>'n')::int, 0) + $4::int else $4::int end)
+       on conflict (owner, id) do update set updated_at = now(), data = case
+         when $4::int < 0 and docs.data->>'day' is distinct from $3::text then docs.data      -- a refund past midnight leaves the new day alone
+         else jsonb_build_object('day', $3::text, 'n',
+         case when docs.data->>'day' = $3::text then coalesce((docs.data->>'n')::int, 0) + $4::int else $4::int end) end
        returning (data->>'n')::int as n`, [owner, key, today, n])).rows[0].n;
     // The first tutor's students count in "order" as always; another tutor's in "order:<tutor>", and in "order:others".
     const caps = me.owner === "tutor" || pool.demo ? [["order", ALL_DAY]] : [["order:" + me.owner, TUTOR_DAY], ["order:others", OTHERS_DAY]];

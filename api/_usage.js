@@ -70,16 +70,26 @@ async function reserve(pool, tutor, est) {
   return r.rowCount ? hold : null;
 }
 
+// How many output tokens some streamed text took, reckoned so as never to be less: every character that isn't plain
+// ASCII (a Chinese character, a pinyin vowel with its tone mark) as a token of its own, and the rest a token for
+// every three characters. (Chinese runs at about a token a character; English at about four characters a token.)
+function outTokens(text) {
+  let other = 0, plain = 0;
+  for (const ch of String(text || "")) { if (ch.codePointAt(0) > 127) other++; else plain++; }
+  return other + Math.ceil(plain / 3);
+}
+
 // Puts in what an answer really cost, in place of what was set aside. `usage`: the answer's token counts; with
 // `partial` (cut off part-way) only its input counts are known (or none: then the estimate stands), and its output is
-// `out` tokens, reckoned by the caller from what was streamed.
+// `out` tokens, reckoned by the caller from what was streamed (outTokens), or what Anthropic had counted of it so far
+// if that is more.
 // With no usage at all the whole hold stays charged, except when Anthropic refused the request outright (`refused`):
 // then nothing was used and the hold is given back. Once per hold; never throws.
 async function settle(pool, hold, model, usage, how) {
   try {
     if (!hold || hold.done || hold.demo) return; hold.done = true;
     how = how || {};
-    const cents = how.refused ? 0 : how.partial ? (usage ? centsOf(model, Object.assign({}, usage, { output_tokens: 0 })) : hold.input) + centsOf(model, { output_tokens: Number(how.out) || 0 }) : !usage ? hold.held : centsOf(model, usage);
+    const cents = how.refused ? 0 : how.partial ? (usage ? centsOf(model, Object.assign({}, usage, { output_tokens: 0 })) : hold.input) + centsOf(model, { output_tokens: Math.max(Number(how.out) || 0, Number(usage && usage.output_tokens) || 0) }) : !usage ? hold.held : centsOf(model, usage);
     await pool.query(
       `update docs set updated_at = now(), data = data || jsonb_build_object('cents', greatest(coalesce((data->>'cents')::numeric, 0) + $2::numeric, 0),
          'calls', coalesce((data->>'calls')::int, 0) + $3::int) where owner = 'usage' and id = $1`, [hold.m + "|" + hold.tutor, cents - hold.held, how.refused ? 0 : 1]);
@@ -147,4 +157,4 @@ async function summary(pool) {
   return { now: one(now), last: one(last), steps: STEPS, perTutor: TUTOR_MONTH };
 }
 
-module.exports = { record, allowed, summary, centsOf, PRICES, estimate, reserve, settle, enter, TUTOR_MONTH };
+module.exports = { record, allowed, summary, centsOf, PRICES, estimate, reserve, settle, enter, outTokens, TUTOR_MONTH };

@@ -73,8 +73,11 @@ module.exports = async (req, res) => {
        on conflict (owner, id) do update set updated_at = now(), data = jsonb_build_object('day', $1::text, 'n',
          greatest(case when docs.data->>'day' = $1::text then coalesce((docs.data->>'n')::int, 0) + $3::int else $3::int end, 0))
        returning (data->>'n')::int as n`, [today, key, by])).rows[0].n; };
-    // A draft that doesn't start after all (too many at once, the month's allowance used) gives its count back.
-    const giveBack = async () => { for (const k of counted.splice(0)) await count(k, -1); };
+    // A draft that doesn't start after all (too many at once, the month's allowance used) gives its count back: to the
+    // day it was counted on only (past midnight, the new day's count is left as it is).
+    const giveBack = async () => { for (const k of counted.splice(0)) await pool.query(
+      `update docs set data = jsonb_set(data, '{n}', to_jsonb(greatest(coalesce((data->>'n')::int, 0) - 1, 0)))
+       where owner = 'sys' and id = $1 and data->>'day' = $2::text`, [k, today]); };
     if (first) { if (await count("drafts", 1) > (isDemo(req) ? DEMO_DAY : FIRST_DAY)) return send(res, 429, { error: "daily_limit" }); }
     else if (await count("drafts:" + me, 1) > TUTOR_DAY || await count("drafts:others", 1) > OTHERS_DAY) return send(res, 429, { error: "daily_limit" });
     slot = await usage.enter(pool, me, "draft", 2);
@@ -131,10 +134,10 @@ module.exports = async (req, res) => {
       end = aborted ? null : { error: code(e, aborted) };
       // Cut off or failed: charged what is known. Refused outright by Anthropic (an error answer before anything
       // streamed), nothing was used. Otherwise its input (reported when it starts, else the estimate) and its output
-      // reckoned from what was streamed, generously at a token for every two characters. Only a function stopped before
+      // reckoned from what was streamed, never less than it can have been (usage.outTokens). Only a function stopped before
       // it gets here (the host ending it) leaves the whole amount set aside charged.
       const refused = !seen && !aborted && !!(e && typeof e.status === "number");
-      await usage.settle(pool, hold, MODEL, seen, refused ? { refused: true } : { partial: true, out: Math.ceil(text.length / 2) });
+      await usage.settle(pool, hold, MODEL, seen, refused ? { refused: true } : { partial: true, out: usage.outTokens(text) });
     }
     await slot.leave();
     clearInterval(watch);
