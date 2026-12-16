@@ -20,17 +20,20 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
   const p = await ctx.newPage(); p.on("pageerror", (e) => errs.push(e.message));
   const text = async (sel) => p.evaluate((s) => { const e = document.querySelector(s); return e ? e.innerText : ""; }, sel);
-  const evRow = '.need:has-text("Evelyn Small")';
+  const evKey = "ns-ev|" + day(1) + "|e1", evRow = `.ar.wk:has([data-act="class-go"][data-id="${evKey}"])`;      // her class yesterday
   await p.goto(B + "/#today"); await p.waitForTimeout(1200);
   await p.click('[data-act="need-all"]:has-text("more")', { timeout: 1500 }).catch(() => {}); await p.waitForTimeout(200);
   ok("before: Evelyn's class asks for a sheet", /Write the sheet/.test(await p.innerText(evRow).catch(() => "")), await p.innerText(evRow).catch(() => ""));
-  await p.click(evRow + ' [data-act="need-more"]'); await p.waitForTimeout(200);
-  await p.click(evRow + ' [data-act="no-sheets"]'); await p.waitForTimeout(500);
+  // on the class page: "No sheets for Evelyn" (it used to be under More in Needs you)
+  await p.click(`[data-act="class-go"][data-id="${evKey}"]`); await p.waitForTimeout(500);
+  await p.click('.classpage [data-act="no-sheets"]'); await p.waitForTimeout(500);
   ok("turning it off says so", /won't ask for sheets or plans for Evelyn Small/.test(await text("#toast")), await text("#toast"));
   await p.waitForTimeout(1200);      // saves go 0.7 seconds after a change
   ok("it is saved on her", (await doc("ns-ev")).noSheets === true);
+  ok("her class page stops asking for a sheet", !/Write the sheet/.test(await text(".classpage")) && !/Review sheet/.test(await text(".classpage")));
+  await p.goto(B + "/#today"); await p.waitForTimeout(900);
   const row = await p.innerText(evRow).catch(() => "");
-  ok("after: her class only asks to be paid", /Cash|\$40/.test(row) && !/Write the sheet/.test(row), row);
+  ok("after: her class only asks to be paid", /To invoice/.test(row) && /\$40/.test(row) && !/Write the sheet/.test(row), row);
   ok("no 'No plan yet' line for her", !/No plan yet for Evelyn/.test(await text("main")));
   await p.click('[data-act="student"][data-id="ns-ev"]').catch(async () => { await p.goto(B + "/?student=ns-ev"); }); await p.waitForTimeout(600);
   ok("her page says sheets and plans are off, with a way back", /Off for Evelyn Small/.test(await text("main")) && !!(await p.$('[data-act="no-sheets"]')), (await text("main")).slice(0, 300));
