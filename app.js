@@ -844,8 +844,9 @@ async function buildPdf(l, s){
   const box = document.createElement("div");
   box.style.cssText = "position:fixed;left:-10000px;top:0;width:710px;background:#fff";
   // Paper is not a phone: leave out the phone layout, and stop iPhones enlarging the small text.
+  // The word Answer is set as a plain line, or the picture numbers it as a question of its own (1, 3, 5...).
   const css = SHEET_CSS.replace(/@media \(max-width:520px\)\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g, "");
-  box.innerHTML = "<style>" + css + ".sheet{-webkit-text-size-adjust:100%;text-size-adjust:100%}.sheet .tools{display:none!important}.sheet{max-width:none;padding:4px 2px 8px}.sheet .keep+.lines{margin-top:14px}</style>" + handout(l, s, false).body;
+  box.innerHTML = "<style>" + css + ".sheet{-webkit-text-size-adjust:100%;text-size-adjust:100%}.sheet .tools{display:none!important}.sheet summary{display:block}.sheet{max-width:none;padding:4px 2px 8px}.sheet .keep+.lines{margin-top:14px}</style>" + handout(l, s, false).body;
   box.querySelectorAll("details").forEach(d => { d.open = true; });
   // A heading moves to the next page together with the first thing under it.
   box.querySelectorAll("section > h2").forEach(h => {
