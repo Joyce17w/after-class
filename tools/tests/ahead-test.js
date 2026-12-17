@@ -48,6 +48,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   forget(); await open(); await p.click(btn("topup-open")); await p.waitForTimeout(300);
   ok("payments PayPal shows are offered, not added, while it isn't known whose they are", /William Smith/.test(await text(".topform")) && /\$50\.00 left/.test(await rowText()), await text(".topform"));
   await p.click('.topform .need:has-text("$80.00") [data-act="topup-pp"]'); await p.waitForTimeout(900); s = await doc("mc");
+  ok("it says the payment was already in, not that it was added", /already put in, so nothing was added twice/.test(await text("#toast")), await text("#toast"));
   ok("the payment typed in by hand is recognised, not added twice", s.topups.length === 1 && s.topups[0].pp === "TXAAAAAAA1" && s.bill.ppPayer === "PAYERBILL1" && /\$50\.00 left/.test(await rowText()), [s.topups, await rowText()]);
   await open(); s = await doc("mc");
   ok("the next payment from that account goes on by itself", s.topups.length === 2 && /\$80\.00 left/.test(await rowText()) && /PayPal/.test(await text("#toast")), [s.topups, await rowText(), await text("#toast")]);
