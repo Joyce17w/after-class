@@ -1728,11 +1728,13 @@ function classesCard(s){
 function sendCard(s, ls){
   if (!portal() || s.example || !s.id) return "";
   const name = esc(s.name || "this student"), sheets = ls.filter(l => !l.prep && !l.example), unsent = sheets.filter(l => !l.shared), st = S.portal[s.id] || {};
-  return `<div class="card" id="send"><h2>Send ${name} something</h2>
-    <p class="hint">A note, a link, or a few words. It goes on their side straight away, on their Home and under Sheets.</p>
+  // Folded like Messages, so there is one place to write to a student, and this one is plainly for things they keep.
+  if ((S.fold || {})["sn:" + s.id] !== true) return `<div class="card" id="send"><button class="fold" data-act="fold-sec" data-id="sn:${s.id}" aria-expanded="false"><span class="grow"><b>Extra practice${unsent.length ? ` <span class="tag">${unsent.length} not sent</span>` : ""}</b><span class="hint">Words, a link or reading, kept with ${name}'s sheets.</span></span>${ico("chev")}</button></div>`;
+  return `<div class="card" id="send"><button class="fold" data-act="fold-sec" data-id="sn:${s.id}" aria-expanded="true"><span class="grow"><b>Extra practice</b></span>${ico("chev")}</button>
+    <p class="hint">Words, a link or reading for ${name} to keep. It goes on their Home and under Sheets straight away. To say something to them, use Messages.</p>
     <label class="f">Title<input id="sx-title" placeholder="Extra reading, a video, words for the trip" autocomplete="off"></label>
-    <textarea id="sx-text" rows="4" aria-label="What to send" placeholder="Write a note or paste a link. Words go one per line: 苹果, píngguǒ, apple"></textarea>
-    <div class="actions"><button class="btn primary" data-act="send-note">Send it</button>${S.sent === s.id && st.token ? `<button class="btn" data-act="send-msg">Copy a message for ${name}</button>` : ""}</div>
+    <textarea id="sx-text" rows="4" aria-label="What to send" placeholder="Paste a link or some reading. Words go one per line: 苹果, píngguǒ, apple"></textarea>
+    <div class="actions"><button class="btn primary" data-act="send-note">Add to their sheets</button>${S.sent === s.id && st.token ? `<button class="btn" data-act="send-msg">Copy a message for ${name}</button>` : ""}</div>
     ${sheets.length ? `<h2 style="margin-top:8px">More practice from a past sheet</h2><div class="slot"><select id="sx-from" aria-label="Which sheet">${sheets.map(l => `<option value="${l.id}">${esc(fmtDate(l.date))}: ${esc(bare(l.review.title) || "Class review")}</option>`).join("")}</select><button class="btn sm" data-act="send-more">Make a practice set</button></div>
       <p class="hint">Starts a copy of that sheet for you to change. Nothing is sent until you tick it onto their side.</p>` : ""}
     ${unsent.length ? `<h2 style="margin-top:8px">Not on their side yet</h2><div class="needs">${unsent.map(l => `<div class="need"><span><b>${esc(bare(l.review.title) || "Class review")}</b>, ${esc(fmtDate(l.date))}</span><span class="acts"><button class="btn sm" data-act="lesson" data-id="${l.id}">Open</button><button class="btn sm" data-act="send-share" data-id="${l.id}">Send</button></span></div>`).join("")}</div>` : ""}</div>`;
@@ -2360,7 +2362,7 @@ const ACT = {
     else P.get(s.id).then(r => { S.portal[s.id] = { token: r.token, code: r.code, slug: r.slug, own: tidyOwn(r.own) }; copy(S.portal[s.id]); }, () => toast(lead + "Their link couldn't be fetched just now."));
   },
   "send-pick"(){ S.sendPick = !S.sendPick; },
-  "send-to"(sid){ S.sendPick = false; S.studentId = sid; S.view = "student"; setTimeout(() => { const el = $("#send"); if (el) el.scrollIntoView({ block: "start" }); const t = $("#sx-text"); if (t) t.focus({ preventScroll: true }); }, 0); },
+  "send-to"(sid){ S.sendPick = false; S.fold = Object.assign({}, S.fold, { ["sn:" + sid]: true }); S.studentId = sid; S.view = "student"; setTimeout(() => { const el = $("#send"); if (el) el.scrollIntoView({ block: "start" }); const t = $("#sx-text"); if (t) t.focus({ preventScroll: true }); }, 0); },
   "send-note"(){
     const s = docs[S.studentId], text = ($("#sx-text").value || "").trim(), title = ($("#sx-title").value || "").trim(); if (!s) return "norender";
     if (!text) { toast("Write or paste what to send first."); return "norender"; }
@@ -2370,7 +2372,7 @@ const ACT = {
     const id = newId("l");
     docs[id] = { id, kind: "lesson", extra: true, shared: true, studentId: s.id, date: today(), rawNotes: "", review: Object.assign(emptyReview(), { title: title || "Something extra", note: note.join("\n").trim(), vocab }), check: [], nextIdeas: [], created: Date.now() };
     $("#sx-text").value = ""; $("#sx-title").value = "";
-    save(id); S.sent = s.id; toast(`Sent. It's on ${s.name || "their"}${s.name ? "'s" : ""} side now.`);
+    save(id); S.sent = s.id; toast(`Added. It's on ${s.name || "their"}${s.name ? "'s" : ""} side now.`);
   },
   "send-more"(){
     const s = docs[S.studentId], src = docs[($("#sx-from") || {}).value]; if (!s || !src) return "norender";

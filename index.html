@@ -388,8 +388,8 @@ input[type=date]::-webkit-date-and-time-value,input[type=time]::-webkit-date-and
 .mthread{display:flex;gap:10px;align-items:center;width:100%;text-align:left;border:0;background:none;border-radius:var(--r-md);padding:10px;color:inherit;transition:background var(--t-1)}
 .mthread:hover{background:var(--soft)}.mthread.on{background:var(--accent-soft)}
 .mthread .m{display:flex;flex-direction:column;gap:1px;flex:1;min-width:0}.mthread .m .hint{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#talk .fold{display:flex;align-items:center;gap:10px;width:100%;border:0;background:none;padding:0;text-align:left;color:inherit;min-height:44px}
-#talk .fold .grow{display:flex;flex-direction:column;gap:2px;min-width:0}#talk .fold .hint{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#talk .fold,#send .fold{display:flex;align-items:center;gap:10px;width:100%;border:0;background:none;padding:0;text-align:left;color:inherit;min-height:44px}
+#talk .fold .grow,#send .fold .grow{display:flex;flex-direction:column;gap:2px;min-width:0}#talk .fold .hint,#send .fold .hint{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .talk{display:flex;flex-direction:column;gap:6px;margin:4px 0 12px;max-height:60vh;overflow-y:auto}
 .tm{display:flex;flex-direction:column;max-width:82%}
 .tm.me{align-self:flex-end;align-items:flex-end}
