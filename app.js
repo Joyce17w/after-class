@@ -843,14 +843,23 @@ async function buildPdf(l, s){
   await loadScript(XLIB.pdf);
   const box = document.createElement("div");
   box.style.cssText = "position:fixed;left:-10000px;top:0;width:710px;background:#fff";
-  box.innerHTML = "<style>" + SHEET_CSS + ".sheet .tools{display:none!important}.sheet{max-width:none;padding:4px 2px 8px}</style>" + handout(l, s, false).body;
+  // Paper is not a phone: leave out the phone layout, and stop iPhones enlarging the small text.
+  const css = SHEET_CSS.replace(/@media \(max-width:520px\)\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g, "");
+  box.innerHTML = "<style>" + css + ".sheet{-webkit-text-size-adjust:100%;text-size-adjust:100%}.sheet .tools{display:none!important}.sheet{max-width:none;padding:4px 2px 8px}.sheet .keep+.lines{margin-top:14px}</style>" + handout(l, s, false).body;
   box.querySelectorAll("details").forEach(d => { d.open = true; });
+  // A heading moves to the next page together with the first thing under it.
+  box.querySelectorAll("section > h2").forEach(h => {
+    const next = h.nextElementSibling, first = next && (next.matches(".lines") ? next.firstElementChild : next.matches(".g, .bd") ? next : null); if (!first) return;
+    const keep = document.createElement("div"); keep.className = "keep"; h.before(keep); keep.append(h, first);
+    if (next !== first && !next.children.length) next.remove();
+  });
   document.body.appendChild(box);
   try {
     try { await document.fonts.ready; } catch (e) {}
+    // scrollX/scrollY: without them the picture starts as far down as the page was scrolled, which made blank pages and cut off the end.
     return await window.html2pdf().set({ margin: [12, 12, 14, 12], image: { type: "jpeg", quality: 0.95 },
-      html2canvas: { scale: 2, backgroundColor: "#ffffff" }, jsPDF: { unit: "mm", format: "letter", orientation: "portrait" },
-      pagebreak: { mode: ["css", "legacy"], avoid: ["tr", ".ln", "li", ".g", "h2", ".note"] } }).from(box.querySelector(".sheet")).outputPdf("blob");
+      html2canvas: { scale: 2, backgroundColor: "#ffffff", scrollX: 0, scrollY: 0 }, jsPDF: { unit: "mm", format: "letter", orientation: "portrait" },
+      pagebreak: { mode: ["css", "legacy"], avoid: ["tr", ".keep", ".ln", "li", ".g", "h2", ".note"] } }).from(box.querySelector(".sheet")).outputPdf("blob");
   } finally { box.remove(); }
 }
 async function buildDocx(l, s){
