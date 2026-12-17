@@ -172,7 +172,7 @@ async function refreshDocs(){
     Object.keys(docs).forEach(k => { if (!seen[k] && !docs[k].example && k !== "settings") delete docs[k]; });
     if (S.studentId && !docs[S.studentId]) { S.studentId = null; if (S.view === "student") S.view = "students"; }
     if (S.lessonId && !docs[S.lessonId]) { S.lessonId = null; if (S.view === "lesson") S.view = "today"; }
-    renderSoon();
+    clsMemo = {}; aheadSync(); recvLoad(); renderSoon();
   } catch (e) {}
 }
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshDocs(); });
@@ -199,10 +199,10 @@ async function load(){
   const tg = /^#talk-(.+)$/.exec(location.hash || ""); let tsid = ""; try { tsid = tg ? decodeURIComponent(tg[1]) : ""; } catch (e) {}
   if (tsid && docs[tsid] && docs[tsid].kind === "student") { S.view = "messages"; S.msgSid = tsid; talkOpen(tsid); }      // the link in "they wrote back" opens that conversation
   draftsFromDevice();
-  S.ready = true; render();
+  S.ready = true; aheadSync(); render();
   if (portal()) {
     const get = u => net(u).then(r => (r.ok ? r.json() : null)).catch(() => null);
-    get("api/bill").then(b => { if (b && (b.on || b.mercury || b.paypal)) { S.mail = !!b.on; S.merc = !!b.mercury; S.pp = !!b.paypal; renderSoon(); }
+    get("api/bill").then(b => { if (b && (b.on || b.mercury || b.paypal)) { S.mail = !!b.on; S.merc = !!b.mercury; S.pp = !!b.paypal; renderSoon(); recvLoad(); }
       if (b && (b.mercury || b.paypal)) get("api/bill?paid=1").then(p => { if (p && p.paid) { S.bankPaid = p.paid; renderSoon(); } }); });
     get("api/pay").then(p => { if (p && p.on) { S.card = true; S.paid = p.paid || {}; renderSoon(); } });
     loadTalk();
@@ -1069,6 +1069,8 @@ const planOf = c => { const ls = lessonsOf(c.s.id).filter(l => l.prep), tied = l
 const billsOn = c => !!(rateOf(c.s) && billOf(c.s).since && c.date >= billOf(c.s).since);
 // Billing looks back 45 days (billable()); an unbilled class older than that is left alone here too.
 const payOf = c => { if (!billsOn(c) || c.off) return null; const k = bkey(c), r = billedOf(c.s)[k];
+  if (isObj(r) && r.ahead === true && !r.skip) return { state: "ahead", amt: +r.amt || 0 };
+  if (!r && fromBalance(c)) return c.end >= new Date() ? { state: "later", amt: amountFor(c) } : billable(c.s.id).some(x => x.key === c.key) ? { state: "ahead", amt: amountFor(c) } : null;
   if (!r) return c.end >= new Date() ? { state: "later", amt: amountFor(c) } : c.date >= isoDay(new Date(Date.now() - 45 * 864e5)) && billable(c.s.id).some(x => x.key === c.key) ? { state: "due", amt: amountFor(c) } : null;
   if (r.skip) return { state: "skip" };
   const amt = +r.amt || amountFor(c), how = own(HOWS, r.how) ? r.how : howOf(c.s), on = paidOn(c.s, k, r);
@@ -1083,6 +1085,7 @@ const stepOf = c => { const now = new Date(), live = c.start <= now && c.end > n
   if (pay && pay.state === "due") return { label: "To invoice", pen: true, act: ["class-bill", c.key, HOW_DO[howOf(c.s)] + " " + money(pay.amt)] };
   if (pay && pay.state === "sent") return { label: "Waiting to be paid" };
   if (pay && pay.state === "paid") return { label: "Paid" };
+  if (pay && pay.state === "ahead") return { label: "From balance" };
   return { label: sheets ? "Done" : "" }; };
 const stepBtn = (st, cls) => (st.act ? `<button class="btn sm${cls || ""}" data-act="${st.act[0]}" data-id="${esc(st.act[1])}">${esc(st.act[2])}</button>` : "") + (st.act2 ? `<button class="btn sm" data-act="${st.act2[0]}" data-id="${esc(st.act2[1])}">${esc(st.act2[2])}</button>` : "");
 // A student the tutor writes no sheets or plans for (a small child, say): their classes are on the schedule and billed, never asked about.
@@ -1107,7 +1110,88 @@ const invHost = () => { try { return new URL(invUrl()).hostname.replace(/^(www|a
 const billLine = c => (String(settings().billWhat || "").trim() || "Mandarin class") + ", " + DAYS[c.d.getDay()] + " " + c.d.getDate() + " " + MONTHS[c.d.getMonth()] + " " + c.d.getFullYear() + ", " + (LENGTHS[c.mins] || c.mins + " min");
 // Finished classes since billing was switched on for that student. Only the last 45 days are looked at.
 const billable = sid => classes(-45, 0).filter(c => (!sid || c.s.id === sid) && !c.off && c.end < new Date() && rateOf(c.s) && billOf(c.s).since && c.date >= billOf(c.s).since);
-const toBill = () => billable().filter(c => !own(billedOf(c.s), bkey(c)));
+const toBill = () => billable().filter(c => !fromBalance(c) && !own(billedOf(c.s), bkey(c)));
+/* ---------- paying ahead: a student sends money now and then, and each class comes off what is left.
+   Money in is kept on the student as topups; a class that came off is a mark in billed, like any other, with ahead: true.
+   A class that has just finished counts at once; its mark is written the next time the saved data is fresh (aheadSync),
+   so the amount stays what it was on the day even if the rate changes later. ---------- */
+const isAhead = s => billOf(s).ahead === true && !s.example && !!rateOf(s);
+const aheadSince = s => (okDay(billOf(s).aheadFrom) ? billOf(s).aheadFrom : billOf(s).since || "");
+const fromBalance = c => isAhead(c.s) && !!aheadSince(c.s) && c.date >= aheadSince(c.s);
+const topupsOf = s => (Array.isArray(s.topups) ? s.topups : []).filter(t => isObj(t) && +t.amt > 0 && okDay(t.on));
+const cents = n => Math.round((+n || 0) * 100);
+// A class that was cancelled, moved or removed after it came off the balance: its money goes back.
+const aheadGone = (s, k) => { const date = k.slice(0, 10), xid = k[10] === "|" ? k.slice(11) : ""; if (date < isoDay(new Date(Date.now() - 45 * 864e5))) return false;
+  return xid ? !(s.extras || []).some(x => x.id === xid && x.date === date) : (s.skips || []).includes(date); };
+const aheadMarks = s => Object.keys(billedOf(s)).filter(k => isObj(s.billed[k]) && s.billed[k].ahead === true && !s.billed[k].skip && !aheadGone(s, k));
+const aheadOpen = s => (isAhead(s) ? billable(s.id).filter(c => fromBalance(c) && !own(billedOf(s), bkey(c))) : []);
+const aheadMark = c => ({ on: c.date, amt: amountFor(c), how: "ahead", ahead: true });
+const balanceOf = s => (topupsOf(s).reduce((n, t) => n + cents(t.amt), 0) - aheadMarks(s).reduce((n, k) => n + cents(s.billed[k].amt), 0) - aheadOpen(s).reduce((n, c) => n + cents(amountFor(c)), 0)) / 100;
+// What the student's next class costs, and so how many more the balance covers.
+const nextPrice = s => { const nx = nextOf(s); return nx ? amountFor(nx) : billOf(s).per === "hour" ? Math.round(rateOf(s) * ((s.slots || [])[0] && +s.slots[0].mins || 60) / 60 * 100) / 100 : rateOf(s); };
+const coversOf = s => { const p = cents(nextPrice(s)), b = cents(balanceOf(s)); return p > 0 && b > 0 ? Math.floor(b / p) : 0; };
+const balanceLow = s => isAhead(s) && topupsOf(s).length > 0 && coversOf(s) < 1;
+const balanceLine = s => { const b = balanceOf(s), n = coversOf(s), last = topupsOf(s).sort((a, b) => a.on.localeCompare(b.on)).pop();
+  return (!last ? "No money in yet. Add what " + s.name + " has sent you." : b < 0 ? "The last class went over what was paid ahead." : n ? "Enough for " + n + " more " + (n === 1 ? "class." : "classes.") : b > 0 ? "Less than one class." : "Nothing left.") + (last ? " Last payment " + money(+last.amt) + ", " + shortDay(last.on) + "." : ""); };
+const balanceWord = s => { const b = balanceOf(s); return b < 0 ? "owes " + money(-b) : money(b) + " left"; };
+// Writes down the classes that have come off, and takes back marks of classes that didn't happen. Run only on data just
+// fetched, or just before something here changes the rate, so an old copy on this device is never saved over newer work.
+function aheadSync(only){
+  if (S.loadErr) return;
+  students().forEach(s => { if (s.example || (only && s.id !== only)) return;
+    const gone = Object.keys(billedOf(s)).filter(k => isObj(s.billed[k]) && s.billed[k].ahead === true && aheadGone(s, k)), due = aheadOpen(s); if (!gone.length && !due.length) return;
+    const m = Object.assign({}, billedOf(s)); gone.forEach(k => { delete m[k]; }); due.forEach(c => { m[bkey(c)] = aheadMark(c); }); s.billed = m; save(s.id); });
+}
+// Payments PayPal says came in (api/bill?received=1). One from a student who pays ahead goes on their balance by itself when
+// it comes from the PayPal account or email kewai knows as theirs; any other is only offered in the form, for one tap.
+const recvDay = t => { const d = new Date(t.at); return isNaN(d) ? "" : isoDay(d); };
+const recvUsed = id => students().some(s => (Array.isArray(s.topups) ? s.topups : []).some(t => t && t.pp === id));
+const sameMail = (a, b) => !!a && !!b && String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
+const recvIs = (s, t) => { const b = billOf(s); return (!!b.ppPayer && b.ppPayer === t.payer) || sameMail(b.email, t.email); };
+const recvFor = s => (S.recv || []).filter(t => !recvUsed(t.id) && !(s.topupsOff || []).includes(t.id) && !students().some(o => o.id !== s.id && isAhead(o) && recvIs(o, t)));
+function recvTake(s, t, by){
+  const on = recvDay(t); if (!on || recvUsed(t.id)) return false;
+  const list = Array.isArray(s.topups) ? s.topups.slice() : [];
+  // The same payment typed in by hand earlier is that payment, not a second one.
+  const i = list.findIndex(x => x && !x.pp && x.via === "paypal" && cents(x.amt) === cents(t.amt) && Math.abs(Date.parse(x.on) - Date.parse(on)) <= 3 * 864e5);
+  if (i >= 0) list[i] = Object.assign({}, list[i], { pp: t.id }); else list.push({ id: "pp-" + t.id, on, amt: t.amt, via: "paypal", pp: t.id });
+  s.topups = list; s.topupsOff = (s.topupsOff || []).filter(x => x !== t.id);
+  if (by && t.payer) s.bill = Object.assign({}, billOf(s), { ppPayer: t.payer });
+  if (i < 0) aheadFromBy(s, on); save(s.id); return i < 0;
+}
+const aheadFromBy = (s, on) => { const b = billOf(s); if (!okDay(b.aheadFrom) || on < b.aheadFrom) s.bill = Object.assign({}, b, { aheadFrom: on, since: b.since && b.since < on ? b.since : on }); };
+function recvApply(){
+  if (!cardUsd()) return; const added = [];
+  students().filter(isAhead).forEach(s => recvFor(s).forEach(t => { if (recvIs(s, t) && recvDay(t) >= aheadSince(s) && recvTake(s, t)) added.push(money(t.amt) + " from " + s.name); }));
+  if (added.length) toast("PayPal: " + added.join(", ") + (added.length === 1 ? " is on their balance." : " are on their balances."));
+}
+const recvLoad = () => { if (!S.pp || !students().some(isAhead)) return Promise.resolve();
+  return net("api/bill?received=1").then(r => (r.ok ? r.json() : null)).catch(() => null).then(j => { if (!j) return; S.recvNeed = String(j.need || ""); if (Array.isArray(j.received)) { S.recv = j.received.filter(t => isObj(t) && t.id && +t.amt > 0); recvApply(); } renderSoon(); }); };
+const VIAS = { paypal: "PayPal", cash: "Cash", bank: "Bank transfer, Zelle or Venmo", other: "Another way", start: "Was already on their balance" };
+function topForm(s){
+  const f = S.top || {}, pays = recvFor(s).slice(0, 4);
+  return `<div class="addc topform"><div class="row"><label class="f">Amount<input id="tu-amt" data-top="amt" inputmode="decimal" value="${esc(f.amt || "")}" placeholder="80" maxlength="10" autocomplete="off"></label>
+      <label class="f">Date it came in<input id="tu-date" type="date" data-top="on" value="${esc(f.on || today())}" max="${today()}"></label>
+      <label class="f">How<select id="tu-via" data-top="via">${opts(VIAS, f.via || (howOf(s) === "cash" ? "cash" : "paypal"))}</select></label></div>
+    ${pays.length ? `<p class="hint">Or pick one PayPal shows you received. kewai then knows that account is ${esc(s.name)}'s, and adds the next ones by itself.</p><div class="needs">${pays.map(t => `<div class="need"><span><b>${money(+t.amt)}</b> from ${esc(t.name || t.email || "someone")}<br><span class="hint">${esc(shortDay(recvDay(t)))}</span></span><span class="acts"><button class="btn sm" data-act="topup-pp" data-id="${esc(s.id + " " + t.id)}">Add this</button></span></div>`).join("")}</div>` : ""}
+    <div class="actions"><button class="btn sm primary" data-act="topup-save" data-id="${s.id}">Add to balance</button><button class="btn sm quiet" data-act="topup-open" data-id="${s.id}">Close</button></div></div>`;
+}
+// Everything in and out, newest first.
+function balanceRows(s){
+  const rows = topupsOf(s).map(t => ({ on: t.on, o: 1, html: `<span><b>+${money(+t.amt)}</b><br><span class="hint">${t.via === "start" ? "Already on the balance" : "Paid" + (t.via === "cash" ? " in cash" : VIAS[t.via] && t.via !== "other" ? " by " + (t.via === "paypal" ? "PayPal" : VIAS[t.via].toLowerCase().replace("zelle or venmo", "Zelle or Venmo")) : "")}, ${shortDay(t.on)}</span></span><span class="acts"><button class="btn sm quiet" data-act="topup-del" data-id="${esc(s.id + " " + t.id)}" aria-label="Remove the ${money(+t.amt)} from ${esc(shortDay(t.on))}">Remove</button></span>` }))
+    .concat(aheadMarks(s).map(k => ({ on: k.slice(0, 10), k, amt: +s.billed[k].amt || 0 })), aheadOpen(s).map(c => ({ on: c.date, k: bkey(c), amt: amountFor(c) })), Object.keys(billedOf(s)).filter(k => isObj(s.billed[k]) && s.billed[k].skip && isAhead(s) && k.slice(0, 10) >= aheadSince(s)).map(k => ({ on: k.slice(0, 10), k, skip: true })))
+    .sort((a, b) => b.on.localeCompare(a.on) || (b.o ? -1 : 0) - (a.o ? -1 : 0));
+  const recent = new Set(billable(s.id).map(bkey)), all = S.balAll === s.id, show = all ? rows : rows.slice(0, 8);
+  return `<div class="needs balrows">${show.map(r => `<div class="need">${r.html || `<span><b>${r.skip ? money(0) : "−" + money(r.amt)}</b><br><span class="hint">Class on ${shortDay(r.on)}${r.skip ? ", no charge" : ""}</span></span>${recent.has(r.k) ? `<span class="acts"><button class="btn sm quiet" data-act="${r.skip ? "bill-undo" : "bill-skip"}" data-id="${esc(s.id + "|" + (r.k[10] === "@" ? r.k.slice(0, 10) + "|" + r.k.slice(10) : r.k))}">${r.skip ? "Charge it" : "No charge"}</button></span>` : ""}`}</div>`).join("")}</div>${rows.length > 8 ? `<div class="actions"><button class="btn sm quiet" data-act="balance-all" data-id="${s.id}">${all ? "Show the latest" : "Show all " + rows.length}</button></div>` : ""}`;
+}
+function balanceRow(s, named){
+  const b = balanceOf(s), low = balanceLow(s), open = S.topFor === s.id, hist = S.balFor === s.id, a = s.topAsk, asked = isObj(a) && a.n === topupsOf(s).length && okDay(a.on) ? a.on : "";
+  return `<div class="need balance"><span>${named ? `<b>${esc(s.name)}</b>, ` : ""}<b class="balnum${b < 0 ? " over" : ""}">${esc(balanceWord(s))}</b><br><span class="hint">${esc(balanceLine(s))}${asked ? " Asked " + daysAgo(asked) + "." : ""}</span></span>
+    <span class="acts"><button class="btn sm${low && !asked ? "" : " primary"}" data-act="topup-open" data-id="${s.id}" aria-expanded="${open}">Add money</button>${topupsOf(s).length ? `<button class="btn sm${low && !asked ? " primary" : ""}" data-act="topup-ask" data-id="${s.id}">Ask for a top-up</button>` : ""}<button class="btn sm quiet" data-act="balance-open" data-id="${s.id}" aria-expanded="${hist}">${hist ? "Hide" : "Details"}</button></span></div>${open ? topForm(s) : ""}${hist ? balanceRows(s) : ""}`;
+}
+const recvHint = () => (S.pp && S.recvNeed === "permission" ? `<p class="hint">PayPal isn't showing kewai the payments you receive yet. At developer.paypal.com, open kewai's app, tick Transaction Search and save. Until then, add money by hand.</p>` : S.pp && S.recv ? `<p class="hint">Payments from PayPal go on by themselves once kewai knows whose account it is. PayPal can take up to three hours to show one.</p>` : "");
+const topNote = s => { const b = balanceOf(s), n = coversOf(s), first = String(s.name || "").trim().split(/\s+/)[0], pp = howOf(s) === "paypal" ? paypalName() : "";
+  return "Hi" + (first ? " " + first : "") + ", " + (b < 0 ? "our lessons have gone " + money(-b) + " over what you've paid ahead." : b > 0 ? "you have " + money(b) + " left for lessons, " + (n ? "enough for " + n + " more " + (n === 1 ? "class" : "classes") + "." : "which is less than one class.") : "what you paid ahead for lessons is used up.") + (pp ? " You can top up here: https://paypal.me/" + pp : " Could you top up when you have a moment?") + " Thank you!"; };
 // How each student pays: an emailed invoice, PayPal, cash, or something else. It decides what the tutor is handed after a class.
 const HOWS = { invoice: "Invoice I send (Mercury, etc.)", card: "Apple Pay or card", paypal: "PayPal", cash: "Cash", other: "Another way" };
 const howOf = s => (own(HOWS, billOf(s).how) ? billOf(s).how : "invoice");
@@ -1134,25 +1218,28 @@ function billForm(c){
     ${byMail && !canMail ? `<p class="hint">To have kewai email this for you: ${email ? "" : "add " + esc(c.s.name) + "'s email on their page"}${email || String(settings().replyTo || "").trim() ? "" : ", and "}${String(settings().replyTo || "").trim() ? "" : "add your own email in Settings, so replies reach you"}.</p>` : ""}
     ${card && !S.card ? `<p class="hint">Apple Pay and card payments aren't switched on for kewai yet, so there's no link to send. Mark it by hand for now.</p>` : card && !cardUsd() ? `<p class="hint">Card links are in US dollars, and your currency in Settings isn't $.</p>` : ""}
     ${bankOk ? `<p class="hint">Mercury emails ${esc(email)} an invoice for ${money(amt)}, from your Mercury account. When it's paid, it shows as paid here.</p>` : ppOk ? `<p class="hint">PayPal sends ${esc(c.s.name)} a payment request for ${money(amt)} from your PayPal account, to ${esc(email)}. It waits in their PayPal and they pay it there; when they do, it shows as paid here.</p>` : canMail ? `<p class="hint">Email it sends ${esc(c.s.name)} the amount${pp ? " and the PayPal link" : cardOk ? " and a link to pay with Apple Pay or a card" : ""} from kewai, with replies going to you.${cardOk ? " When they pay, the class shows as paid here." : ""}</p>` : cardOk ? `<p class="hint">Send writes the message with a link to pay with Apple Pay or a card. When they pay, the class shows as paid here and the money goes to your bank.</p>` : how === "paypal" ? `<p class="hint">${pp ? "Send writes the message with that link for you; you choose where it goes. The link opens PayPal with the amount filled in." : "Add your PayPal.me name in Settings and the message carries a ready-made payment link."}</p>` : ""}
-    <div class="actions">${u && !bankOk ? `<a class="btn sm primary" href="${esc(u)}" target="_blank" rel="noopener noreferrer">Open ${esc(invHost() || "invoicing")}</a>` : ""}${canMail ? `<button class="btn sm primary" data-act="bill-mail" data-id="${c.key}"${S.mailing === c.key ? " disabled" : ""}>${S.mailing === c.key ? "Sending…" : bankOk ? "Send invoice from Mercury" : ppOk ? "Send PayPal request" : "Email it to " + esc(c.s.name)}</button>` : ""}${how === "paypal" ? `<button class="btn sm${canMail ? "" : " primary"}" data-act="bill-send" data-id="${c.key}">${canMail ? "Send another way" : "Send to " + esc(c.s.name)}</button>` : ""}${cardOk ? `<button class="btn sm${canMail ? "" : " primary"}" data-act="card-send" data-id="${c.key}"${S.linking === c.key ? " disabled" : ""}>${S.linking === c.key ? "Making the link…" : canMail ? "Send another way" : "Send pay link to " + esc(c.s.name)}</button>` : ""}<button class="btn sm${u || how === "paypal" || canMail || cardOk ? "" : " primary"}" data-act="bill-done" data-id="${c.key}">${HOW_MARK[how]}</button><button class="btn sm quiet" data-act="bill-skip" data-id="${c.key}">No charge for this class</button><button class="btn sm quiet" data-act="bill-open" data-id="${c.key}">Close</button></div></div>`;
+    <div class="actions">${u && !bankOk ? `<a class="btn sm primary" href="${esc(u)}" target="_blank" rel="noopener noreferrer">Open ${esc(invHost() || "invoicing")}</a>` : ""}${canMail ? `<button class="btn sm primary" data-act="bill-mail" data-id="${c.key}"${S.mailing === c.key ? " disabled" : ""}>${S.mailing === c.key ? "Sending…" : bankOk ? "Send invoice from Mercury" : ppOk ? "Send PayPal request" : "Email it to " + esc(c.s.name)}</button>` : ""}${how === "paypal" ? `<button class="btn sm${canMail ? "" : " primary"}" data-act="bill-send" data-id="${c.key}">${canMail ? "Send another way" : "Send to " + esc(c.s.name)}</button>` : ""}${cardOk ? `<button class="btn sm${canMail ? "" : " primary"}" data-act="card-send" data-id="${c.key}"${S.linking === c.key ? " disabled" : ""}>${S.linking === c.key ? "Making the link…" : canMail ? "Send another way" : "Send pay link to " + esc(c.s.name)}</button>` : ""}<button class="btn sm${u || how === "paypal" || canMail || cardOk ? "" : " primary"}" data-act="bill-done" data-id="${c.key}">${HOW_MARK[how]}</button><button class="btn sm quiet" data-act="bill-skip" data-id="${c.key}">No charge for this class</button><button class="btn sm quiet" data-act="ahead-on" data-id="${c.key}">${esc(c.s.name)} pays ahead</button><button class="btn sm quiet" data-act="bill-open" data-id="${c.key}">Close</button></div></div>`;
 }
 function billCard(s){
-  const b = billOf(s), how = howOf(s), d = `data-sid="${s.id}"`, cs = billable(s.id).reverse();
+  const b = billOf(s), how = howOf(s), d = `data-sid="${s.id}"`, ahead = isAhead(s), cs = billable(s.id).filter(c => !fromBalance(c)).reverse();
   const state = c => { const r = billedOf(s)[bkey(c)]; return !r ? `<button class="btn sm${S.bill === c.key ? "" : " primary"}" data-act="bill-open" data-id="${c.key}">${S.bill === c.key ? "Close" : HOW_DO[how]}</button>`
     : paidBy(s, c) && !r.skip ? `<span class="hint">Paid by card ${esc(fmtDate(paidBy(s, c).at))}</span>`
     : `<span class="hint">${r.skip ? "No charge" : (HOW_DONE[r.how] || "Invoiced") + " " + esc(fmtDate(r.on))}</span><button class="btn sm quiet" data-act="bill-undo" data-id="${c.key}"${S.undoing === bkey(c) ? " disabled" : ""}>${S.undoing === bkey(c) ? "Cancelling…" : "Undo"}</button>`; };
   // Set once, then out of the way: with a rate in place the settings fold to one line, and the classes to charge stay in view.
   const openSet = S.billEdit === s.id || !rateOf(s);
-  const sum = [money(+String(b.rate || "").replace(",", ".") || 0) + (b.per === "hour" ? " an hour" : " a class"), ({ invoice: "by invoice", card: "by Apple Pay or card", paypal: "by PayPal", cash: "in cash" })[how] || "", (how === "invoice" || how === "paypal" || how === "card") && b.email ? b.email : "", how === "invoice" && b.name ? "invoices to " + b.name : ""].filter(Boolean).map(esc).join(" · ");
+  const sum = [money(+String(b.rate || "").replace(",", ".") || 0) + (b.per === "hour" ? " an hour" : " a class"), ahead ? "paid ahead" : "", ({ invoice: "by invoice", card: "by Apple Pay or card", paypal: "by PayPal", cash: "in cash" })[how] || "", (how === "invoice" || how === "paypal" || how === "card") && b.email ? b.email : "", how === "invoice" && b.name ? "invoices to " + b.name : ""].filter(Boolean).map(esc).join(" · ");
   return `<div class="card" id="billing"><div style="display:flex;align-items:center;gap:10px"><h2 class="grow">Getting paid</h2>${rateOf(s) ? `<button class="btn sm quiet" data-act="bill-edit" data-id="${s.id}" aria-expanded="${openSet}">${openSet ? "Done" : "Change"}</button>` : ""}</div>
     ${openSet ? `    <div class="row"><label class="f">How ${esc(s.name)} pays<select id="b-how" data-bill="how" ${d}>${opts(HOWS, how)}</select></label>
       <label class="f">Rate<input id="b-rate" data-bill="rate" ${d} inputmode="decimal" value="${esc(b.rate || "")}" placeholder="50" maxlength="10" autocomplete="off"></label>
       <label class="f">Charged<select id="b-per" data-bill="per" ${d}><option value="class"${b.per === "hour" ? "" : " selected"}>Per class</option><option value="hour"${b.per === "hour" ? " selected" : ""}>Per hour</option></select></label>
+      <label class="f">When<select id="b-ahead" data-bill="ahead" ${d}><option value="">After each class</option><option value="1"${b.ahead === true ? " selected" : ""}>Ahead, and classes come off it</option></select></label>
+      ${b.ahead === true ? `<label class="f">Classes come off from<input id="b-from" type="date" data-bill="aheadFrom" ${d} value="${esc(aheadSince(s))}" max="${today()}"></label>` : ""}
       ${how === "invoice" || how === "paypal" || how === "card" || (how === "other" && S.mail) ? `<label class="f">${how === "invoice" ? "Email for invoices" : how === "paypal" && S.pp ? "Their PayPal email" : S.mail || how === "card" ? "Their email, for payment requests" : "Their PayPal email, if you want it handy"}<input type="email" id="b-email" data-bill="email" ${d} value="${esc(b.email || "")}" placeholder="name@example.com" maxlength="200" autocomplete="off"></label>` : ""}
       ${how === "invoice" ? `<label class="f">Name on invoices<input id="b-name" data-bill="name" ${d} value="${esc(b.name || "")}" placeholder="${esc(s.name)}" maxlength="200" autocomplete="off"></label>` : ""}</div>
-    ${how === "invoice" && S.merc ? `<p class="hint">Mercury makes the invoice out to this name: a full name, or a company if one pays. Left empty, it is made out to ${esc(s.name)}. A change applies from the next invoice.</p>` : ""}` : `<p>${sum}</p>${(how === "invoice" || ((how === "paypal" || how === "card") && S.mail)) && !b.email ? `<p class="hint">No email yet, so nothing can be sent to ${esc(s.name)}. Tap Change to add it.</p>` : ""}`}
-    ${cs.length ? `<div class="needs" style="margin-top:12px">${cs.map(c => `<div class="need"><span><b>${DAYS[c.d.getDay()]} ${c.d.getDate()} ${MONTHS[c.d.getMonth()]}</b>, ${LENGTHS[c.mins] || c.mins + " min"}${(billedOf(s)[bkey(c)] || {}).skip ? "" : ", " + money(+(billedOf(s)[bkey(c)] || {}).amt || amountFor(c))}</span><span class="acts">${state(c)}</span></div>${S.bill === c.key && !own(billedOf(s), bkey(c)) ? billForm(c) : ""}`).join("")}</div>` : ""}
-    <p class="hint">${rateOf(s) ? "" : "Leave the rate empty and kewai stays out of it for " + esc(s.name) + ". "}Only you see this. With a rate set, each class from today on is lined up here and on Home once it's over. ${how === "card" ? "Card payments go through Stripe straight to your bank; kewai never holds the money." : "kewai takes no payment itself."}</p></div>`;
+    ${how === "invoice" && S.merc ? `<p class="hint">Mercury makes the invoice out to this name: a full name, or a company if one pays. Left empty, it is made out to ${esc(s.name)}. A change applies from the next invoice.</p>` : ""}` : `<p>${sum}</p>${(how === "invoice" || ((how === "paypal" || how === "card") && S.mail)) && !b.email && !ahead ? `<p class="hint">No email yet, so nothing can be sent to ${esc(s.name)}. Tap Change to add it.</p>` : ""}`}
+    ${ahead ? `<div class="needs" style="margin-top:12px">${balanceRow(s)}</div>${recvHint()}` : ""}
+    ${cs.length ? `${ahead ? `<p class="hint">Classes from before they paid ahead:</p>` : ""}<div class="needs" style="margin-top:12px">${cs.map(c => `<div class="need"><span><b>${DAYS[c.d.getDay()]} ${c.d.getDate()} ${MONTHS[c.d.getMonth()]}</b>, ${LENGTHS[c.mins] || c.mins + " min"}${(billedOf(s)[bkey(c)] || {}).skip ? "" : ", " + money(+(billedOf(s)[bkey(c)] || {}).amt || amountFor(c))}</span><span class="acts">${state(c)}</span></div>${S.bill === c.key && !own(billedOf(s), bkey(c)) ? billForm(c) : ""}`).join("")}</div>` : ""}
+    <p class="hint">${rateOf(s) ? "" : "Leave the rate empty and kewai stays out of it for " + esc(s.name) + ". "}Only you see this. ${ahead ? "Each class comes off the balance once it's over, and nothing is asked for while there's money left." : "With a rate set, each class from today on is lined up here and on Home once it's over."} ${how === "card" ? "Card payments go through Stripe straight to your bank; kewai never holds the money." : "kewai takes no payment itself."}</p></div>`;
 }
 /* ---------- Money: what to ask for, what is still owed, and what has come in, all in one place ---------- */
 // A new student starts with the tutor's usual rate and way of being paid, when those are set.
@@ -1198,7 +1285,9 @@ const takeBack = (s, k) => { const ch = chargeOf(s, k), c = ch ? { date: ch.date
 const canMailFor = s => { const how = howOf(s); if (bankFor(s) || ppFor(s)) return true; return !!S.mail && how !== "cash" && (how !== "card" || (S.card && cardUsd())) && !(how === "invoice" && invUrl()) && !!String(billOf(s).email || "").trim() && !!String(settings().replyTo || "").trim(); };
 // The day a billed class was paid, or "" while it is still owed. Cash counts as paid when it is marked; a card payment when Stripe says so.
 const paidOn = (s, k, r) => { if (!isObj(r) || r.skip) return ""; const card = (S.paid || {})[s.id + "|" + k] || (S.bankPaid || {})[s.id + "|" + k]; return card ? String(card.at || r.on || "") : r.paid ? String(r.paid) : r.how === "cash" || (r.how === "other" && !r.mail) ? String(r.on || "") : ""; };
-const ledger = () => { const out = []; students().filter(s => !s.example).forEach(s => Object.keys(billedOf(s)).forEach(k => { const r = s.billed[k]; if (!isObj(r) || r.skip) return; out.push({ s, k, r, id: s.id + " " + k, date: k.slice(0, 10), amt: +r.amt || 0, paid: paidOn(s, k, r) }); })); return out; };
+const ledger = () => { const out = []; students().filter(s => !s.example).forEach(s => Object.keys(billedOf(s)).forEach(k => { const r = s.billed[k]; if (!isObj(r) || r.skip || r.ahead === true) return; out.push({ s, k, r, id: s.id + " " + k, date: k.slice(0, 10), amt: +r.amt || 0, paid: paidOn(s, k, r) }); }));
+  // Money paid ahead counts on the day it came in, not again as each class uses it.
+  students().filter(s => !s.example).forEach(s => topupsOf(s).forEach(t => { if (t.via !== "start") out.push({ s, k: "", r: {}, top: t, id: s.id + " " + t.id, date: t.on, amt: +t.amt, paid: t.on }); })); return out; };
 const askWord = c => { const s = c.s, how = howOf(s), a = money(amountFor(c)); return how === "cash" ? "Got " + a + " in cash" : bankFor(s) ? "Send invoice for " + a : ppFor(s) ? "Send PayPal request for " + a : canMailFor(s) ? "Email request for " + a : how === "card" && S.card && cardUsd() ? "Send pay link for " + a : how === "paypal" ? "Send request for " + a : how === "invoice" ? (invUrl() ? "Invoice " + a + " in " + (invHost() || "your invoicing page") : "Invoice " + a) : "Mark " + a + " paid"; };
 const daysAgo = iso => { const n = Math.round((Date.parse(today() + "T00:00:00Z") - Date.parse(iso + "T00:00:00Z")) / 864e5); return !(n >= 0) ? "" : n === 0 ? "today" : n === 1 ? "yesterday" : n + " days ago"; };
 const shortDay = iso => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || ""); return m ? DAYS[new Date(+m[1], +m[2] - 1, +m[3]).getDay()].slice(0, 3) + " " + (+m[3]) + " " + MONTHS[+m[2] - 1].slice(0, 3) : ""; };
@@ -1235,13 +1324,14 @@ function viewMoney(){
   const waitRow = x => `<div class="need"><span><b>${esc(x.s.name)}</b>, ${money(x.amt)}<br><span class="hint">${chargeOf(x.s, x.k) ? esc(chargeOf(x.s, x.k).what) + ", " + shortDay(x.date) : "Class on " + shortDay(x.date)}. ${x.r.pp ? "PayPal request sent" : x.r.bank ? "Invoice sent" : x.r.mail ? "Emailed" : x.r.how === "invoice" ? "Invoiced" : x.r.how === "card" ? "Pay link sent" : "Requested"} ${daysAgo(String(x.r.on || ""))}${x.r.reminded ? ", reminded " + daysAgo(String(x.r.reminded)) : ""}.</span></span><span class="acts"><button class="btn sm primary" data-act="money-paid" data-id="${esc(x.id)}">Paid</button><button class="btn sm" data-act="money-remind" data-id="${esc(x.id)}"${S.reminding === x.id || x.r.reminded === today() ? " disabled" : ""}>${S.reminding === x.id ? "Sending…" : "Remind"}</button><button class="btn sm quiet" data-act="money-undo" data-id="${esc(x.id)}"${S.undoing === x.k ? " disabled" : ""}>${S.undoing === x.k ? "Cancelling…" : "Undo"}</button></span></div>`;
   const who = S.mWho && docs[S.mWho] ? S.mWho : "", shown = got.filter(x => !who || x.s.id === who), months = [...new Set(shown.map(x => x.paid.slice(0, 7)))], cap = S.mAll ? months : months.slice(0, 3);
   const HOW_BY = { invoice: "invoice", card: "card", paypal: "PayPal", cash: "cash", other: "" };
-  const gotRow = x => `<div class="need"><span><b>${esc(x.s.name)}</b>, ${money(x.amt)}<br><span class="hint">Paid ${shortDay(x.paid)}${HOW_BY[x.r.how] ? " by " + HOW_BY[x.r.how] : ""}, ${chargeOf(x.s, x.k) ? "for " + esc(chargeOf(x.s, x.k).what) : "for the class on " + shortDay(x.date)}.</span></span>${(S.paid || {})[x.s.id + "|" + x.k] || (S.bankPaid || {})[x.s.id + "|" + x.k] ? "" : `<span class="acts"><button class="btn sm quiet" data-act="money-unpaid" data-id="${esc(x.id)}" aria-label="Mark ${esc(x.s.name)}'s payment as not paid">Mark unpaid</button></span>`}</div>`;
+  const gotRow = x => x.top ? `<div class="need"><span><b>${esc(x.s.name)}</b>, ${money(x.amt)}<br><span class="hint">Paid ahead ${shortDay(x.paid)}${x.top.via === "paypal" ? " by PayPal" : x.top.via === "cash" ? " in cash" : x.top.via === "bank" ? " by transfer" : ""}.</span></span><span class="acts"><button class="btn sm quiet" data-act="topup-del" data-id="${esc(x.id)}" aria-label="Remove ${esc(x.s.name)}'s payment">Remove</button></span></div>` : `<div class="need"><span><b>${esc(x.s.name)}</b>, ${money(x.amt)}<br><span class="hint">Paid ${shortDay(x.paid)}${HOW_BY[x.r.how] ? " by " + HOW_BY[x.r.how] : ""}, ${chargeOf(x.s, x.k) ? "for " + esc(chargeOf(x.s, x.k).what) : "for the class on " + shortDay(x.date)}.</span></span>${(S.paid || {})[x.s.id + "|" + x.k] || (S.bankPaid || {})[x.s.id + "|" + x.k] ? "" : `<span class="acts"><button class="btn sm quiet" data-act="money-unpaid" data-id="${esc(x.id)}" aria-label="Mark ${esc(x.s.name)}'s payment as not paid">Mark unpaid</button></span>`}</div>`;
   const people = [...new Set(got.map(x => x.s.id))];
   const setRowFor = s => { const b = billOf(s), how = howOf(s), d = `data-sid="${s.id}"`;
     return `<div class="mrow"><b>${esc(s.name)}</b><select data-bill="how" ${d} aria-label="How ${esc(s.name)} pays">${opts(HOWS, how)}</select><input data-bill="rate" ${d} inputmode="decimal" value="${esc(b.rate || "")}" placeholder="${esc(String(st.rate || "Rate"))}" maxlength="10" autocomplete="off" aria-label="${esc(s.name)}'s rate"><input type="email" data-bill="email" ${d} value="${esc(b.email || "")}" placeholder="Their email" maxlength="200" autocomplete="off" aria-label="${esc(s.name)}'s email"></div>`; };
   return `<div class="page narrow"><div class="ph"><div class="grow"><h1>Money</h1></div><button class="btn sm quiet show-m" data-act="nav" data-id="style" aria-label="Settings" title="Settings">${ico("gear")}</button></div>
     <div class="stats">${stat(money(sum(ask.map(c => ({ amt: amountFor(c) })))), "to request", ask.length ? ask.length + (ask.length === 1 ? " class" : " classes") : "")}${stat(money(sum(waiting)), "waiting", waiting.length ? waiting.length + (waiting.length === 1 ? " request" : " requests") : "")}${stat(money(sum(got.filter(x => x.paid.slice(0, 7) === ym))), "in " + MONTHS[+ym.slice(5) - 1], "")}</div>
     <div class="card" id="m-ask"><h2>To request</h2>${ask.length ? `<div class="needs">${ask.map(askRow).join("")}</div>` : `<p class="hint">${anyRate ? "Nothing to ask for. A class shows up here as soon as it's over." : "Give a student a rate below, and each class shows up here as soon as it's over."}</p>`}</div>
+    ${ss.some(isAhead) ? `<div class="card" id="m-ahead"><h2>Paid ahead</h2><div class="needs">${ss.filter(isAhead).map(s => balanceRow(s, true)).join("")}</div>${recvHint()}</div>` : ""}
     ${waiting.length ? `<div class="card" id="m-wait"><div style="display:flex;align-items:center;gap:10px"><h2 class="grow">Waiting</h2>${waiting.length > 2 ? sureBtn("allpaid", "money-allpaid", "", "All paid", "Yes, mark all " + waiting.length + " paid") : ""}</div><div class="needs">${waiting.map(waitRow).join("")}</div><p class="hint">Tap Paid when the money arrives${S.card || S.merc || S.pp ? "; " + [S.merc ? "Mercury invoices" : "", S.pp ? "PayPal requests" : "", S.card && !S.merc ? "card payments" : ""].filter(Boolean).join(" and ") + " mark themselves" : ""}.</p></div>` : ""}
     <div class="card" id="m-got"><h2>History</h2>${people.length > 1 ? `<div class="whos" role="group" aria-label="Whose payments">${[["", "All"]].concat(people.map(id => [id, docs[id].name])).map(p => `<button class="pick" data-act="money-who" data-id="${p[0]}" aria-pressed="${who === p[0]}">${esc(p[1])}</button>`).join("")}</div>` : ""}
       ${shown.length ? cap.map(m => { const xs = shown.filter(x => x.paid.slice(0, 7) === m); return `<div class="mhead"><b>${MONTHS[+m.slice(5) - 1]} ${m.slice(0, 4)}</b><span>${money(sum(xs))}</span></div><div class="needs">${xs.map(gotRow).join("")}</div>`; }).join("") + (months.length > cap.length ? `<div class="actions"><button class="btn sm quiet" data-act="money-all">Show ${months.length - cap.length} earlier ${months.length - cap.length === 1 ? "month" : "months"}</button></div>` : "") : `<p class="hint">Nothing paid yet. Payments are listed here by month once they're marked paid.</p>`}</div>
@@ -1532,7 +1622,7 @@ function viewClass(){
   const join = c.where !== "person" && /^https:\/\/\S+$/.test(c.place) ? `<a class="btn" href="${esc(c.place)}" target="_blank" rel="noopener noreferrer">Join</a>` : c.where !== "person" && ftOf(c.place) && ftOf(c.place).to ? `<a class="btn" href="facetime://${esc(ftOf(c.place).to)}">Start FaceTime</a>` : c.where === "person" && c.place ? `<button class="btn" data-act="map" data-id="${esc(c.place)}">Map</button>` : "";
   // the steps across the top: done, now, or still to come
   const steps = [["Plan", !sheets ? "skip" : plan ? "done" : over || live ? "later" : "now"], ["Teach", c.off ? "skip" : over ? "done" : live ? "now" : "later"],
-    ["Sheet", !sheets ? "skip" : sheet ? "done" : over || live ? "now" : "later"]].concat(pay && pay.state !== "skip" ? [["Paid", pay.state === "paid" ? "done" : pay.state === "due" || pay.state === "sent" ? "now" : "later"]] : []);
+    ["Sheet", !sheets ? "skip" : sheet ? "done" : over || live ? "now" : "later"]].concat(pay && pay.state !== "skip" ? [["Paid", pay.state === "paid" || pay.state === "ahead" ? "done" : pay.state === "due" || pay.state === "sent" ? "now" : "later"]] : []);
   const bar = c.off ? "" : `<ol class="stepbar" aria-label="Where this class is">${steps.filter(x => x[1] !== "skip").map(x => `<li class="${x[1]}"${x[1] === "now" ? ' aria-current="step"' : ""}><span aria-hidden="true">${x[1] === "done" ? "✓" : ""}</span>${x[0]}</li>`).join("")}</ol>`;
   const planCard = !sheets ? "" : `<div class="card"><h2>Plan</h2>${plan ? `<button class="planrow" data-act="lesson" data-id="${plan.id}"><span class="m"><b>${esc(bare(plan.review.title) || "Class plan")}</b><span>Your plan, made ${esc(fmtDate(plan.date))}${plan.plan && plan.plan.words && plan.plan.words.length ? " · " + plan.plan.words.length + (plan.plan.words.length === 1 ? " word" : " words") : ""}</span></span>${ico("chev")}</button>`
     : over ? `<p class="hint">No plan was made for this class.</p>` : `<p class="hint">A plan only you see: what to cover, in what order, and what to watch for.</p><div class="actions"><button class="btn${st.act && st.act[0] === "class-plan-for" ? " primary" : ""}" data-act="class-plan-for" data-id="${esc(c.key)}">Plan this class</button></div>`}</div>`;
@@ -1540,6 +1630,7 @@ function viewClass(){
     : over || live ? `<p class="hint">Put in your notes from the class and the sheet is written for you to check.</p><div class="actions"><button class="btn primary" data-act="class-sheet" data-id="${esc(c.key)}">Write the sheet</button><button class="btn quiet" data-act="no-sheets" data-id="${c.s.id}">No sheets for ${esc(c.s.name)}</button></div>` : `<p class="hint">After the class, write the review sheet here.</p>`}</div>`;
   const payCard = !pay || pay.state === "later" ? "" : `<div class="card" id="pay"><h2>Payment</h2>${pay.state === "due" ? billForm(c)
     : pay.state === "sent" ? `<p>${esc(money(pay.amt))}, ${esc(HOW_DONE[pay.how] || "Invoiced").toLowerCase()}${pay.on ? " " + esc(shortDay(pay.on)) : ""}. Waiting to be paid.</p><div class="actions"><button class="btn sm" data-act="nav" data-id="money">Open Money</button></div>`
+    : pay.state === "ahead" ? `<p>${esc(money(pay.amt))} came off ${esc(c.s.name)}'s balance: ${esc(balanceWord(c.s))}.</p><div class="actions"><button class="btn sm" data-act="nav" data-id="money">Open Money</button>${billable(c.s.id).some(x => x.key === c.key) ? `<button class="btn sm quiet" data-act="bill-skip" data-id="${esc(c.key)}">No charge for this class</button>` : ""}</div>`
     : pay.state === "paid" ? `<p>${esc(money(pay.amt))}, paid ${esc(shortDay(pay.on))}.</p>` : `<p class="hint">Not billed.</p>`}</div>`;
   const change = c.off ? `<div class="card"><h2>Cancelled</h2><p class="hint">This class was cancelled${c.end <= now ? ", or didn't happen. It isn't charged" : ""}.</p><div class="actions"><button class="btn" data-act="class-skip" data-id="${esc(c.key)}">Put it back</button></div></div>` : `<div class="card"><h2>This class</h2><p>${where}</p>
     <div class="actions">${over && sheet ? "" : `<button class="btn sm" data-act="class-move" data-id="${esc(c.key)}">Move</button>`}${over ? "" : placeBtn(c)}${live ? "" : over ? (sheet ? "" : `<button class="btn sm" data-act="class-skip" data-id="${esc(c.key)}">Didn't happen</button>`) : `<button class="btn sm" data-act="class-skip" data-id="${esc(c.key)}">${c.xid ? "Remove" : "Cancel"}</button>`}</div>
@@ -1597,6 +1688,8 @@ function viewToday(){
     needs.unshift(`<div class="need"><span><b>Unfinished notes${who ? " for " + esc(who) : ""}</b>${when ? ", " + esc(when) : ""}<br><span class="hint">${esc(draftLine(x))}</span></span><span class="acts"><button class="btn sm primary" data-act="draft-open" data-id="${esc(x.key)}">Continue</button><button class="btn sm quiet" data-act="draft-del" data-id="${esc(x.key)}">Discard</button></span></div>`); });
   ss.forEach(s => { const t = (S.threads || {})[s.id]; if (!talkUnread(s.id)) return; const last = t.last && t.last.by === "them" ? String(t.last.text || "") : "";
     needs.unshift(`<div class="need"><span><b>${esc(s.name)} wrote back</b>${last ? ": " + esc(cut(last.replace(/\s+/g, " "), 90)) : ""}</span><span class="acts"><button class="btn sm primary" data-act="talk-go" data-id="${s.id}">Read</button></span></div>`); });
+  ss.filter(balanceLow).forEach(s => { const a = s.topAsk; if (isObj(a) && a.n === topupsOf(s).length) return;
+    needs.push(`<div class="need"><span><b>${esc(s.name)} ${esc(balanceOf(s) < 0 ? balanceWord(s) : "has " + balanceWord(s))}</b><br><span class="hint">${balanceOf(s) < 0 ? "The last class went over what was paid ahead." : "Not enough for the next class."}</span></span><span class="acts"><button class="btn sm primary" data-act="topup-ask" data-id="${s.id}">Ask for a top-up</button><button class="btn sm quiet" data-act="topup-go" data-id="${s.id}">Add money</button></span></div>`); });
   // This week: what is still owed from before (a sheet within a week, an invoice within 45 days), then today and the
   // next seven days.
   const back7 = classesM(-45, -1).filter(c => !c.off && stepOf(c).act);
@@ -1626,7 +1719,7 @@ function classesCard(s){
   const now = new Date(), past = classes(-60, 0).filter(c => c.s.id === s.id && c.end <= now).reverse(), SHOW = 5, all = S.fold && S.fold["cl:" + s.id];
   if (!past.length) return "";
   const line = c => { const st = stepOf(c), p = !noSheets(c.s) && planOf(c), sh = sheetOf(c), pay = payOf(c);
-    const bits = c.off ? ["Cancelled"] : [p ? "Plan" : "", sh ? "Sheet" : "", pay && pay.state === "paid" ? "Paid" : pay && pay.state === "sent" ? "Invoiced" : ""].filter(Boolean);
+    const bits = c.off ? ["Cancelled"] : [p ? "Plan" : "", sh ? "Sheet" : "", pay && pay.state === "paid" ? "Paid" : pay && pay.state === "ahead" ? "From balance" : pay && pay.state === "sent" ? "Invoiced" : ""].filter(Boolean);
     return `<div class="ar wk${c.off ? " off" : ""}"><div class="art"><button class="arh" data-act="class-go" data-id="${esc(c.key)}"><span class="chip" aria-hidden="true"><small>${DAYS[c.d.getDay()].slice(0, 3)}</small><b>${c.d.getDate()}</b></span>
       <span class="m"><b>${MONTHS[c.d.getMonth()]} ${c.d.getDate()}, ${fmtTime(c.start)}</b><span>${esc(bits.join(" · ") || "Nothing kept for this class")}</span></span>${st.pen ? `<span class="tag pen">${esc(st.label)}</span>` : ""}${ico("chev")}</button></div></div>`; };
   return `<div class="card"><h2>Classes</h2><p class="hint">The last two months. Open one to see its plan, sheet and payment.</p><div class="al">${(all ? past : past.slice(0, SHOW)).map(line).join("")}</div>
@@ -2101,6 +2194,22 @@ const ACT = {
   "cal-reset"(){ net("api/calendar", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).then(r => (r.ok ? r.json() : Promise.reject())).then(j => { S.calKey = j.k; toast("New address made. The old one has stopped working, so subscribe again on your phone."); render(); }, () => toast("Couldn't reset it. Check your connection.")); return "norender"; },
   "cal-copy"(){ const t = "webcal://" + location.host + "/api/calendar?k=" + S.calKey;
     (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => toast("Address copied."), () => toast("Couldn't copy. Use the Subscribe button instead.")); return "norender"; },
+  // ---- Paid ahead
+  "topup-open"(sid){ const on = S.topFor !== sid; S.topFor = on ? sid : ""; S.top = {}; },
+  "topup-go"(sid){ S.view = "money"; S.topFor = sid; S.top = {}; window.scrollTo(0, 0); },
+  "topup-save"(sid){ const s = docs[sid], f = S.top || {}; if (!s) return "norender"; const amt = Math.round(amountOf(f.amt) * 100) / 100, on = f.on || today(), via = own(VIAS, f.via) ? f.via : howOf(s) === "cash" ? "cash" : "paypal";
+    const bad = !(amt > 0) ? "Put in the amount." : amt > 20000 ? "That looks too big. Check the amount." : !okDay(on) || on > today() ? "Pick a date, today or earlier." : ""; if (bad) { toast(bad); return "norender"; }
+    s.topups = (Array.isArray(s.topups) ? s.topups : []).concat([{ id: newId("t"), on, amt, via }]); aheadFromBy(s, on); save(sid); S.topFor = ""; S.top = {}; toast(money(amt) + " added. " + s.name + " " + (balanceOf(s) < 0 ? "" : "has ") + balanceWord(s) + "."); },
+  "topup-pp"(id){ const i = id.indexOf(" "), s = docs[id.slice(0, i)], t = (S.recv || []).find(x => x.id === id.slice(i + 1)); if (!s || !t) return; recvTake(s, t, true); S.topFor = ""; toast(money(+t.amt) + " added. " + s.name + " " + (balanceOf(s) < 0 ? "" : "has ") + balanceWord(s) + "."); },
+  "topup-del"(id){ const i = id.indexOf(" "), s = docs[id.slice(0, i)], t = s && (s.topups || []).find(x => x && x.id === id.slice(i + 1)); if (!t) return; const off = (s.topupsOff || []).slice();
+    s.topups = s.topups.filter(x => x !== t); if (t.pp) s.topupsOff = off.filter(x => x !== t.pp).concat([t.pp]).slice(-60); save(s.id);
+    toastUndo(money(+t.amt) + " taken off " + s.name + "'s balance.", () => { s.topups = (s.topups || []).concat([t]); s.topupsOff = off; save(s.id); toast("Put back."); }); },
+  "topup-ask"(sid){ const s = docs[sid]; if (!s) return "norender"; const text = topNote(s), done = msg => { s.topAsk = { on: today(), n: topupsOf(s).length }; save(sid); if (msg) toast(msg); render(); };
+    if (navigator.share) { navigator.share({ text }).then(() => done(""), e => { if (!e || e.name !== "AbortError") toast("Couldn't open sharing. Try again."); }); return "norender"; }
+    (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(() => done("Message copied. Paste it wherever you text " + s.name + "."), () => toast("Couldn't copy the message.")); return "norender"; },
+  "balance-open"(sid){ S.balFor = S.balFor === sid ? "" : sid; S.balAll = ""; },
+  "balance-all"(sid){ S.balAll = S.balAll === sid ? "" : sid; },
+  "ahead-on"(key){ const c = billable().find(c => c.key === key); if (!c) return; const s = c.s, b = billOf(s); s.bill = Object.assign({}, b, { ahead: true, aheadFrom: okDay(b.aheadFrom) && b.aheadFrom < c.date ? b.aheadFrom : c.date }); save(s.id); S.bill = ""; S.view = "money"; S.topFor = s.id; S.top = {}; window.scrollTo(0, 0); recvLoad(); toast("Put in what " + s.name + " has paid, and classes come off it."); },
   // ---- Money
   "money-ask"(key){ const c = toBill().find(c => c.key === key); if (!c) return; const s = c.s, how = howOf(s);
     if (how === "cash") return ACT["bill-done"](key);
@@ -2148,10 +2257,11 @@ const ACT = {
   "bill-open"(key){ S.bill = S.bill === key ? "" : key; },
   "bill-copy"(v){ (navigator.clipboard ? navigator.clipboard.writeText(String(v || "")) : Promise.reject()).then(() => toast("Copied."), () => toast("Couldn't copy. Select it and copy by hand.")); return "norender"; },
   "bill-done"(key, skip){ const c = billable().find(c => c.key === key); if (!c) return; const s = c.s, old = isoDay(new Date(Date.now() - 400 * 864e5)), m = {};
-    Object.keys(billedOf(s)).forEach(k => { if (k.slice(0, 10) >= old) m[k] = s.billed[k]; });   // a year or so of history is plenty
+    Object.keys(billedOf(s)).forEach(k => { if (k.slice(0, 10) >= old || s.billed[k].ahead === true) m[k] = s.billed[k]; });   // a year or so of history is plenty
+    if (skip === true && isObj(m[bkey(c)]) && m[bkey(c)].ahead === true) delete m[bkey(c)];      // already off the balance: its money goes back
     if (own(m, bkey(c))) { S.bill = ""; return; }                                             // already dealt with: a second tap changes nothing
     m[bkey(c)] = skip === true ? { on: today(), skip: true } : { on: today(), amt: amountFor(c), how: howOf(s) }; s.billed = m; save(s.id); S.bill = "";
-    toast(skip === true ? "No charge. Undo it on " + s.name + "'s page." : HOW_DONE[howOf(s)] + ". Undo it on " + s.name + "'s page."); },
+    toast(skip === true && fromBalance(c) ? "No charge. " + s.name + " " + (balanceOf(s) < 0 ? "" : "has ") + balanceWord(s) + "." : skip === true ? "No charge. Undo it on " + s.name + "'s page." : HOW_DONE[howOf(s)] + ". Undo it on " + s.name + "'s page."); },
   // Hands a ready-written message to the phone's own share sheet (Messages, Mail, WeChat…); kewai itself sends nothing. Once it has gone, the class is marked as requested.
   "bill-send"(key){ const c = billable().find(c => c.key === key); if (!c) return; const text = billNote(c), email = String(billOf(c.s).email || "").trim(), ok = /^[^\s@<>"'?&]+@[^\s@<>"'?&]+$/.test(email);
     const done = () => { ACT["bill-done"](key); render(); };
@@ -2187,7 +2297,7 @@ const ACT = {
   "bill-skip"(key){ return ACT["bill-done"](key, true); },
   "bill-undo"(key){ const c = billable().find(c => c.key === key); if (!c || !own(billedOf(c.s), bkey(c))) return;
     { const r = billedOf(c.s)[bkey(c)]; if (isObj(r) && ((r.pp && S.pp) || (r.bank && S.merc))) return takeBack(c.s, bkey(c)); }
-    const m = Object.assign({}, c.s.billed); delete m[bkey(c)]; c.s.billed = m; save(c.s.id); toast("Back on the list."); },
+    const m = Object.assign({}, c.s.billed); delete m[bkey(c)]; c.s.billed = m; save(c.s.id); toast(fromBalance(c) ? "It comes off the balance again." : "Back on the list."); },
   "no-sheets"(sid){ const s = docs[sid]; if (!s || s.kind !== "student") return "norender";
     if (noSheets(s)) { delete s.noSheets; toast("Sheets and plans are back on for " + (s.name || "them") + "."); }
     else { s.noSheets = true; S.needMore = ""; toast("Done. kewai won't ask for sheets or plans for " + (s.name || "them") + "."); }
@@ -2424,11 +2534,16 @@ document.addEventListener("input", ev => {
   if (el.hasAttribute("data-slot")) { const s = docs[S.studentId], x = s && (s[el.getAttribute("data-slot")] || [])[+el.getAttribute("data-i")]; if (!x) return;
     const f = el.getAttribute("data-f"); x[f] = f === "day" || f === "mins" || f === "every" ? +el.value : f === "place" ? el.value.slice(0, 300) : el.value; if (f === "day" || (f === "every" && !okDay(x.since))) x.since = today(); if (f === "where") { const was = x.place || ""; x.place = x.alt || ""; x.alt = was; } save(s.id); noteZone();
     if (f === "where") render(); return; }
+  if (el.hasAttribute("data-top")) { S.top = Object.assign({}, S.top, { [el.getAttribute("data-top")]: el.value.slice(0, 20) }); return; }
   if (el.hasAttribute("data-bill")) { const s = docs[el.getAttribute("data-sid")]; if (!s || s.example) return;
-    const f = el.getAttribute("data-bill"), b = s.bill = Object.assign({}, billOf(s)); if (S.view === "student" && el.id !== "bf-name") S.billEdit = s.id;
+    const f = el.getAttribute("data-bill"); if (f === "rate" || f === "per" || f === "ahead") aheadSync(s.id);      // classes already taught keep the price they had
+    const b = s.bill = Object.assign({}, billOf(s)); if (S.view === "student" && el.id !== "bf-name") S.billEdit = s.id;
     if (f === "email") b.email = el.value.trim().slice(0, 200); else if (f === "name") b.name = el.value.replace(/\s+/g, " ").slice(0, 200); else if (f === "rate") b.rate = el.value.replace(/[^0-9.,]/g, "").slice(0, 10); else if (f === "per") b.per = el.value === "hour" ? "hour" : "class"; else if (f === "how") b.how = own(HOWS, el.value) ? el.value : "invoice";
+    else if (f === "ahead") { b.ahead = el.value === "1"; if (b.ahead && !okDay(b.aheadFrom)) b.aheadFrom = today(); if (b.ahead) recvLoad(); }
+    else if (f === "aheadFrom") { if (!okDay(el.value) || el.value > today()) return; b.aheadFrom = el.value; if (b.since && b.since > el.value) b.since = el.value;
+      const m = {}; Object.keys(billedOf(s)).forEach(k => { const r = s.billed[k]; if (!(isObj(r) && r.ahead === true && k.slice(0, 10) < el.value)) m[k] = r; }); s.billed = m; }      // classes before the new day are no longer on the balance
     if (!b.since && rateOf(s)) b.since = today();
-    save(s.id); if (f === "per" || f === "how") render(); return; }
+    save(s.id); if (f === "per" || f === "how" || f === "ahead" || f === "aheadFrom") render(); return; }
   if (el.hasAttribute("data-set")) { settings()[el.getAttribute("data-set")] = el.value; save("settings");
     const pv = document.getElementById("mw-prev"); if (pv && /^(askMsg|remindMsg|askSubj)$/.test(el.getAttribute("data-set"))) pv.innerHTML = mailPreview(pv.dataset.for === "remind"); return; }
   if (el.hasAttribute("data-sbind")) {

@@ -50,6 +50,8 @@ async function findCharge(pool, me, b) {
   if (!cls) throw fail(400, "no_class");
   const mins = Math.min(600, Math.max(5, +cls.mins || 60)), rate = money(bill.rate);
   if (!(rate > 0) || !okDate(bill.since) || date < bill.since) throw fail(400, "no_rate");
+  // A student who pays ahead is never asked for a class that comes off their balance.
+  if (bill.ahead === true && okDate(bill.aheadFrom) && date >= bill.aheadFrom) throw fail(400, "paid_ahead");
   const amount = Math.round((bill.per === "hour" ? rate * mins / 60 : rate) * 100) / 100;
   if (!(amount > 0) || amount > MOST) throw fail(400, "bad_amount");
   // A second weekly class on the same day is charged on its own.

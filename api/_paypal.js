@@ -21,6 +21,7 @@ function pretend(method, path, body) {
     if (FAKE.inv.some((i) => i.detail.invoice_number === body.detail.invoice_number)) throw Object.assign(new Error("paypal 422: DUPLICATE_INVOICE_NUMBER"), { paypal: true, status: 422, why: "DUPLICATE_INVOICE_NUMBER" });
     const inv = Object.assign({}, body, { id: "INV2-FAKE-" + (++FAKE.n), status: "DRAFT" }); FAKE.inv.push(inv); return inv; }
   if (method === "POST" && path === "/v2/invoicing/search-invoices") return { items: FAKE.inv.filter((i) => i.detail.invoice_number === body.invoice_number) };
+  if (method === "GET" && path === "/v1/reporting/transactions") return { total_pages: 1, transaction_details: JSON.parse(process.env.PAYPAL_FAKE_TX || "[]") };
   const m = /^\/v2\/invoicing\/invoices\/([^/]+)(?:\/(send|remind|cancel))?$/.exec(path), inv = m && FAKE.inv.find((i) => i.id === decodeURIComponent(m[1]));
   if (inv && method === "POST" && m[2] === "send") { inv.status = "SENT"; inv.at = Date.now(); inv.detail.metadata = { recipient_view_url: "https://www.paypal.com/invoice/p/#" + inv.id }; return {}; }
   if (inv && method === "POST" && m[2] === "remind") return {};
@@ -140,6 +141,35 @@ async function paid(pool, me) {
   return out;
 }
 
+// The payments this PayPal account has received in the last 30 days, for students who pay ahead: { received: [{ id, at, amt, name,
+// email, payer }] }. Only money in, in dollars and finished; payments of kewai's own requests are left out, since those are
+// already matched to their class. The amount is what was sent, before PayPal's fee. It needs Transaction Search switched on for
+// the app at developer.paypal.com; without it the answer is { received: [], need: "permission" }. Asked at most every 20 minutes.
+async function received(pool, me) {
+  const had = await row(pool, me, "received");
+  if (had && Array.isArray(had.list) && Date.now() - Date.parse(had.at) < (had.need ? 2 : 20) * 60000) return Object.assign({ received: had.list }, had.need ? { need: had.need } : {});
+  const z = (t) => new Date(t).toISOString().slice(0, 19) + "Z", list = [];
+  const q = "start_date=" + encodeURIComponent(z(Date.now() - 30 * 864e5)) + "&end_date=" + encodeURIComponent(z(Date.now())) + "&transaction_status=S&balance_affecting_records_only=Y&fields=transaction_info,payer_info&page_size=100&page=";
+  try {
+    for (let page = 1, pages = 1; page <= pages && page <= 5; page++) {
+      const j = await paypal("GET", "/v1/reporting/transactions?" + q + page); pages = +j.total_pages || 1;
+      (Array.isArray(j.transaction_details) ? j.transaction_details : []).forEach((d) => {
+        const t = (d && d.transaction_info) || {}, p = (d && d.payer_info) || {}, a = t.transaction_amount || {}, amt = Math.round(+a.value * 100) / 100, n = p.payer_name || {};
+        if (!/^[A-Za-z0-9]{5,40}$/.test(String(t.transaction_id || "")) || !(amt > 0) || a.currency_code !== "USD" || !/^T00/.test(String(t.transaction_event_code || "")) || (t.transaction_status && t.transaction_status !== "S")) return;
+        if (/^K[0-9A-F]{10}(-\d+)?$/.test(String(t.invoice_id || "")) || isNaN(Date.parse(t.transaction_initiation_date)) || list.some((x) => x.id === t.transaction_id)) return;
+        list.push({ id: String(t.transaction_id), at: new Date(t.transaction_initiation_date).toISOString(), amt, name: tidy(n.alternate_full_name || [n.given_name, n.surname].filter(Boolean).join(" "), 80), email: tidy(p.email_address, 200), payer: tidy(p.account_id || t.paypal_account_id, 40) });
+      });
+    }
+  } catch (e) {
+    if (!e.paypal) throw e;
+    if (e.status !== 403) return { received: (had && had.list) || [] };      // PayPal down: what was known last time, and another try next time
+    tok = { v: "", until: 0, for: "" };                                      // a token carries the permissions it was made with, so the next try gets a new one
+    await keep(pool, me, "received", { at: new Date().toISOString(), list: [], need: "permission" }); return { received: [], need: "permission" };
+  }
+  list.sort((a, b) => b.at.localeCompare(a.at));
+  await keep(pool, me, "received", { at: new Date().toISOString(), list }); return { received: list };
+}
+
 // For the tutor's own look at whether PayPal is reachable: says nothing of the keys but their shape.
 async function check() {
   const id = String(process.env.PAYPAL_CLIENT_ID || ""), s = String(process.env.PAYPAL_SECRET || "");
@@ -151,4 +181,4 @@ async function check() {
   return out;
 }
 
-module.exports = { paypalOn, request, remind, cancel, paid, sent, check };
+module.exports = { paypalOn, request, remind, cancel, paid, received, sent, check };

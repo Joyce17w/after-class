@@ -1,6 +1,7 @@
 // Emails a payment request to a student when the tutor presses the button. Tutor only; never in the demo.
 // GET                                   ->  { on, mercury, paypal }   whether emailing, Mercury invoices and PayPal requests are set up on this server
 // GET ?paid=1                           ->  { paid }  requested classes Mercury or PayPal says are paid, by "<student>|<class>"
+// GET ?received=1                       ->  { received, need }  payments the PayPal account received lately, for students who pay ahead
 // A student who is invoiced gets a real Mercury invoice when Mercury is connected (see _mercury.js); one who pays by PayPal
 // gets a real PayPal payment request when PayPal is connected (see _paypal.js); otherwise a plain email.
 // POST { ..., cancel: true }            ->  { ok, via, cancelled | paid | processing | none }   takes back a Mercury invoice or PayPal request, there too
@@ -37,6 +38,7 @@ module.exports = async (req, res) => {
         if (bank) Object.assign(out, await merc.paid(pool, me).catch(() => ({})));
         if (ppOn) Object.assign(out, await paypal.paid(pool, me).catch(() => ({})));
         return send(res, 200, { paid: out }); }
+      if (req.query && req.query.received) return send(res, 200, ppOn ? await paypal.received(pool, me).catch(() => ({ received: [] })) : { received: [] });
       return send(res, 200, { on: ready, mercury: bank, paypal: ppOn }); }
     if (req.method !== "POST") return send(res, 405, { error: "method" });
     if (!ready && !bank && !ppOn) return send(res, 503, { error: "not_set_up" });

@@ -41,6 +41,7 @@ run "the words of a payment email"         node tools/tests/words-test.js
 run "Mercury, answered by a stand-in bank" node tools/tests/mercury-test.js
 run "PayPal, answered by a stand-in PayPal" node tools/tests/paypal-test.js
 run "PayPal requests on the Money page" node tools/tests/paypal-ui-test.js
+run "Students who pay ahead, and PayPal payments coming in" node tools/tests/ahead-test.js
 run "Messages, and the Write back page" node tools/tests/talk-test.js
 run "No sheets or plans for a student" node tools/tests/nosheets-test.js
 run "classes: This week, class pages, plans per class" node tools/tests/class-test.js

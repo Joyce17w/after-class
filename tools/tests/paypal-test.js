@@ -2,7 +2,7 @@
 const http = require("http"), path = require("path"), ROOT = path.join(__dirname, "../..");
 let pass = 0, fail = 0; const ok = (name, cond, extra) => { if (cond) pass++; else { fail++; console.log("  FAIL " + name + (extra !== undefined ? " -> " + JSON.stringify(extra) : "")); } };
 const ID = "A".repeat(40), SECRET = "S".repeat(40), BASIC = "Basic " + Buffer.from(ID + ":" + SECRET).toString("base64");
-const pp = { calls: [], inv: [], tokens: 0, mode: "ok", sendFails: false };
+const pp = { tx: [], calls: [], inv: [], tokens: 0, mode: "ok", sendFails: false };
 const srv = http.createServer((req, res) => { let raw = ""; req.on("data", (d) => raw += d); req.on("end", () => {
   const url = req.url, body = raw && /json/.test(req.headers["content-type"] || "") ? JSON.parse(raw) : raw; pp.calls.push({ m: req.method, url, body, auth: req.headers.authorization });
   const out = (code, j) => { res.writeHead(code, { "Content-Type": "application/json" }); res.end(typeof j === "string" ? j : JSON.stringify(j)); };
@@ -22,6 +22,8 @@ const srv = http.createServer((req, res) => { let raw = ""; req.on("data", (d) =
   if (inv && m[2] === "remind") { inv.reminded = (inv.reminded || 0) + 1; return out(204, ""); }
   if (inv && m[2] === "cancel") { inv.status = "CANCELLED"; return out(204, ""); }
   if (inv && req.method === "GET") return out(200, inv);
+  if (req.method === "GET" && url.indexOf("/v1/reporting/transactions?") === 0) { if (pp.noSearch) return out(403, { name: "NOT_AUTHORIZED", message: "Authorization failed due to insufficient permissions." });
+    const pg = +new URL(url, "http://x").searchParams.get("page"); return out(200, { total_pages: pp.tx.length || 1, page: pg, transaction_details: pp.tx[pg - 1] || [] }); }
   if (req.method === "GET" && url.indexOf("/v2/invoicing/invoices?") === 0) return out(200, { items: pp.inv.slice(0, 1), total_items: pp.inv.length });
   out(404, { name: "nope" }); }); });
 // a pool that keeps rows in memory and understands the statements _paypal.js uses
@@ -114,6 +116,18 @@ const forget = () => { const k = "pp:tutor1\nchecked"; rows.delete(k); };
   ok("the note points to the Write back page when there is one", pp.inv[pp.inv.length - 1].detail.note === "Thank you, Joyce. Questions? Write to Joyce here: https://kewai.app/m#abcdefghijklmnopqrstuvwx", pp.inv[pp.inv.length - 1].detail.note);
   await P.request(pool, me, c({ key: "talk|2", talk: "javascript:alert(1)" }), "bill@example.com", "2026-12-05");
   ok("anything that isn't a web address is left out of the note", pp.inv[pp.inv.length - 1].detail.note === "Thank you, Joyce.", pp.inv[pp.inv.length - 1].detail.note);
+  // payments received, for students who pay ahead
+  pp.mode = "ok"; pp.sendFails = false; const T = (id, v, o, who) => ({ transaction_info: Object.assign({ transaction_id: id, transaction_event_code: "T0000", transaction_status: "S", transaction_initiation_date: "2026-12-17T03:10:00+0000", transaction_amount: { currency_code: "USD", value: v }, fee_amount: { currency_code: "USD", value: "-2.82" } }, o), payer_info: Object.assign({ account_id: "PAYER1BILL", email_address: "bill@example.com", payer_name: { given_name: "Bill", surname: "Smith", alternate_full_name: "Bill Smith" } }, who) });
+  const askAfresh = () => rows.delete("pp:tutor1\nreceived");
+  pp.tx = [[T("TX00000001", "80.00"), T("TX00000002", "-25.00", { transaction_event_code: "T0400" }), T("TX00000003", "50.00", { invoice_id: "K0123456789" }), T("TX00000004", "40.00", { transaction_amount: { currency_code: "EUR", value: "40.00" } }), T("TX00000005", "30.00", { transaction_status: "P" })], [T("TX00000006", "60.00", { transaction_initiation_date: "2026-12-10T03:10:00+0000" }), T("TX00000001", "80.00")]];
+  let rc = await P.received(pool, me);
+  ok("payments in are listed, newest first, across pages; money out, other currencies, pending ones, kewai's own requests and repeats are not", rc.received.map((x) => x.id).join() === "TX00000001,TX00000006" && !rc.need, rc);
+  ok("the amount is what was sent, before PayPal's fee, with who sent it", rc.received[0].amt === 80 && rc.received[0].name === "Bill Smith" && rc.received[0].email === "bill@example.com" && rc.received[0].payer === "PAYER1BILL", rc.received[0]);
+  let n0 = pp.calls.length; await P.received(pool, me); ok("PayPal isn't asked again straight away", pp.calls.length === n0);
+  pp.mode = "down"; rows.get("pp:tutor1\nreceived").data.at = "2020-01-01T00:00:00Z"; rc = await P.received(pool, me); ok("with PayPal down, the last answer stands", rc.received.length === 2, rc); pp.mode = "ok";
+  askAfresh(); pp.noSearch = true; rc = await P.received(pool, me); ok("without Transaction Search, it says so instead of failing", rc.need === "permission" && !rc.received.length, rc);
+  pp.noSearch = false; const tk = pp.tokens; askAfresh(); rc = await P.received(pool, me); ok("once it is switched on, a fresh token is used and the payments come", rc.received.length === 2 && pp.tokens === tk + 1, [rc, pp.tokens, tk]);
+
   console.log(pass + " passed, " + fail + " failed");
   srv.close(); process.exit(fail ? 1 : 0);
 })().catch((e) => { console.log("crash", e); process.exit(1); });
