@@ -858,8 +858,10 @@ async function buildPdf(l, s){
   try {
     try { await document.fonts.ready; } catch (e) {}
     // scrollX/scrollY: without them the picture starts as far down as the page was scrolled, which made blank pages and cut off the end.
-    return await window.html2pdf().set({ margin: [12, 12, 14, 12], image: { type: "jpeg", quality: 0.95 },
-      html2canvas: { scale: 2, backgroundColor: "#ffffff", scrollX: 0, scrollY: 0 }, jsPDF: { unit: "mm", format: "letter", orientation: "portrait" },
+    // The margins (points) make a page exactly 726 by 957 pixels, for the page breaks and for the cut alike. In whole millimetres
+    // the two were 1.5 pixels apart, adding up page by page until a long sheet had its headings sliced again.
+    return await window.html2pdf().set({ margin: [34, 33.775, 40.0625, 33.775], image: { type: "jpeg", quality: 0.95 },
+      html2canvas: { scale: 2, backgroundColor: "#ffffff", scrollX: 0, scrollY: 0 }, jsPDF: { unit: "pt", format: "letter", orientation: "portrait" },
       pagebreak: { mode: ["css", "legacy"], avoid: ["tr", ".keep", ".ln", "li", ".g", "h2", ".note"] } }).from(box.querySelector(".sheet")).outputPdf("blob");
   } finally { box.remove(); }
 }
