@@ -58,8 +58,9 @@ var kewaiLine = function (e, mode) {
 };
 // A sentence cut into labelled parts (who, when, where, action...), to show word order. Returns what to show:
 // each part as it reads for this student, the order line, and the whole sentence put back together.
-// The heading over a sheet's words: on a practice sheet (written between classes, from what was already taught) they are not new.
-var kewaiWordHead = function (sheet, trad) { return sheet && sheet.practice === true ? [trad ? "複習" : "复习", "Words to go back over"] : [trad ? "生詞" : "生词", "New words"]; };
+// The heading over a sheet's words: on a practice sheet (written between classes, from what was already taught) they are not new,
+// unless some of them are (a first sheet, or new words the tutor asked for): then they are just "Words".
+var kewaiWordHead = function (sheet, trad) { return !sheet || sheet.practice !== true ? [trad ? "生詞" : "生词", "New words"] : sheet.newWords === true ? [trad ? "詞語" : "词语", "Words"] : [trad ? "複習" : "复习", "Words to go back over"]; };
 var kewaiBuild = function (b, mode) {
   var parts = (b && Array.isArray(b.parts) ? b.parts : []).filter(function (p) { return p && (p.hanzi || p.pinyin); }).map(function (p) { return kewaiLine(p, mode); });
   var zh = parts.every(function (p) { return /[\u3400-\u9fff\uf900-\ufaff]/.test(p.hanzi); });

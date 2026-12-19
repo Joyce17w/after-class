@@ -80,7 +80,7 @@ module.exports = async (req, res) => {
       const own = await pool.query("select id, data, (extract(epoch from updated_at) * 1000)::bigint as ver from docs where owner = $1 and id = any($2)", [owner, KNOWN]);
       const mine = Object.create(null), ver = Object.create(null);
       own.rows.forEach((r) => { mine[r.id] = r.data; ver[r.id] = Number(r.ver); });
-      const sheet = (r) => ({ id: r.id, date: r.data.date || "", extra: r.data.extra === true, practice: r.data.practice === true, review: r.data.review || {} });
+      const sheet = (r) => ({ id: r.id, date: r.data.date || "", extra: r.data.extra === true, practice: r.data.practice === true, newWords: r.data.newWords === true, review: r.data.review || {} });
       const byDate = (a, b) => (a.date < b.date ? 1 : -1);
       const out = {
         student: { name: s.name || "", script: s.script || "simplified", pinyin: s.pinyin || "all", level: s.levelUnset ? "" : String(s.level || "").slice(0, 20) },

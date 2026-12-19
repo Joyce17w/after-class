@@ -424,7 +424,8 @@ const PRACTICE_SHAPE = `{"title":"short plain name for what this sheet goes back
  "homework":"one or two sentences, or empty",
  "check":["things the tutor should double-check before sending: each word on the sheet she has not taught this student, and anything you had to guess"]}`;
 // When a student was last taught: their latest class sheet or their latest class on the schedule, whichever is later.
-const lastClassOf = s => { const now = new Date(), l = lessonsOf(s.id).find(x => !x.prep && !x.extra && okDay(x.date) && x.date <= today()), c = classesM(-60, 0).filter(x => x.s.id === s.id && !x.off && x.end <= now).pop();
+// The schedule is read as far back as Home goes on asking about a quiet student (QUIET_MAX), so the date holds still.
+const lastClassOf = s => { const now = new Date(), l = lessonsOf(s.id).find(x => !x.prep && !x.extra && okDay(x.date) && x.date <= today()), c = classesM(-QUIET_MAX, 0).filter(x => x.s.id === s.id && !x.off && x.end <= now).pop();
   return [l ? l.date : "", c ? c.date : ""].sort().pop(); };
 const daysSince = iso => (okDay(iso) ? Math.max(0, dayNo(today()) - dayNo(iso)) : null);
 const agoWords = n => (n === 0 ? "today" : n === 1 ? "yesterday" : n < 14 ? n + " days ago" : n < 60 ? Math.round(n / 7) + " weeks ago" : Math.round(n / 30) + " months ago");
@@ -462,19 +463,28 @@ function practicePrompt(s, ask, exceptId){
     "Reply with only one JSON object in exactly this shape:", PRACTICE_SHAPE
   ].filter(x => x !== "").join("\n");
 }
+// A practice sheet whose words are not all ones the student was taught (a first sheet, or new words she asked for)
+// heads them plainly as "Words", not as words to go back over.
+function markNewWords(l){ const known = new Set(knownWords(l.studentId, l.id)); if (l.review.vocab.some(v => v.hanzi && !known.has(v.hanzi))) l.newWords = true; else delete l.newWords; }
 async function practice(sid){
   const s = docs[sid]; if (!s || s.kind !== "student") return;
   if (!sample) { S.err = NOAI; render(); return; }
+  // One draft at a time from here: a second would take over Stop and the progress line of the first.
+  if (S.busy) { toast("Something else is still being written. Wait for it, or stop it first."); return; }
+  let opened = false;
   const ask = S.practiceAsk.trim(), ctl = new AbortController(); S.busy = { practice: sid, ctl }; S.err = ""; render();
   try {
     const out = await sample.json(practicePrompt(s, ask), { signal: ctl.signal, cache: false, onText: prog }) || {};
     const l = { id: newId("l"), kind: "lesson", extra: true, practice: true, shared: false, studentId: s.id, date: today(), rawNotes: "", ask, review: normReview(out), check: strList(out.check), nextIdeas: [], created: Date.now() };
     if (!l.review.title) l.review.title = "Practice";
     if (s.example) l.example = true;
-    docs[l.id] = l; save(l.id);
-    sawSheet(l.id); S.practiceAsk = ""; S.lessonId = l.id; S.view = "lesson"; S.tryIt = false; S.revise = "";
+    markNewWords(l);
+    docs[l.id] = l; save(l.id); sawSheet(l.id);
+    // It opens only if she is still waiting for it here. Gone to another page meanwhile, she is told and left where she is.
+    if (S.view === "practice" && S.studentId === sid) { S.practiceAsk = ""; S.lessonId = l.id; S.view = "lesson"; S.tryIt = false; S.revise = ""; opened = true; }
+    else toast((s.name ? s.name + "'s" : "The") + " practice sheet is ready. It is with their sheets.");
   } catch (e) { fail(e); }
-  S.busy = null; render(); if (S.view === "lesson") window.scrollTo(0, 0);
+  S.busy = null; render(); if (opened) window.scrollTo(0, 0);
 }
 function revisePrompt(lesson, student, ask){
   return [
@@ -622,7 +632,7 @@ async function redo(lesson, ask){ let changed = "";
   const s = studentOf(lesson), ctl = new AbortController(); S.busy = { id: lesson.id, ctl }; S.err = ""; render();
   try {
     const out = await sample.json(ask ? revisePrompt(lesson, s, ask) : lesson.practice && s.id ? practicePrompt(s, lesson.ask || "", lesson.id) : capturePrompt(lesson.rawNotes, s.id ? s : null, false), { signal: ctl.signal, cache: false, onText: prog });
-    const title = lesson.review.title, before = JSON.stringify(lesson); lesson.review = normReview(out); changed = before; if (!lesson.review.title) lesson.review.title = title;
+    const title = lesson.review.title, before = JSON.stringify(lesson); lesson.review = normReview(out); changed = before; if (!lesson.review.title) lesson.review.title = title; if (lesson.practice) markNewWords(lesson);
     if (ask) S.revise = ""; else { lesson.check = strList(out && out.check); lesson.nextIdeas = strList(out && out.nextIdeas); }
     save(lesson.id);
   } catch (e) { fail(e); }

@@ -10,7 +10,7 @@ const SIDE = String(Number(process.env.KEWAI_TEST_PORT || 4199) - 6), B = "http:
 let pass = 0, fail = 0; const ok = (n, c, x) => { if (c) pass++; else { fail++; console.log("  FAIL " + n + (x !== undefined ? " -> " + JSON.stringify(x).slice(0, 400) : "")); } };
 const FAKE = JSON.stringify({ title: "Café words again", note: "Here are the café words, with new sentences to try them in.", vocab: [{ hanzi: "咖啡", pinyin: "kāfēi", meaning: "coffee", note: "" }, { hanzi: "杯", pinyin: "bēi", meaning: "cup", note: "" }],
   sentences: [{ hanzi: "我要一杯咖啡。", pinyin: "Wǒ yào yì bēi kāfēi.", meaning: "I would like a coffee." }], builds: [], grammar: [], practice: [{ prompt: "Say it in Chinese: how much is it?", answer: "多少钱？" }], homework: "", check: ["Nothing new on this one."] });
-const srv = spawn(process.execPath, [path.join(ROOT, "tools/dev.js")], { env: Object.assign({}, process.env, { PORT: SIDE, DRAFT_FAKE: "1|" + FAKE }), stdio: "ignore" });
+const srv = spawn(process.execPath, [path.join(ROOT, "tools/dev.js")], { env: Object.assign({}, process.env, { PORT: SIDE, DRAFT_FAKE: "2|" + FAKE }), stdio: "ignore" });
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 (async () => {
   for (let i = 0; i < 40; i++) { try { if ((await fetch(B + "/")).ok) break; } catch (e) {} await wait(250); }
@@ -33,6 +33,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   await student("pr-wen", "Wen Practice", [{ id: "e0", date: day(40), time: "10:00", mins: 30 }]);
   await student("pr-xu", "Xu Practice", [{ id: "e0", date: day(40), time: "10:00", mins: 30 }, { id: "e1", date: day(-2), time: "10:00", mins: 30 }]);
   await student("pr-yu", "Yu Practice", []);
+  // Yao: no sheets, and a class on the schedule 75 days ago (the schedule is read back as far as Home goes on asking)
+  await student("pr-yao", "Yao Practice", [{ id: "e0", date: day(75), time: "10:00", mins: 30 }]);
   await put("pr-lo", { id: "pr-lo", kind: "lesson", studentId: "pr-yu", date: day(100), rawNotes: "notes", review: { title: "Long ago", note: "", vocab: [], sentences: [], builds: [], grammar: [], practice: [], homework: "" }, check: [], nextIdeas: [], created: Date.now() });
   await sheet("pr-l1", "pr-maya", day(30), "Ordering drinks", [{ hanzi: "咖啡", pinyin: "kāfēi", meaning: "coffee", note: "" }, { hanzi: "杯", pinyin: "bēi", meaning: "cup", note: "" }, { hanzi: "多少钱", pinyin: "duōshao qián", meaning: "how much", note: "" }]);
   await sheet("pr-l2", "pr-tom", day(3), "Weather", [{ hanzi: "天气", pinyin: "tiānqì", meaning: "weather", note: "" }]);
@@ -50,12 +52,12 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const nudged = async () => p.$$eval('.need [data-act="practice-for"]', (els) => els.map((e) => e.getAttribute("data-id")).filter((id) => /^pr-/.test(id)));
   const need = (id) => p.innerText(`.need:has([data-act="practice-for"][data-id="${id}"])`).catch(() => "");
   await more();
-  ok("Home offers a practice sheet for the two who have gone quiet, the longest first", (await nudged()).join() === "pr-wen,pr-maya", await nudged());
+  ok("Home offers a practice sheet for the three who have gone quiet, the longest first", (await nudged()).join() === "pr-yao,pr-wen,pr-maya", await nudged());
   ok("and says how long it has been", /Maya Practice hasn't had a class in 4 weeks/.test(await need("pr-maya")) && /Wen Practice hasn't had a class in 6 weeks/.test(await need("pr-wen")), await need("pr-maya"));
   await p.click('.need [data-act="quiet-skip"][data-id="pr-wen"]'); await p.waitForTimeout(300);
   ok("No need says it won't ask again until her next class", /Won't ask again until Wen Practice has had another class/.test(await text("#toast")), await text("#toast"));
   await p.waitForTimeout(1300); await p.goto(B + "/#today"); await p.waitForSelector(".newbtn"); await p.waitForTimeout(900); await more();
-  ok("and it stays quiet after a reload", (await nudged()).join() === "pr-maya" && (await all()).some((d) => d.id === "pr-wen" && d.data.quietSkip === day(40)), await nudged());
+  ok("and it stays quiet after a reload", (await nudged()).join() === "pr-yao,pr-maya" && (await all()).some((d) => d.id === "pr-wen" && d.data.quietSkip === day(40)), await nudged());
   await p.click('.need [data-act="practice-for"][data-id="pr-maya"]'); await p.waitForTimeout(400);
   ok("the button opens her practice page, and back goes Home", /A practice sheet for Maya/.test(await text("main")) && /Home/.test(await text(".toprow")), (await text("main")).slice(0, 120));
   await p.click('.toprow [data-act="nav"]'); await p.waitForTimeout(400);
@@ -98,7 +100,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   // 4. it does not stand in for a class: Zoe's class today still wants its own sheet, though her practice sheet has today's date
   await p.goto(B + "/#today"); await p.waitForTimeout(1000);
   await more();
-  ok("with a practice sheet made for her, Home stops asking about Maya", (await nudged()).length === 0, await nudged());
+  ok("with a practice sheet made for her, Home stops asking about Maya", (await nudged()).join() === "pr-yao", await nudged());
   const todayRow = await p.innerText(`.ar.wk:has([data-act="class-go"][data-id="pr-zoe|${day(0)}|e1"])`).catch(() => "");
   if (late) ok("today's class still asks for its own sheet", /Write the sheet/.test(todayRow), todayRow);
   await p.goto(B + "/#students"); await p.waitForSelector('[data-act="student"][data-id="pr-maya"]'); await p.click('[data-act="student"][data-id="pr-maya"]'); await p.waitForTimeout(500);
@@ -116,11 +118,25 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   await p.click('.toprow [data-act="nav"]'); await p.waitForTimeout(300);
   ok("back goes to the notes page", !!(await p.$("#box")));
 
+  // 5b. while one is being written a second cannot start, and leaving the page does not drag her back to the sheet
+  await p.goto(B + "/#practicepick"); await p.waitForSelector('[data-act="practice-for"][data-id="pr-tom"]'); await p.click('[data-act="practice-for"][data-id="pr-tom"]'); await p.waitForTimeout(300);
+  await p.click('[data-act="practice"]'); await p.waitForTimeout(150);
+  await p.evaluate(() => { location.hash = "practicepick"; }); await p.waitForSelector('[data-act="practice-for"][data-id="pr-ana"]');
+  await p.click('[data-act="practice-for"][data-id="pr-ana"]'); await p.waitForTimeout(150);
+  await p.click('[data-act="practice"]'); await p.waitForTimeout(250);
+  ok("a second cannot start while one is being written", /still being written/.test(await text("#toast")) && asked.length === 3, { toast: await text("#toast"), n: asked.length });
+  await p.waitForTimeout(3200);
+  ok("she is left on the page she went to, and told the sheet is ready", /A practice sheet for Ana/.test(await text("main")) && !(await p.$("#pv")) && /Tom Practice's practice sheet is ready/.test(await text("#toast")), { main: (await text("main")).slice(0, 80), toast: await text("#toast") });
+  await p.waitForTimeout(900);
+  ok("and Tom's sheet is saved all the same", (await mine()).some((l) => l.studentId === "pr-tom"));
+
   // 6. nothing taught yet: the page says it will be a first sheet, and the AI is told to choose words
   await p.goto(B + "/#practicepick"); await p.waitForSelector('[data-act="practice-for"][data-id="pr-ana"]'); await p.click('[data-act="practice-for"][data-id="pr-ana"]'); await p.waitForTimeout(400);
   ok("a student with nothing taught is told it will be a first sheet", /Nothing is recorded as taught to Ana yet/.test(await text("main")), (await text("main")).slice(0, 300));
   await p.click('[data-act="practice"]'); await p.waitForSelector("#pv", { timeout: 20000 }).catch(() => {}); await p.waitForTimeout(1500);
-  ok("and the AI is asked to choose words for their level", /nothing is recorded as taught yet/.test(asked[2] || "") && /\(none yet\)/.test(asked[2] || ""), (asked[2] || "").slice(0, 200));
+  ok("and the AI is asked to choose words for their level", /nothing is recorded as taught yet/.test(asked[3] || "") && /\(none yet\)/.test(asked[3] || ""), (asked[3] || "").slice(0, 200));
+  ok("words new to the student are headed plainly, not as ones to go back over", /Words/.test(await paper()) && !/Words to go back over/.test(await paper()) && !/New words/.test(await paper()) && (await mine()).some((l) => l.studentId === "pr-ana" && l.newWords === true), (await paper()).slice(0, 200));
+  ok("while Maya's, all words she knows, has no such mark", (await mine()).some((l) => l.studentId === "pr-maya" && l.newWords === undefined));
 
   // 7. sent to her side, the student sees the same heading
   made = await mine(); const hers = made.find((l) => l.studentId === "pr-maya");
