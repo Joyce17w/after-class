@@ -1,6 +1,7 @@
 // A practice sheet: made for a student with no class and no notes, from what they were already taught. Found from the
 // New menu, the New sheet page and the student's page. It is kept as an extra, so it never stands in for a class's own
 // sheet, and its words are headed as ones to go back over, on the tutor's page and on the student's.
+// Home offers one for a student who has had no class for three weeks, until one is made or the tutor says there's no need.
 // Starts its own copy of the app on port 4193 (six below KEWAI_TEST_PORT, if set), against the scratch database,
 // with its own stand-in AI answer.
 const { chromium } = require(process.env.PLAYWRIGHT || "/Users/joyce17w/Development/fusial-signer-reminders/node_modules/playwright-core");
@@ -28,6 +29,11 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   await put("pr-lz", { id: "pr-lz", kind: "lesson", extra: true, practice: true, shared: false, studentId: "pr-zoe", date: day(0), rawNotes: "", ask: "", review: { title: "Zoe's practice", note: "", vocab: [{ hanzi: "茶", pinyin: "chá", meaning: "tea", note: "" }], sentences: [], builds: [], grammar: [], practice: [], homework: "" }, check: [], nextIdeas: [], created: Date.now() });
   await student("pr-tom", "Tom Practice", [{ id: "e0", date: day(3), time: "10:00", mins: 30 }]);
   await student("pr-ana", "Ana Practice", []);
+  // Wen: 40 days, nothing booked. Xu: 40 days, but a class in two days. Yu: last taught 100 days ago. (Named to sort after Tom: the New sheet page shows the first ten names.)
+  await student("pr-wen", "Wen Practice", [{ id: "e0", date: day(40), time: "10:00", mins: 30 }]);
+  await student("pr-xu", "Xu Practice", [{ id: "e0", date: day(40), time: "10:00", mins: 30 }, { id: "e1", date: day(-2), time: "10:00", mins: 30 }]);
+  await student("pr-yu", "Yu Practice", []);
+  await put("pr-lo", { id: "pr-lo", kind: "lesson", studentId: "pr-yu", date: day(100), rawNotes: "notes", review: { title: "Long ago", note: "", vocab: [], sentences: [], builds: [], grammar: [], practice: [], homework: "" }, check: [], nextIdeas: [], created: Date.now() });
   await sheet("pr-l1", "pr-maya", day(30), "Ordering drinks", [{ hanzi: "咖啡", pinyin: "kāfēi", meaning: "coffee", note: "" }, { hanzi: "杯", pinyin: "bēi", meaning: "cup", note: "" }, { hanzi: "多少钱", pinyin: "duōshao qián", meaning: "how much", note: "" }]);
   await sheet("pr-l2", "pr-tom", day(3), "Weather", [{ hanzi: "天气", pinyin: "tiānqì", meaning: "weather", note: "" }]);
 
@@ -39,6 +45,21 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
   // 1. from the New menu: who it is for, the longest without a class first
   await p.goto(B + "/#today"); await p.waitForSelector(".newbtn"); await p.waitForTimeout(900);
+  // 0. Home says who has gone quiet: three weeks without a class and none coming, and nobody else
+  const more = async () => { await p.click('[data-act="need-all"]:has-text("more")', { timeout: 1000 }).catch(() => {}); await p.waitForTimeout(200); };
+  const nudged = async () => p.$$eval('.need [data-act="practice-for"]', (els) => els.map((e) => e.getAttribute("data-id")).filter((id) => /^pr-/.test(id)));
+  const need = (id) => p.innerText(`.need:has([data-act="practice-for"][data-id="${id}"])`).catch(() => "");
+  await more();
+  ok("Home offers a practice sheet for the two who have gone quiet, the longest first", (await nudged()).join() === "pr-wen,pr-maya", await nudged());
+  ok("and says how long it has been", /Maya Practice hasn't had a class in 4 weeks/.test(await need("pr-maya")) && /Wen Practice hasn't had a class in 6 weeks/.test(await need("pr-wen")), await need("pr-maya"));
+  await p.click('.need [data-act="quiet-skip"][data-id="pr-wen"]'); await p.waitForTimeout(300);
+  ok("No need says it won't ask again until her next class", /Won't ask again until Wen Practice has had another class/.test(await text("#toast")), await text("#toast"));
+  await p.waitForTimeout(1300); await p.goto(B + "/#today"); await p.waitForSelector(".newbtn"); await p.waitForTimeout(900); await more();
+  ok("and it stays quiet after a reload", (await nudged()).join() === "pr-maya" && (await all()).some((d) => d.id === "pr-wen" && d.data.quietSkip === day(40)), await nudged());
+  await p.click('.need [data-act="practice-for"][data-id="pr-maya"]'); await p.waitForTimeout(400);
+  ok("the button opens her practice page, and back goes Home", /A practice sheet for Maya/.test(await text("main")) && /Home/.test(await text(".toprow")), (await text("main")).slice(0, 120));
+  await p.click('.toprow [data-act="nav"]'); await p.waitForTimeout(400);
+  ok("back on Home", /Needs you/.test(await text("main")));
   await p.click(".newbtn"); await p.waitForTimeout(300);
   ok("the New menu offers a practice sheet", /Practice sheet/.test(await text(".newmenu")), await text(".newmenu"));
   await p.click('.newmenu [data-id="practicepick"]'); await p.waitForTimeout(400);
@@ -76,7 +97,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
   // 4. it does not stand in for a class: Zoe's class today still wants its own sheet, though her practice sheet has today's date
   await p.goto(B + "/#today"); await p.waitForTimeout(1000);
-  await p.click('[data-act="need-all"]:has-text("more")', { timeout: 1000 }).catch(() => {}); await p.waitForTimeout(200);
+  await more();
+  ok("with a practice sheet made for her, Home stops asking about Maya", (await nudged()).length === 0, await nudged());
   const todayRow = await p.innerText(`.ar.wk:has([data-act="class-go"][data-id="pr-zoe|${day(0)}|e1"])`).catch(() => "");
   if (late) ok("today's class still asks for its own sheet", /Write the sheet/.test(todayRow), todayRow);
   await p.goto(B + "/#students"); await p.waitForSelector('[data-act="student"][data-id="pr-maya"]'); await p.click('[data-act="student"][data-id="pr-maya"]'); await p.waitForTimeout(500);

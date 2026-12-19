@@ -1157,6 +1157,14 @@ const stepBtn = (st, cls) => (st.act ? `<button class="btn sm${cls || ""}" data-
 // A student the tutor writes no sheets or plans for (a small child, say): their classes are on the schedule and billed, never asked about.
 const noSheets = s => !!(s && s.noSheets === true);
 const toWrite = () => classes(-7, 0).filter(c => !c.off && c.end < new Date() && !sheetFor(c) && !noSheets(c.s));
+// A student who has gone quiet: taught before, no class for three weeks, none booked in the coming week, and nothing extra
+// sent to them in that time. Home offers a practice sheet for them, once per gap: "No need" keeps it quiet until they have
+// had another class. After three months without a class kewai stops asking.
+const QUIET_DAYS = 21, QUIET_MAX = 90;
+const quietGap = s => { if (!s || s.example || noSheets(s) || isTutor(s.name)) return 0;
+  const last = lastClassOf(s), gap = daysSince(last); if (gap === null || gap < QUIET_DAYS || gap > QUIET_MAX || s.quietSkip === last) return 0;
+  const nx = nextOf(s); if (nx && nx.n <= 7) return 0;
+  const sent = lessonsOf(s.id).find(l => l.extra && !l.prep && okDay(l.date)); return sent && daysSince(sent.date) < QUIET_DAYS ? 0 : gap; };
 /* ---------- invoices: kewai keeps who to bill, how much, and which classes are done. It sends nothing and holds no bank key:
    the tutor sends each invoice from their own invoicing page, whatever that is, with the details handed over ready to paste. ---------- */
 const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
@@ -1478,10 +1486,10 @@ const lessonRow = l => `<div class="trow"><button class="tmain" data-act="lesson
 const sheetTable = (ls, empty) => `<div class="tbl">${ls.length ? `<div class="thead"><span>Sheet</span><span>Student</span><span>Class date</span><span>Words</span></div>${ls.map(lessonRow).join("")}` : `<div class="empty">${empty}</div>`}</div>`;
 
 function shell(main){
-  const v = S.view, cur = k => k === v || (k === "students" && (v === "lesson" || v === "sheets" || v === "student" || (v === "plan" && S.planFrom === "student") || (v === "practice" && S.practiceFrom === "student") || (v === "class" && S.classFrom === "student"))) || (k === "today" && ((v === "plan" && S.planFrom !== "student") || (v === "class" && S.classFrom !== "student"))), due = S.ready ? toWrite().length : 0;
+  const v = S.view, cur = k => k === v || (k === "students" && (v === "lesson" || v === "sheets" || v === "student" || (v === "plan" && S.planFrom === "student") || (v === "practice" && S.practiceFrom === "student") || (v === "class" && S.classFrom === "student"))) || (k === "today" && ((v === "practice" && S.practiceFrom === "today") || (v === "plan" && S.planFrom !== "student") || (v === "class" && S.classFrom !== "student"))), due = S.ready ? toWrite().length : 0;
   const nav = (k, label, icon, n, dot) => `<button class="navi" data-act="nav" data-id="${k}"${cur(k) ? ' aria-current="page"' : ""}>${ico(icon)}<span>${label}</span>${dot ? `<span class="dot" role="img" aria-label="${dot} new from students"></span>` : ""}${n ? `<span class="n">${n}</span>` : ""}</button>`;
   return `<div class="app"><aside class="side"><button class="brand" data-act="nav" data-id="today" aria-label="kewai, go to Home"><img class="logo-img" data-logo src="${window.kewaiAccent ? kewaiAccent.icon(192) : "icons/icon-192.png?v=4"}" alt="" width="28" height="28"><div><b>kewai</b><small>课外 · review sheets</small></div></button>
-      <button class="newbtn" data-act="new-menu" aria-haspopup="menu" aria-expanded="${!!S.newMenu}"${v === "new" || v === "import" || v === "invoice" || v === "practicepick" || (v === "practice" && S.practiceFrom !== "student") ? ' aria-current="page"' : ""}>${ico("plus")}<span>New</span><kbd>N</kbd></button>
+      <button class="newbtn" data-act="new-menu" aria-haspopup="menu" aria-expanded="${!!S.newMenu}"${v === "new" || v === "import" || v === "invoice" || v === "practicepick" || (v === "practice" && S.practiceFrom !== "student" && S.practiceFrom !== "today") ? ' aria-current="page"' : ""}>${ico("plus")}<span>New</span><kbd>N</kbd></button>
       <nav class="nav" aria-label="Main"><span class="navpill" aria-hidden="true"></span>${nav("today", "Home", "home", due, unreadAll())}${nav("students", "Students", "students", students().filter(s => !s.example).length, notesUnreadAll())}${portal() ? nav("messages", "Messages", "chat", 0, talkUnreadAll()) : ""}${nav("money", "Money", "pay", S.ready ? toBill().length : 0)}</nav>
       <div class="foot">${nav("style", "Settings", "style")}<span id="inst" class="inst"></span><span class="saved" id="saved">${esc(savedText)}</span></div></aside>
     <main class="main">${main}</main>${S.newMenu ? `<button class="newshade" data-act="new-menu" aria-label="Close"></button><div class="newmenu" role="menu"><button role="menuitem" data-act="nav" data-id="planpick">${ico("today")}<span><b>Plan a class</b><small>What to cover, for one of your students</small></span></button><button role="menuitem" data-act="nav" data-id="new">${ico("sheets")}<span><b>Write a sheet</b><small>From today's class notes</small></span><kbd>N</kbd></button><button role="menuitem" data-act="nav" data-id="practicepick">${ico("plus")}<span><b>Practice sheet</b><small>No class needed, from what they've learned</small></span></button><button role="menuitem" data-act="nav" data-id="import">${ico("import")}<span><b>Import</b><small>Sheets you already have, or a list of students</small></span></button><button role="menuitem" data-act="nav" data-id="invoice">${ico("pay")}<span><b>Invoice</b><small>A one-off charge, not tied to a class</small></span></button></div>` : ""}</div>`;
@@ -1757,6 +1765,8 @@ function viewToday(){
     needs.unshift(`<div class="need"><span><b>${esc(s.name)} wrote back</b>${last ? ": " + esc(cut(last.replace(/\s+/g, " "), 90)) : ""}</span><span class="acts"><button class="btn sm primary" data-act="talk-go" data-id="${s.id}">Read</button></span></div>`); });
   ss.filter(balanceLow).forEach(s => { const a = s.topAsk; if (isObj(a) && a.n === topupsOf(s).length) return;
     needs.push(`<div class="need"><span><b>${esc(s.name)} ${esc(balanceOf(s) < 0 ? balanceWord(s) : "has " + balanceWord(s))}</b><br><span class="hint">${balanceOf(s) < 0 ? "The last class went over what was paid ahead." : "Not enough for the next class."}</span></span><span class="acts"><button class="btn sm primary" data-act="topup-ask" data-id="${s.id}">Ask for a top-up</button><button class="btn sm quiet" data-act="topup-go" data-id="${s.id}">Add money</button></span></div>`); });
+  ss.map(s => ({ s, gap: quietGap(s) })).filter(x => x.gap).sort((a, b) => b.gap - a.gap).forEach(({ s, gap }) =>
+    needs.push(`<div class="need"><span><b>${esc(s.name)} hasn't had a class in ${esc(agoWords(gap).replace(" ago", ""))}</b><br><span class="hint">A practice sheet from what they already know keeps them going. No notes needed.</span></span><span class="acts"><button class="btn sm primary" data-act="practice-for" data-id="${s.id}">Practice sheet</button><button class="btn sm quiet" data-act="quiet-skip" data-id="${s.id}">No need</button></span></div>`));
   // This week: what is still owed from before (a sheet within a week, an invoice within 45 days), then today and the
   // next seven days.
   const back7 = classesM(-45, -1).filter(c => !c.off && stepOf(c).act);
@@ -1793,7 +1803,7 @@ function viewPracticePick(){
 function viewPractice(){
   const s = docs[S.studentId]; if (!s || s.kind !== "student") return viewPracticePick();
   const busy = S.busy && S.busy.practice === s.id, first = esc(String(s.name || "").trim().split(/\s+/)[0] || "the student"), last = lastClassOf(s), gap = daysSince(last), n = knownWords(s.id, null).length, nx = nextOf(s);
-  return `<div class="page narrow planpage"><div class="toprow">${S.practiceFrom === "student" ? `<button class="btn sm quiet" data-act="student" data-id="${s.id}">${ico("back")}${esc(s.name)}</button>` : S.practiceFrom === "new" ? `<button class="btn sm quiet" data-act="nav" data-id="new">${ico("back")}New sheet</button>` : `<button class="btn sm quiet" data-act="nav" data-id="practicepick">${ico("back")}Practice sheet</button>`}</div>
+  return `<div class="page narrow planpage"><div class="toprow">${S.practiceFrom === "student" ? `<button class="btn sm quiet" data-act="student" data-id="${s.id}">${ico("back")}${esc(s.name)}</button>` : S.practiceFrom === "new" ? `<button class="btn sm quiet" data-act="nav" data-id="new">${ico("back")}New sheet</button>` : S.practiceFrom === "today" ? `<button class="btn sm quiet" data-act="nav" data-id="today">${ico("back")}Home</button>` : `<button class="btn sm quiet" data-act="nav" data-id="practicepick">${ico("back")}Practice sheet</button>`}</div>
     <div class="planhead">${ini(s)}<div><h1>A practice sheet for ${first}</h1><p>${last ? "Last class " + agoWords(gap) : "No class yet"}${n ? " · " + n + (n === 1 ? " word" : " words") + " taught" : ""}${nx ? " · next class " + (nx.n === 0 ? "today" : esc(dayLabel(nx.d, nx.n))) : ""}</p></div></div>
     <div class="card">${busy ? `${working("Writing the practice sheet…")}<p class="hint">This takes about half a minute. The sheet opens here for you to check.</p>` : `
       <label class="f" for="pa">Anything it should be about?</label>
@@ -2188,10 +2198,12 @@ const ACT = {
   "quick-add"(){ addStudent(); return "norender"; },
   prep(id){ prep(id); return "norender"; },
   practice(id){ practice(id); return "norender"; },
-  "practice-for"(id){ const s = docs[id]; if (!s || s.kind !== "student") return; S.practiceFrom = S.view === "student" ? "student" : S.view === "new" ? "new" : "pick";
+  "practice-for"(id){ const s = docs[id]; if (!s || s.kind !== "student") return; S.practiceFrom = S.view === "student" ? "student" : S.view === "new" ? "new" : S.view === "today" ? "today" : "pick";
     if (S.studentId !== id || S.view !== "practice") S.practiceAsk = ""; S.justAdded = null; S.newMenu = false; S.studentId = id; S.view = "practice"; S.err = ""; window.scrollTo(0, 0); },
   "practice-go"(){ const s = S.forId && docs[S.forId]; if (s && !s.example) return ACT["practice-for"](s.id); return ACT.nav("practicepick"); },
   "practice-idea"(i){ const x = PRACTICE_IDEAS[+i]; if (x) S.practiceAsk = x; },
+  "quiet-skip"(id){ const s = docs[id]; if (!s || s.kind !== "student") return; const was = s.quietSkip; s.quietSkip = lastClassOf(s); save(id);
+    toastUndo(`Won't ask again until ${s.name || "they"} ${s.name ? "has" : "have"} had another class.`, () => { if (docs[id] !== s) return; if (was) s.quietSkip = was; else delete s.quietSkip; save(id); render(); }); },
   "replan-new"(id){ S.replanFor = id; S.prepTopic = ""; },
   "replan-back"(){ S.replanFor = null; S.prepTopic = ""; },
   replan(){ const ask = S.revise.trim(); if (!ask) { S.err = "Say what should change first."; return; } replan(docs[S.lessonId], ask); return "norender"; },
