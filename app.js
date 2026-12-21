@@ -1154,7 +1154,8 @@ const nextOf = s => classesM(0, 60).find(x => x.s.id === s.id && !x.off && x.end
 const prevOf = c => classesM(-60, 0).filter(x => x.s.id === c.s.id && !x.off && x.start < c.start).pop() || null;
 const sheetOf = c => lessonsOf(c.s.id).find(l => !l.prep && !l.extra && l.date === c.date) || null;
 // The plan for "the next class": the newest plan not tied to a class, made since the student's last sheet.
-const nextPlan = s => { const ls = lessonsOf(s.id), last = ls.find(l => !l.prep && !l.extra); return ls.find(l => l.prep && !l.forClass && (!last || l.date >= last.date)) || null; };
+// A sheet whose date is not a real day is not that last sheet: it sorts above every real date, and would hide every plan.
+const nextPlan = s => { const ls = lessonsOf(s.id), last = ls.find(l => !l.prep && !l.extra && okDay(l.date)); return ls.find(l => l.prep && !l.forClass && (!last || l.date >= last.date)) || null; };
 const studentPlan = s => { const nx = nextOf(s); return nx ? planOf(nx) : nextPlan(s); };
 const planOf = c => { const ls = lessonsOf(c.s.id).filter(l => l.prep), tied = ls.find(l => l.forClass === c.key); if (tied) return tied;
   if (c.end > new Date()) { const nx = nextOf(c.s); return nx && nx.key === c.key ? nextPlan(c.s) : null; }
