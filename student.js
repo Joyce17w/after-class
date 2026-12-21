@@ -82,6 +82,12 @@ function push(doc, leaving) {
 }
 const flush = (doc) => { const e = saves[doc]; if (e && e.dirty) { clearTimeout(e.t); e.t = 0; push(doc); } };
 const unsaved = () => Object.keys(saves).some((k) => saves[k].dirty || saves[k].busy);
+// A newer kewai is live (fresh.js): its Reload sends what is waiting and waits for it, and holds off while a save keeps failing.
+if (window.kewaiFresh) kewaiFresh.hold = () => {
+  if (!D || !unsaved()) return "";
+  if (Object.keys(saves).some((k) => saves[k].fails)) return "unsaved";
+  Object.keys(saves).forEach(flush); return "wait";
+};
 window.addEventListener("pagehide", () => { if (D) Object.keys(saves).forEach((doc) => { if (saves[doc].dirty) push(doc, true); }); });
 window.addEventListener("online", () => { if (D) Object.keys(saves).forEach((doc) => { if (saves[doc].dirty) { saves[doc].fails = 0; flush(doc); } }); });
 async function start() {

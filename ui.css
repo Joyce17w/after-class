@@ -139,6 +139,15 @@ kbd{font:600 10.5px/1 var(--ui);color:var(--muted);background:var(--surface);bor
 .skel{border-radius:var(--r-sm);background:linear-gradient(90deg,var(--soft) 0%,var(--hover) 40%,var(--soft) 80%) 0 0/300% 100%;animation:shimmer 1.4s linear infinite}
 @keyframes shimmer{to{background-position:-300% 0}}
 
+/* a newer version is live (fresh.js): a dark note at the top, out of the way of the toast and the phone's tab bar */
+#fresh{position:fixed;left:0;right:0;margin-inline:auto;width:max-content;max-width:min(94vw,560px);top:calc(env(safe-area-inset-top,0px) + 10px);z-index:60;
+  display:flex;gap:6px;align-items:center;background:var(--ink);color:var(--bg);padding:7px 8px 7px 16px;border-radius:var(--r-md);font-size:13.5px;font-weight:500;box-shadow:var(--sh-3)}
+#fresh span{flex:1;min-width:0;padding-right:6px}
+#fresh button{flex:none;border:0;background:color-mix(in oklab,var(--bg) 16%,transparent);color:inherit;font:inherit;font-weight:650;padding:5px 12px;border-radius:var(--r-pill);min-height:30px;cursor:pointer}
+#fresh button[data-fresh="later"]{background:none;font-weight:500;opacity:.8}
+#fresh button:disabled{opacity:.5;cursor:default}
+@media print{#fresh{display:none!important}}
+
 /* toast: a plain dark note at the bottom */
 #toast{position:fixed;left:0;right:0;margin-inline:auto;width:max-content;bottom:calc(env(safe-area-inset-bottom,0px) + 22px);z-index:60;max-width:min(92vw,520px);
   background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:var(--r-md);font-size:13.5px;font-weight:500;box-shadow:var(--sh-3);cursor:pointer}

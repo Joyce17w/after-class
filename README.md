@@ -16,6 +16,7 @@ Students and sheets are stored on the device they were made on. **My style > Bac
 - `index.html` the whole app
 - `platform.js` what the app needs outside Claude: drafting through the Anthropic API, saving and sharing files, the key and backup card
 - `sw.js` lets the app open offline (drafting still needs a connection)
+- `fresh.js` says when a newer version has gone live while a page stayed open, and offers a reload
 - `manifest.webmanifest`, `icons/` home-screen name and icon (`sh tools/icons.sh` redraws the PNGs from `icons/icon.svg`)
 
 ## Running it on a laptop

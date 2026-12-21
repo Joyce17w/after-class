@@ -143,6 +143,13 @@ async function flush(id){
   setSaved(e.full ? "Storage is full. Delete old sheets to keep saving." : waiting.length ? "Not saved yet. Check your connection; it will try again." : "Saved");
 }
 window.addEventListener("online", () => { for (const id in q) if (q[id].failed && !q[id].t && !q[id].writing && docs[id]) flush(id); });
+// A newer kewai is live (fresh.js): its Reload sends any save still waiting, waits for it and for a sheet being written,
+// and holds off while a save has failed, since a reload would lose that change.
+if (window.kewaiFresh) kewaiFresh.hold = () => {
+  for (const id in q) if (q[id].t) settle(id);
+  if (Object.keys(q).some(k => q[k].failed && docs[k])) return "unsaved";
+  return S.busy || Object.keys(q).some(k => q[k].t || q[k].writing) ? "wait" : "";
+};
 function remove(id){
   const d = docs[id]; delete docs[id]; if (!d || d.example) return;
   if (S.loadErr) return;
@@ -1147,7 +1154,8 @@ const nextOf = s => classesM(0, 60).find(x => x.s.id === s.id && !x.off && x.end
 const prevOf = c => classesM(-60, 0).filter(x => x.s.id === c.s.id && !x.off && x.start < c.start).pop() || null;
 const sheetOf = c => lessonsOf(c.s.id).find(l => !l.prep && !l.extra && l.date === c.date) || null;
 // The plan for "the next class": the newest plan not tied to a class, made since the student's last sheet.
-const nextPlan = s => { const ls = lessonsOf(s.id), last = ls.find(l => !l.prep && !l.extra); return ls.find(l => l.prep && !l.forClass && (!last || l.date >= last.date)) || null; };
+// A sheet whose date is not a real day is not that last sheet: it sorts above every real date, and would hide every plan.
+const nextPlan = s => { const ls = lessonsOf(s.id), last = ls.find(l => !l.prep && !l.extra && okDay(l.date)); return ls.find(l => l.prep && !l.forClass && (!last || l.date >= last.date)) || null; };
 const studentPlan = s => { const nx = nextOf(s); return nx ? planOf(nx) : nextPlan(s); };
 const planOf = c => { const ls = lessonsOf(c.s.id).filter(l => l.prep), tied = ls.find(l => l.forClass === c.key); if (tied) return tied;
   if (c.end > new Date()) { const nx = nextOf(c.s); return nx && nx.key === c.key ? nextPlan(c.s) : null; }
