@@ -82,8 +82,25 @@ const xml = (file, inner) => { try { return execSync(`unzip -p "${file}" ${inner
     await sp.goto(B + "/s?tab=sheets&c=" + n); await sp.waitForSelector(`[data-act="sheet"][data-id="${c.id}"]`); await sp.click(`[data-act="sheet"][data-id="${c.id}"]`); await sp.waitForTimeout(400);
     out["student's page"] = await sp.evaluate(() => { const host = [...document.querySelectorAll("*")].find((e) => e.shadowRoot && e.shadowRoot.querySelector(".sheet")); const s = host ? host.shadowRoot.querySelector(".sheet") : document.querySelector(".sheet"); if (!s) return "NO SHEET FOUND"; s.querySelectorAll("details").forEach((d) => { d.open = true; }); return s.innerText; });
 
-    if (n === 1) { const pdf = fs.readFileSync(await download("pdf", path.join(TMP, "one.pdf"))); checks++;      // the PDF is a picture of the student view: check it is made and is not blank
-      if (pdf.slice(0, 5).toString() !== "%PDF-" || pdf.length < 60000) fails.push("pdf: looks empty (" + pdf.length + " bytes)"); }
+    // The PDF is a picture, so it is only checked for being made and not blank. What goes on paper is read from the page the
+    // picture is taken of, while it is being made. An answer printed under its question gives the question away: answers go
+    // on a last page of their own, each under its question's number. Made for one sheet of every pinyin setting.
+    if (mix === 0) {
+      await tp.evaluate(() => { window.__paper = null; new MutationObserver((ms, ob) => { for (const m of ms) for (const box of m.addedNodes) { if (!box.style || box.style.left !== "-10000px") continue;
+        const sheet = box.querySelector(".sheet"), ans = sheet.querySelector(".answers"), ol = sheet.querySelector("ol");
+        window.__paper = { all: sheet.innerText, questions: ol ? ol.innerText : "", folded: sheet.querySelectorAll("details").length, last: !!ans && sheet.lastElementChild === ans,
+          head: ans ? ans.querySelector("h2").textContent : "", rows: ans ? [...ans.querySelectorAll(".ansl")].map((x) => x.textContent) : [], breaks: ans ? getComputedStyle(ans).breakBefore : "" }; ob.disconnect(); } }).observe(document.body, { childList: true }); });
+      const pdf = fs.readFileSync(await download("pdf", path.join(TMP, c.id + ".pdf"))); checks++;
+      if (pdf.slice(0, 5).toString() !== "%PDF-" || pdf.length < 60000) fails.push(`${where} pdf: looks empty (${pdf.length} bytes)`);
+      const paper = await tp.evaluate(() => window.__paper) || { all: "", questions: "", folded: -1, rows: [] };
+      [].concat(must, prose, [rv.title]).forEach((t) => { checks++; if (norm(paper.all).indexOf(norm(t)) < 0) fails.push(`${where} pdf: missing "${t}"`); });
+      checks += 5;
+      if (paper.folded) fails.push(`${where} pdf: an answer is still folded under its question (${paper.folded})`);
+      if (answers.some((x) => norm(paper.questions).indexOf(norm(x)) >= 0)) fails.push(`${where} pdf: an answer is printed among the questions`);
+      if (!paper.last || paper.breaks !== "page") fails.push(`${where} pdf: the answers are not on a last page of their own (${paper.last}, ${paper.breaks})`);
+      if (paper.rows.length !== 1 || norm(paper.rows[0]) !== norm("1." + answers[0])) fails.push(`${where} pdf: the answers page should hold answer 1 under its number and nothing for question 2, got ${JSON.stringify(paper.rows)}`);
+      if ((mode === "only" || mode === "numbers") ? CJK.test(paper.head) : paper.head !== "答案Answers") fails.push(`${where} pdf: the answers heading reads "${paper.head}"`);
+    }
     await tc.request.delete(B + "/api/docs?id=" + c.id, { data: {}, headers: { Origin: B } });      // keeps the list of sheets short
     const need = (name, list, what) => list.forEach((t) => { checks++; if (norm(out[name]).indexOf(norm(t)) < 0) fails.push(`${where} ${name}: missing ${what} "${t}"`); });
     need("editor", everything, "what was written");
