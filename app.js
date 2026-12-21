@@ -915,21 +915,32 @@ function handoutText(lesson, student){
 /* ---------- exporting: PDF and Word ---------- */
 const XLIB = { pdf: "vendor/html2pdf.bundle.min.js", docx: "vendor/docx.umd.js" };
 const fileBase = (l, s) => [s.name, l.date, l.review.title || "review"].filter(Boolean).join(" ").replace(/[\\/:*?"<>|]+/g, " ").trim();
-async function buildPdf(l, s){
-  await loadScript(XLIB.pdf);
+// The sheet as it goes on paper, before it is turned into a picture.
+function pdfBox(l, s){
   const box = document.createElement("div");
   box.style.cssText = "position:fixed;left:-10000px;top:0;width:710px;background:#fff";
   // Paper is not a phone: leave out the phone layout, and stop iPhones enlarging the small text.
-  // The word Answer is set as a plain line, or the picture numbers it as a question of its own (1, 3, 5...).
   const css = SHEET_CSS.replace(/@media \(max-width:520px\)\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g, "");
-  box.innerHTML = "<style>" + css + ".sheet{-webkit-text-size-adjust:100%;text-size-adjust:100%}.sheet .tools{display:none!important}.sheet summary{display:block}.sheet{max-width:none;padding:4px 2px 8px}.sheet .keep+.lines{margin-top:14px}</style>" + handout(l, s, false).body;
-  box.querySelectorAll("details").forEach(d => { d.open = true; });
+  box.innerHTML = "<style>" + css + ".sheet{-webkit-text-size-adjust:100%;text-size-adjust:100%}.sheet .tools{display:none!important}.sheet{max-width:none;padding:4px 2px 8px}.sheet .keep+.lines{margin-top:14px}.sheet .answers{break-before:page;page-break-before:always;margin-top:0}.sheet .ansl{display:flex;gap:8px;margin-top:10px}.sheet .ansl .n{flex:none;min-width:22px;color:var(--mut)}</style>" + handout(l, s, false).body;
+  // On paper an answer cannot be folded away, and printed under its question it gives the question away. So the answers
+  // leave the questions and go on a last page of their own, each under its question's number, as in the Word file.
+  const answers = [];
+  box.querySelectorAll(".sheet ol").forEach(ol => [...ol.children].forEach((li, i) => { const d = li.querySelector("details"); if (!d) return;
+    const a = d.querySelector("p"); if (a && a.textContent.trim()) answers.push([i + 1, a.textContent]); d.remove(); }));
+  if (answers.length) { const sec = document.createElement("section"); sec.className = "answers";
+    sec.innerHTML = `<h2>${noZh(s) ? "" : `<span class="zh">答案</span>`}<span>Answers</span></h2>` + answers.map(([n, a]) => `<p class="ansl"><span class="n">${n}.</span><span>${esc(a)}</span></p>`).join("");
+    box.querySelector(".sheet").append(sec); }
   // A heading moves to the next page together with the first thing under it.
   box.querySelectorAll("section > h2").forEach(h => {
     const next = h.nextElementSibling, first = next && (next.matches(".lines") ? next.firstElementChild : next.matches(".g, .bd") ? next : null); if (!first) return;
     const keep = document.createElement("div"); keep.className = "keep"; h.before(keep); keep.append(h, first);
     if (next !== first && !next.children.length) next.remove();
   });
+  return box;
+}
+async function buildPdf(l, s){
+  await loadScript(XLIB.pdf);
+  const box = pdfBox(l, s);
   document.body.appendChild(box);
   try {
     try { await document.fonts.ready; } catch (e) {}
@@ -938,7 +949,7 @@ async function buildPdf(l, s){
     // the two were 1.5 pixels apart, adding up page by page until a long sheet had its headings sliced again.
     return await window.html2pdf().set({ margin: [34, 33.775, 40.0625, 33.775], image: { type: "jpeg", quality: 0.95 },
       html2canvas: { scale: 2, backgroundColor: "#ffffff", scrollX: 0, scrollY: 0 }, jsPDF: { unit: "pt", format: "letter", orientation: "portrait" },
-      pagebreak: { mode: ["css", "legacy"], avoid: ["tr", ".keep", ".ln", "li", ".g", "h2", ".note"] } }).from(box.querySelector(".sheet")).outputPdf("blob");
+      pagebreak: { mode: ["css", "legacy"], avoid: ["tr", ".keep", ".ln", "li", ".g", "h2", ".note", ".ansl"] } }).from(box.querySelector(".sheet")).outputPdf("blob");
   } finally { box.remove(); }
 }
 async function buildDocx(l, s){
