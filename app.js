@@ -143,6 +143,13 @@ async function flush(id){
   setSaved(e.full ? "Storage is full. Delete old sheets to keep saving." : waiting.length ? "Not saved yet. Check your connection; it will try again." : "Saved");
 }
 window.addEventListener("online", () => { for (const id in q) if (q[id].failed && !q[id].t && !q[id].writing && docs[id]) flush(id); });
+// A newer kewai is live (fresh.js): its Reload sends any save still waiting, waits for it and for a sheet being written,
+// and holds off while a save has failed, since a reload would lose that change.
+if (window.kewaiFresh) kewaiFresh.hold = () => {
+  for (const id in q) if (q[id].t) settle(id);
+  if (Object.keys(q).some(k => q[k].failed && docs[k])) return "unsaved";
+  return S.busy || Object.keys(q).some(k => q[k].t || q[k].writing) ? "wait" : "";
+};
 function remove(id){
   const d = docs[id]; delete docs[id]; if (!d || d.example) return;
   if (S.loadErr) return;

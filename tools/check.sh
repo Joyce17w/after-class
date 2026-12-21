@@ -5,7 +5,7 @@
 # contains "stress" or "test", plus SESSION_SECRET, TUTOR_PASSWORD and DEMO_PASSWORD made up for testing.
 # To run a second copy alongside (another checkout), give it its own port and database:
 #   KEWAI_TEST_PORT=4188 KEWAI_TEST_DATABASE_URL=postgres://localhost:5499/other_test sh tools/check.sh
-# Some suites start their own server just below that port (1 to 6 below), so leave those free too.
+# Some suites start their own server just below that port (1 to 7 below), so leave those free too.
 cd "$(dirname "$0")/.." || exit 2
 [ -f tools/.env.test ] || { echo "tools/.env.test is missing; see the top of tools/check.sh"; exit 2; }
 set -a; . tools/.env.test; set +a
@@ -13,7 +13,7 @@ set -a; . tools/.env.test; set +a
 KEWAI_TEST_PORT=${KEWAI_TEST_PORT:-4199}; export KEWAI_TEST_PORT
 case "$KEWAI_TEST_PORT" in *[!0-9]*|"") echo "KEWAI_TEST_PORT must be a number"; exit 2;; esac
 case "$DATABASE_URL" in *localhost*stress*|*localhost*test*|*127.0.0.1*stress*|*127.0.0.1*test*) ;; *) echo "Refusing: DATABASE_URL is not a local scratch database."; exit 2;; esac
-for f in app.js student.js sheet.js sheetmd.js connect.js platform.js native.js api/*.js; do node --check "$f" || exit 1; done
+for f in app.js student.js sheet.js sheetmd.js connect.js platform.js native.js fresh.js api/*.js; do node --check "$f" || exit 1; done
 lsof -ti tcp:$KEWAI_TEST_PORT | xargs kill 2>/dev/null; sleep 1
 LOG=$(mktemp)
 FAKE_SHEET='{"student":{"name":"Rich"},"kind":"A sentence cut into labelled parts, each with its role.","title":"Away test sheet","note":"","vocab":[{"hanzi":"司机","pinyin":"sījī","meaning":"driver","note":""}],"sentences":[],"grammar":[],"practice":[],"homework":""}'
@@ -45,6 +45,7 @@ run "Students who pay ahead, and PayPal payments coming in" node tools/tests/ahe
 run "Messages, and the Write back page" node tools/tests/talk-test.js
 run "No sheets or plans for a student" node tools/tests/nosheets-test.js
 run "A practice sheet with no class or notes" node tools/tests/practice-test.js
+run "a new version offers a reload"       node tools/tests/fresh-test.js
 run "classes: This week, class pages, plans per class" node tools/tests/class-test.js
 run "classes: nothing a tutor could do before is lost" node tools/tests/class-fixes-test.js
 run "Class notes are never lost" node tools/tests/notes-test.js

@@ -61,6 +61,8 @@ http.createServer((req, res) => {
     if (err) { res.statusCode = 404; return res.end("Not found"); }
     res.setHeader("Content-Type", TYPES[path.extname(p).slice(1)] || "application/octet-stream");
     res.setHeader("Cache-Control", "no-cache");
+    // the host labels each file with a fingerprint of its contents; the new-version notice (fresh.js) reads it
+    res.setHeader("ETag", '"' + require("crypto").createHash("md5").update(buf).digest("hex") + '"');
     // the same security headers the host sends, so they are tested here too
     try { JSON.parse(fs.readFileSync(path.join(root, "vercel.json"), "utf8")).headers.filter((h) => h.source === "/(.*)").forEach((h) => h.headers.forEach((x) => { if (x.key === "Strict-Transport-Security" || (process.env.FRAMES === "1" && x.key === "X-Frame-Options")) return; res.setHeader(x.key, process.env.FRAMES === "1" ? x.value.replace("; frame-ancestors 'none'", "") : x.value); })); } catch (e) {}
     // Local testing only (SIM=1): tools/.sim-inject.js, when present, runs at the end of app.js, inside the real page.
