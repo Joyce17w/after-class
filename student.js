@@ -400,10 +400,11 @@ function vToday() {
   // A new message from the tutor goes first, open, and stays there for this visit once read; otherwise Messages is a folded row in its place.
   const top = !D.admin && (talkNew().length > 0 || S.talkTop); if (top) { S.talkTop = true; C.talk = talkBox(true); }
   const said = nr.length ? `<div class="box said"><h2>Your tutor replied</h2>${nr.slice(0, 3).map((n) => `<div><p class="small mut">You wrote: ${esc(String(n.text).slice(0, 80))}${String(n.text).length > 80 ? "…" : ""}</p>${replyHtml(n)}</div>`).join("")}<div><button class="btn plain" data-act="replies-seen">OK</button></div></div>` : "";
+  const ask = newsAsk();
   // A first visit, before any sheet or word: a welcome that shows what this page will be, in place of a row of empty boxes.
   if (!cs.length && !last && !S.custom) { const nz = noZh(), nums = D.student.pinyin === "numbers", py = nums ? kewaiTones("huānyíng") : "huānyíng", who = String(D.student.name || "").trim().split(/\s+/)[0];
     const n = (zh, d) => `<i aria-hidden="true">${nz ? d : zh}</i>`;
-    return (said || top ? `<div class="stack">${top ? C.talk : ""}${said}</div>` : "") + `<div class="box due hello"><div class="hw" lang="zh">${nz ? `<b class="py">${esc(py)}</b>` : `<b class="zh">欢迎</b>`}</div>
+    return (said || top || ask ? `<div class="stack">${ask}${top ? C.talk : ""}${said}</div>` : "") + `<div class="box due hello"><div class="hw" lang="zh">${nz ? `<b class="py">${esc(py)}</b>` : `<b class="zh">欢迎</b>`}</div>
         <div class="ht"><p class="small mut">Your first word${nz ? "" : `: <span style="color:var(--red)">${esc(py)}</span>`}, welcome</p><h1>${who ? "Welcome, " + esc(who) : "Welcome"}</h1>
           <p>This is your own page${D.tutor.brand ? " from " + esc(D.tutor.brand) : " for Mandarin"}. After each class, your sheet and new words land here, ready to pick up where we left off.</p>
           ${canSay ? `<div><button class="say" data-act="say-word" data-id="欢迎">Listen</button></div>` : ""}</div></div>
@@ -416,7 +417,7 @@ function vToday() {
   if (S.custom) return head + `<p class="sub">Drag to put your Home in the order you like, and hide what you don't use. It's the same on your phone and your laptop.</p><div style="margin:12px 0"><button class="btn go" data-act="custom">Done</button></div><div class="stack" id="hlist">${P.order.map((k) => { const off = P.hidden.indexOf(k) >= 0;
       return `<div class="box hrow" data-k="${k}" style="${off ? "opacity:.55" : ""}"><button class="grip" aria-label="Move ${HOME[k]}. Drag, or use the up and down arrow keys.">⠿</button><b class="grow">${HOME[k]}</b><button class="btn plain" data-act="home-hide" data-id="${k}" style="min-width:76px">${off ? "Show" : "Hide"}</button></div>`; }).join("")}</div>
 `;
-  return head + (said || top ? `<div class="stack">${top ? C.talk : ""}${said}</div>` : "") + `<div class="stack home">${P.order.filter((k) => C[k] && P.hidden.indexOf(k) < 0 && !(top && k === "talk")).map((k) => C[k]).join("")}</div><p style="margin-top:14px"><button class="back" data-act="custom">Customise this page</button></p>`;
+  return head + (said || top || ask ? `<div class="stack">${ask}${top ? C.talk : ""}${said}</div>` : "") + `<div class="stack home">${P.order.filter((k) => C[k] && P.hidden.indexOf(k) < 0 && !(top && k === "talk")).map((k) => C[k]).join("")}</div><p style="margin-top:14px"><button class="back" data-act="custom">Customise this page</button></p>`;
 }
 // The student's next class. The tutor types class times on her own clock, so each one is worked out in her time zone
 // and then shown in the student's.
@@ -488,6 +489,17 @@ function talkBox(open) {
       : `<p class="mut">Questions about classes, times or paying? Write to ${esc(D.tutor.name || "your tutor")} here.</p>`}
     ${D.admin ? `<p class="small mut">What they write here comes to you in kewai.</p>` : `<textarea id="t-text" rows="2" maxlength="4000" aria-label="Message to your tutor" placeholder="Write to your tutor"></textarea><div style="margin-top:8px"><button class="btn plain" data-act="talk-send"${S.talking ? " disabled" : ""}>${S.talking ? "Sending…" : "Send"}</button></div>`}</div>`;
 }
+// In the iPhone app, once: an offer to be told when the tutor shares a sheet or writes back. The switch for it sits low on
+// the On my own page, where few find it, so most phones never heard of a new sheet. The phone itself is asked only after
+// a yes here, and either answer puts the offer away for good (the switch stays where it was).
+const NEWS_ASKED = "kewai-news-asked";
+function newsAsk() {
+  if (D.admin || !window.kewaiNative || !kewaiNative.canNews || kewaiNative.prefs().news) return "";
+  try { if (localStorage.getItem(NEWS_ASKED)) return ""; } catch (e) { return ""; }
+  return `<div class="box" id="news-ask"><h2>Hear when something new arrives?</h2><p class="mut">Your phone can tell you when your tutor shares a sheet or writes back. Nothing else is sent, and you can switch it off under On my own.</p>
+    <div class="row"><button class="btn go" data-act="news-yes">Tell me</button><button class="btn plain" data-act="news-no">Not now</button></div></div>`;
+}
+const newsAsked = (on) => { try { if (on) localStorage.setItem(NEWS_ASKED, "1"); else localStorage.removeItem(NEWS_ASKED); } catch (e) {} };
 function homePrefs() {
   const p = D.own.prefs, keys = Object.keys(HOME);
   const has = (k) => typeof k === "string" && Object.prototype.hasOwnProperty.call(HOME, k);
@@ -1043,8 +1055,10 @@ const ACT = {
   "say-word"(id) { say(id); return false; },
   remind(id) { const k = id.split(":")[0], v = id.slice(k.length + 1), val = k === "lead" ? +v : k === "news" ? v === "on" : v;
     kewaiNative.set(k, val).then((ok) => { if (!ok && val) toast("Notifications are off for kewai. Turn them on in the Settings app, then try again."); syncReminders(); render(true); }); return false; },
+  "news-yes"() { newsAsked(true); return ACT.remind("news:on"); },
+  "news-no"() { newsAsked(true); },
   "signout-ask"() { S.outAsk = true; }, "signout-no"() { S.outAsk = false; },
-  signout() { if (window.kewaiNative && kewaiNative.widget) kewaiNative.widget(null); if (window.kewaiNative && kewaiNative.clear) kewaiNative.clear(); (window.kewaiNative && kewaiNative.forget ? kewaiNative.forget() : Promise.resolve()).then(() => call("DELETE", "api/student", {})).then(() => location.replace(window.kewaiNative && kewaiNative.on ? "./" : "/s"), () => toast("Couldn't sign out. Check your connection.")); return false; },
+  signout() { newsAsked(false); if (window.kewaiNative && kewaiNative.widget) kewaiNative.widget(null); if (window.kewaiNative && kewaiNative.clear) kewaiNative.clear(); (window.kewaiNative && kewaiNative.forget ? kewaiNative.forget() : Promise.resolve()).then(() => call("DELETE", "api/student", {})).then(() => location.replace(window.kewaiNative && kewaiNative.on ? "./" : "/s"), () => toast("Couldn't sign out. Check your connection.")); return false; },
   share(id) {
     const on = D.sheets.some((x) => x.id === id), from = on ? D.sheets : D.hidden, to = on ? D.hidden : D.sheets, sh = from.find((x) => x.id === id);
     if (!sh) return false;

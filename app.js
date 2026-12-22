@@ -210,7 +210,7 @@ async function load(){
   S.ready = true; aheadSync(); render();
   if (portal()) {
     const get = u => net(u).then(r => (r.ok ? r.json() : null)).catch(() => null);
-    get("api/bill").then(b => { if (b && (b.on || b.mercury || b.paypal)) { S.mail = !!b.on; S.merc = !!b.mercury; S.pp = !!b.paypal; renderSoon(); recvLoad(); }
+    get("api/bill").then(b => { if (b && (b.on || b.mercury || b.paypal)) { S.mail = !!b.on; S.mailWait = !!b.unverified; S.merc = !!b.mercury; S.pp = !!b.paypal; renderSoon(); recvLoad(); }
       if (b && (b.mercury || b.paypal)) get("api/bill?paid=1").then(p => { if (p && p.paid) { S.bankPaid = p.paid; renderSoon(); } }); });
     get("api/pay").then(p => { if (p && p.on) { S.card = true; S.paid = p.paid || {}; renderSoon(); } });
     loadTalk();
@@ -1943,6 +1943,21 @@ function tidyOwn(own){
     progress: { box: isObj(o("progress").box) ? o("progress").box : {}, days: isObj(o("progress").days) ? o("progress").days : {} },
     duolink: isObj(own.duolink) && typeof own.duolink.user === "string" ? Object.assign({}, own.duolink, { days: isObj(own.duolink.days) ? own.duolink.days : {}, courses: arr(own.duolink.courses) }) : null };
 }
+// Sending a sheet also emails the student that something is waiting (api/_talk.js: sheetReady). The email is the one
+// saved under Getting paid, which may be whoever pays, so the row shows where it goes and lets the tutor stop it.
+function sheetMailRow(s, name){
+  if (!S.mail) return "";
+  const em = String(billOf(s).email || "").trim(), ok = /^[^\s@<>",;]+@[^\s@<>",;]+\.[^\s@<>",;]+$/.test(em), off = s.sheetMail === false;
+  return `<div class="way" id="sheet-mail"><b>An email when you send a sheet</b>${!ok
+    ? `<span class="hint">${name} isn't told by email yet. Add an email and they get a short note whenever you put a sheet on their side.</span>
+      <label class="f">${name}'s email<input type="email" data-bill="email" data-sid="${s.id}" value="${esc(em)}" placeholder="name@example.com" maxlength="200" autocomplete="off" autocapitalize="off"></label>`
+    : off ? `<span class="hint">Off. Nothing is emailed to ${esc(em)} when you send ${name} a sheet.</span>
+      <div class="actions"><button class="btn sm" data-act="sheet-mail" data-id="${s.id}">Email them when I send a sheet</button></div>`
+    : S.mailWait ? `<span class="hint">Waiting. Emails to ${esc(em)} start once you confirm your own email: open the link kewai emailed you.</span>
+      <div class="actions"><button class="btn sm quiet" data-act="sheet-mail" data-id="${s.id}">Stop these emails</button></div>`
+    : `<span class="hint">On. ${esc(em)} gets a short email saying something new is on ${name}'s side, with a button to open it. It never includes the sheet or their link, and goes at most once in ten minutes. This is the email under Getting paid.</span>
+      <div class="actions"><button class="btn sm quiet" data-act="sheet-mail" data-id="${s.id}">Stop these emails</button></div>`}</div>`;
+}
 function portalCard(s, ls){
   try { return portalCardInner(s, ls); }
   catch (e) { return `<div class="card" id="portal"><h2>${esc(s.name || "This student")}'s side</h2><p class="err">Their activity can't be shown right now.</p>
@@ -1980,6 +1995,7 @@ function portalCardInner(s, ls){
     <p class="hint">All of these open the same page. Anyone who has the link or the code can open ${name}'s side, so send them only to ${name}.</p>
     <div class="actions">${sureBtn("portal-make", "portal-make", "", "Replace the link and code", "Yes, the old link stops working")}${sureBtn("portal-off", "portal-off", "", `Turn off ${name}'s side`, "Yes, turn it off")}</div>
     <p class="hint">Replacing stops the old link and code working, on every device.</p>`}
+    ${sheetMailRow(s, name)}
     <p>${sheets.length ? `${on} of ${sheets.length} ${on === 1 ? "is" : "are"} on their side.` : "No sheets yet."} ${on < sheets.length ? `<button class="btn sm" data-act="portal-share-all">Share all ${sheets.length}</button>` : ""}</p>
     <p class="hint">To share one sheet, open it and tick “On their side” at the bottom. Class plans and your notes are never shown.</p>
     <h2 style="margin-top:6px">What ${name} has done</h2>
@@ -2515,6 +2531,8 @@ const ACT = {
     docs[id] = { id, kind: "lesson", extra: true, shared: false, studentId: s.id, date: today(), rawNotes: src.rawNotes || "", review: Object.assign(JSON.parse(JSON.stringify(src.review)), { title: "More practice: " + (src.review.title || "class review") }), check: [], nextIdeas: [], created: Date.now() };
     save(id); ACT.lesson(id); S.revise = "Add six more practice questions of different kinds on this material, and a few new example sentences using the same words."; toast("A copy to work on. Change it, then tick it onto their side.");
   },
+  "sheet-mail"(id){ const s = docs[id]; if (!s || s.kind !== "student" || s.example) return; if (s.sheetMail === false) delete s.sheetMail; else s.sheetMail = false; save(id);
+    toast(s.sheetMail === false ? "No email when you send " + (s.name || "them") + " a sheet." : (s.name || "They") + " will get an email when you send a sheet."); },
   "send-share"(id){ const l = docs[id]; if (!l) return; l.shared = true; save(id); S.sent = l.studentId; toast("Sent. It's on their side now."); },
   "send-msg"(){ const st = S.portal[S.studentId] || {}, P = portal(); if (!P || !st.token) return "norender";
     const t = "I've put something new on your page: " + P.link(st.token, st.slug);
@@ -2608,6 +2626,8 @@ document.addEventListener("click", ev => {
 });
 // A rate or an email typed on Money or Home changes what the rows above it say; they catch up once the field is left.
 document.addEventListener("change", ev => { const t = ev.target; if (t && t.hasAttribute && t.hasAttribute("data-bill") && (S.view === "money" || S.view === "today")) setTimeout(() => { if (!typing() && (S.view === "money" || S.view === "today")) render(); }, 350); });
+// An email typed into "An email when you send a sheet" on a student's page: once they leave the box, the row says where it now goes.
+document.addEventListener("change", ev => { const t = ev.target; if (t && t.closest && t.closest("#sheet-mail") && S.view === "student") setTimeout(() => { if (!typing() && S.view === "student") render(); }, 350); });
 document.addEventListener("focusin", ev => { if (ev.target && ev.target.id === "plink") { try { ev.target.select(); } catch (e) {} } });   // the link is selected ready to copy
 document.addEventListener("change", ev => { if (ev.target.id === "msg-new" && ev.target.value) { ACT["msg-pick"](ev.target.value); render(); return; } if (ev.target.id === "inv-who") { invKeep(); S.inv.who = ev.target.value; S.inv.email = S.inv.name = undefined; render(); return; } if (ev.target.id === "ph") addPhotos([...ev.target.files]); if (ev.target.id === "lk") addLike([...ev.target.files]); if (ev.target.id === "iph") addImportFiles([...ev.target.files]); });
 document.addEventListener("paste", ev => {

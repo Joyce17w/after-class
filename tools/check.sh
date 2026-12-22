@@ -5,7 +5,7 @@
 # contains "stress" or "test", plus SESSION_SECRET, TUTOR_PASSWORD and DEMO_PASSWORD made up for testing.
 # To run a second copy alongside (another checkout), give it its own port and database:
 #   KEWAI_TEST_PORT=4188 KEWAI_TEST_DATABASE_URL=postgres://localhost:5499/other_test sh tools/check.sh
-# Some suites start their own server just below that port (1 to 7 below), so leave those free too.
+# Some suites start their own server just below that port (1 to 8 below), so leave those free too.
 cd "$(dirname "$0")/.." || exit 2
 [ -f tools/.env.test ] || { echo "tools/.env.test is missing; see the top of tools/check.sh"; exit 2; }
 set -a; . tools/.env.test; set +a
@@ -46,6 +46,7 @@ run "Messages, and the Write back page" node tools/tests/talk-test.js
 run "No sheets or plans for a student" node tools/tests/nosheets-test.js
 run "A practice sheet with no class or notes" node tools/tests/practice-test.js
 run "a new version offers a reload"       node tools/tests/fresh-test.js
+run "a student hears of a new sheet"     node tools/tests/tell-test.js
 run "classes: This week, class pages, plans per class" node tools/tests/class-test.js
 run "classes: nothing a tutor could do before is lost" node tools/tests/class-fixes-test.js
 run "Class notes are never lost" node tools/tests/notes-test.js

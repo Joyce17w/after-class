@@ -11,6 +11,8 @@ const { notify } = require("./_push");
 const { demoView, spaceOk, isDemo, setSpace, demoOn, feedKey, db, send, who, acting, live, setStudent, studentOwner, ownRequest, stampOk, ipOf, attempt } = require("./_lib");
 const { SHAPE, LIMIT, KNOWN, mergeProgress } = require("./_shape");
 const talk = require("./_talk");
+// A reply is not held up by an email that follows it (on the host, the request is kept alive until it has gone).
+let waitUntil = (p) => p; try { waitUntil = require("@vercel/functions").waitUntil || waitUntil; } catch (e) {}
 
 module.exports = async (req, res) => {
   if (req.query && req.query.route === "order") return require("./_order")(req, res);      // /api/order arrives here (vercel.json): the plan allows twelve functions
@@ -118,7 +120,7 @@ module.exports = async (req, res) => {
       if (doc === "share" && me.admin) {
         const r = await pool.query("update docs set data = jsonb_set(data, '{shared}', $3::jsonb), updated_at = now() where owner = $4 and id = $1 and data->>'kind' = 'lesson' and data->>'studentId' = $2",
           [String((data && data.id) || ""), id, data && data.shared ? "true" : "false", tutor]);
-        if (r.rowCount && data && data.shared) await notify(pool, "s:" + id, "New from your tutor", "Your review sheet is ready.");
+        if (r.rowCount && data && data.shared) { await notify(pool, "s:" + id, "New from your tutor", "Your review sheet is ready."); waitUntil(talk.sheetReady(pool, tutor, id, false)); }
         return send(res, r.rowCount ? 200 : 404, { ok: !!r.rowCount });
       }
       // Only the named records exist; "constructor" and the like are not record names.
