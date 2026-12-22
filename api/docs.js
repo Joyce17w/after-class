@@ -2,6 +2,9 @@
 // GET: everything.  PUT ?id= {data}: save one.  DELETE ?id=: remove one.
 const { db, send, guard, live, studentIdTaken, claimStudent, ownsStudent } = require("./_lib");
 const { notify } = require("./_push");
+const talk = require("./_talk");
+// The save answers at once; the email goes out after it (on the host, the request is kept alive until it has).
+let waitUntil = (p) => p; try { waitUntil = require("@vercel/functions").waitUntil || waitUntil; } catch (e) {}
 
 module.exports = async (req, res) => {
   const me = guard(req, res); if (!me) return;
@@ -41,7 +44,9 @@ module.exports = async (req, res) => {
         } catch (e) { try { await c.query("rollback"); } catch (e2) {} throw e; } finally { c.release(); }
       }
       // Only this tutor's own student is told: a sheet can't be used to send a notification to someone else's.
-      if (was && data.kind === "lesson" && was.shared !== true && await ownsStudent(pool, me, String(data.studentId))) await notify(pool, "s:" + data.studentId, "New from your tutor", data.extra === true ? "Something new is waiting for you." : "Your review sheet is ready.");
+      if (was && data.kind === "lesson" && was.shared !== true && await ownsStudent(pool, me, String(data.studentId))) {
+        await notify(pool, "s:" + data.studentId, "New from your tutor", data.extra === true ? "Something new is waiting for you." : "Your review sheet is ready.");
+        waitUntil(talk.sheetReady(pool, me, String(data.studentId), data.extra === true)); }
       if (was && data.kind === "student") { const old = (was.replies && typeof was.replies === "object" && was.replies) || {};
         if (Object.keys(data.replies).some((k) => data.replies[k] && data.replies[k].text && data.replies[k].text !== (old[k] && old[k].text))) await notify(pool, "s:" + id, "Your tutor replied", "Open kewai to read it."); }
       return send(res, 200, { ok: true });

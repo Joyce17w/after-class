@@ -39,7 +39,7 @@ module.exports = async (req, res) => {
         if (ppOn) Object.assign(out, await paypal.paid(pool, me).catch(() => ({})));
         return send(res, 200, { paid: out }); }
       if (req.query && req.query.received) return send(res, 200, ppOn ? await paypal.received(pool, me).catch(() => ({ received: [] })) : { received: [] });
-      return send(res, 200, { on: ready, mercury: bank, paypal: ppOn }); }
+      return send(res, 200, { on: ready, mercury: bank, paypal: ppOn, unverified: ready && !(await verified(pool, me)) }); }
     if (req.method !== "POST") return send(res, 405, { error: "method" });
     if (!ready && !bank && !ppOn) return send(res, 503, { error: "not_set_up" });
     // A tutor with a new account sends no payment emails until they have confirmed their own email address.

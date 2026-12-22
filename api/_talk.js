@@ -12,10 +12,10 @@
 // Nothing here can change who an email goes to: it is always the email saved for that student.
 // One thread per student, the newest 300 messages. A key opens one thread only and can do nothing else.
 const crypto = require("crypto");
-const { db, send, guard, live, isDemo, ownRequest, ipOf, attempt, tutorOfStudent, verified } = require("./_lib");
+const { db, send, guard, live, isDemo, ownRequest, ipOf, attempt, tutorOfStudent, verified, giveSlug } = require("./_lib");
 const { notify } = require("./_push");
 
-const OWNER = "talk", KEEP = 300, MAX = 4000, THEIRS_A_DAY = 40, MINE_A_DAY = 60;
+const OWNER = "talk", KEEP = 300, MAX = 4000, THEIRS_A_DAY = 40, MINE_A_DAY = 60, SHEET_GAP = 10 * 60000, SHEETS_A_DAY = 6;
 const EMAIL = /^[^\s@<>",;]+@[^\s@<>",;]+\.[^\s@<>",;]+$/;
 const base = () => String(process.env.PUBLIC_URL || "https://kewai.app").replace(/\/+$/, "");
 // Local testing only: MAIL_FAKE=1 pretends every email went, and is ignored on Vercel.
@@ -176,6 +176,32 @@ async function fromThem(pool, sid, s, st, text, owner) {
   return { item };
 }
 
+// A sheet was put on a student's side: one short email to the email saved for them, saying only that something is waiting.
+// It never carries what the sheet says, and never the private link: the button opens their address, where a device that
+// has been in before goes straight through and any other asks for their code.
+// Not sent when the tutor has switched it off for this student, when the student has no page to open or no email, in the
+// demo, or within ten minutes of the last one (five sheets shared together are one email, not five). Never throws.
+async function sheetReady(pool, me, sid, extra) {
+  try {
+    if (pool.demo || !mailOn()) return false;
+    const s = await student(pool, sid, me); if (!s || s.sheetMail === false) return false;
+    const to = emailOf(s); if (!to) return false;
+    const link = (await pool.query("select slug from student_links where student_id = $1 and owner = $2", [sid, me])).rows[0]; if (!link) return false;
+    if (!(await verified(pool, me))) return false;
+    // Whoever gets here first in ten minutes sends; the rest find the time already taken.
+    const now = Date.now(), won = await pool.query("insert into docs (owner, id, data) values ('talklog', $1, $2) on conflict (owner, id) do update set data = excluded.data, updated_at = now() where coalesce((docs.data->>'at')::bigint, 0) < $3 returning 1",
+      [sid + "|sheetmail", JSON.stringify({ at: now }), now - SHEET_GAP]);
+    if (!won.rowCount || !(await counted(pool, sid, "sheet", SHEETS_A_DAY))) return false;
+    const st = await settings(pool, me), who = tutorName(st), first = line(s.name, 60).split(" ")[0], whose = first ? first + "'s" : "your", reply = String(st.replyTo || "").trim();
+    const url = base() + "/" + (link.slug || await giveSlug(pool, sid, me));
+    const text = who + (extra ? " put something new on " : " put a new review sheet on ") + whose + " kewai page.";
+    const code = "If it asks for a code, it is the one " + who + " gave you.";
+    const foot = "Sent by " + who + " with kewai, because something was shared with " + (first || "you") + ". " + (EMAIL.test(reply) ? "Reply to this email to reach " + who + ", or to ask for these to stop." : "To stop these emails, ask " + who + ".");
+    return await email(to, who + " via kewai", reply, "New from " + who + (first ? " for " + first : ""), text + "\n\nOpen it: " + url + "\n\n" + code + "\n\n--\n" + foot,
+      wrap(para(text) + button(url, "Open " + whose + " page") + para(code), foot), "sheet-" + sid + "-" + now);
+  } catch (e) { return false; }
+}
+module.exports.sheetReady = sheetReady;
 module.exports.linkFor = linkFor;
 module.exports.fromThem = fromThem;
 module.exports.items = async (pool, sid) => view((await thread(pool, sid) || {}).items);
