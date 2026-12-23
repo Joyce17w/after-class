@@ -8,7 +8,7 @@
 <title>Privacy, kewai 课外</title>
 <link rel="stylesheet" href="/ui.css">
 <style>
-:root{--paper:var(--bg);--ink:var(--ink);--mut:var(--muted);--line:var(--line);--red:var(--accent-ink)}
+:root{--paper:var(--bg);--mut:var(--muted);--red:var(--accent-ink)}
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%;touch-action:manipulation}
 body{margin:0;background:var(--paper);color:var(--ink);font:17px/1.6 var(--ui)}
@@ -29,7 +29,7 @@ th{font-weight:600;white-space:nowrap}
 <main>
 <p class="top"><a href="./">kewai 课外</a></p>
 <h1>Privacy</h1>
-<p class="sub">What kewai keeps, why, and who can see it. Last updated 7 December 2026.</p>
+<p class="sub">What kewai keeps, why, and who can see it. Last updated 23 December 2026.</p>
 
 <p>kewai is a study tool for Mandarin lessons. It keeps tutors and students in touch between classes. After each class the tutor writes a review sheet; each student has a private page with those sheets, practice built from them, and a place to add their own vocabulary. There are no ads, no tracking, and nothing is sold or shared for marketing.</p>
 
@@ -40,9 +40,10 @@ th{font-weight:600;white-space:nowrap}
 <tr><th>Class times</th><td>When each student's classes are, whether they are online or in person, and the meeting link or place. A student sees only their own.</td></tr>
 <tr><th>Getting paid</th><td>If the tutor uses it: how a student pays, the rate, an email address for invoices, and which classes have been charged. Only the tutor sees these. The page sends no invoices and takes no payment itself; the tutor does that herself.</td></tr>
 <tr><th>What a student adds</th><td>Their own word list, which words they have practised and how well they know them, notes they choose to send the tutor, and, if they use them, a Duolingo username and check-ins (a screenshot is optional).</td></tr>
+<tr><th>Asking about classes</th><td>Only if a tutor has opened a public page with a form for a trial class: what a person types into that form. That is their name, an email address so the tutor can answer, who the classes are for, roughly how much Chinese they know, and anything they choose to add. Only that tutor sees it.</td></tr>
 <tr><th>Signing in</th><td>A cookie that keeps the page signed in on that device. It is used for nothing else.</td></tr>
 </table>
-<p>No email address, phone number, password, payment detail, location, contact list or advertising identifier is collected from students. A student's page opens with a private link or a short code the tutor gives them.</p>
+<p>No email address, phone number, password, payment detail, location, contact list or advertising identifier is collected from students. A student's page opens with a private link or a short code the tutor gives them. The one place a person types in their own email address is a tutor's trial-class form, described above.</p>
 
 <h2>Who can see it</h2>
 <ul>
@@ -59,7 +60,7 @@ th{font-weight:600;white-space:nowrap}
 <tr><th>Neon</th><td>Stores the database.</td></tr>
 <tr><th>Anthropic</th><td>When the tutor drafts a sheet or plan, her class notes are sent to Anthropic's language model to produce a draft she then edits. When a student imports a word list with missing pinyin or meanings, the words on that list are sent to be completed. Nothing else about the student is sent.</td></tr>
 <tr><th>Duolingo</th><td>Only if a student connects it: their Duolingo username is used to look up their public streak and points.</td></tr>
-<tr><th>coss.com</th><td>Only when the tutor emails a payment request or a message: the student's email address, first name, and what the email says (for a payment request, the class date and the amount) are sent to coss.com, an email delivery service, to deliver that one message. When the student writes back on the page the email links to, the tutor gets an email with what they wrote.</td></tr>
+<tr><th>coss.com</th><td>Only when the tutor emails a payment request or a message: the student's email address, first name, and what the email says (for a payment request, the class date and the amount) are sent to coss.com, an email delivery service, to deliver that one message. When the student writes back on the page the email links to, the tutor gets an email with what they wrote. When someone fills in a tutor's trial-class form, the tutor gets an email with what they typed. kewai sends no email to the person who filled it in.</td></tr>
 <tr><th>PayPal</th><td>Only if the tutor sends a student a payment request through her PayPal account: the student's name and email address, the class date and the amount are sent to PayPal, which writes the request and emails it. The payment itself happens in PayPal; kewai never sees card or bank details.</td></tr>
 <tr><th>Mercury</th><td>Only if the tutor invoices a student through their Mercury account: the student's name and email address, the class date and the amount are sent to Mercury, a banking service, which writes the invoice and emails it.</td></tr>
 <tr><th>Microsoft Azure</th><td>When someone taps a listen button, the Chinese word or sentence being read (and its pinyin) is sent to Microsoft's speech service to make the recording, which kewai then keeps so the same line is not sent again. Nothing about who tapped it is sent.</td></tr>
@@ -70,6 +71,7 @@ th{font-weight:600;white-space:nowrap}
 
 <h2>How long it is kept</h2>
 <p>For as long as the student is taking classes. When the tutor removes a student, their page, word list, practice record, notes, check-ins and messages are deleted with them, and the link to write back stops working.</p>
+<p>What someone typed into a trial-class form is kept until the tutor adds them as a student or removes the request. To have it removed sooner, write to the tutor whose page it was.</p>
 
 <h2>Your choices</h2>
 <ul>
@@ -79,7 +81,7 @@ th{font-weight:600;white-space:nowrap}
 </ul>
 
 <h2>Children</h2>
-<p>Some students are under 18. A student's page is set up by the tutor, not by the student, and asks for no personal details. If a student is under 13, the tutor sets up their page only with a parent or guardian's agreement, and a parent can ask for it to be removed at any time.</p>
+<p>Some students are under 18. A student's page is set up by the tutor, not by the student, and asks for no personal details. If a student is under 13, the tutor sets up their page only with a parent or guardian's agreement, and a parent can ask for it to be removed at any time. A trial-class form is for adults: when the classes are for a child, a parent or guardian fills it in.</p>
 
 <h2>Questions</h2>
 <p>Ask the tutor who gave you your link, in class or by whatever way you usually reach her.</p>

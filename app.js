@@ -213,6 +213,7 @@ async function load(){
     get("api/bill").then(b => { if (b && (b.on || b.mercury || b.paypal)) { S.mail = !!b.on; S.mailWait = !!b.unverified; S.merc = !!b.mercury; S.pp = !!b.paypal; renderSoon(); recvLoad(); }
       if (b && (b.mercury || b.paypal)) get("api/bill?paid=1").then(p => { if (p && p.paid) { S.bankPaid = p.paid; renderSoon(); } }); });
     get("api/pay").then(p => { if (p && p.on) { S.card = true; S.paid = p.paid || {}; renderSoon(); } });
+    get("api/trial").then(p => { if (p) { S.page = { slug: String(p.slug || ""), can: !!p.can, demo: p.why === "demo" }; renderSoon(); } });
     loadTalk();
     Promise.all([get("api/invite?student=_all"), get("api/calendar?link=1")]).then(([a, c]) => { if (a && a.notes) S.inbox = a.notes; if (c && c.k) S.calKey = c.k; renderSoon(); });
   }
@@ -1792,6 +1793,8 @@ function viewToday(){
     needs.unshift(`<div class="need"><span><b>Unfinished notes${who ? " for " + esc(who) : ""}</b>${when ? ", " + esc(when) : ""}<br><span class="hint">${esc(draftLine(x))}</span></span><span class="acts"><button class="btn sm primary" data-act="draft-open" data-id="${esc(x.key)}">Continue</button><button class="btn sm quiet" data-act="draft-del" data-id="${esc(x.key)}">Discard</button></span></div>`); });
   ss.forEach(s => { const t = (S.threads || {})[s.id]; if (!talkUnread(s.id)) return; const last = t.last && t.last.by === "them" ? String(t.last.text || "") : "";
     needs.unshift(`<div class="need"><span><b>${esc(s.name)} wrote back</b>${last ? ": " + esc(cut(last.replace(/\s+/g, " "), 90)) : ""}</span><span class="acts"><button class="btn sm primary" data-act="talk-go" data-id="${s.id}">Read</button></span></div>`); });
+  leads().slice().reverse().forEach(d => { const note = String(d.note || "").replace(/\s+/g, " ");
+    needs.unshift(`<div class="need"><span><b>${esc(String(d.name || "Someone"))} asked about classes</b>${note ? ": " + esc(cut(note, 90)) : ""}<br><span class="hint">From your page for new students${leadWhen(d) ? ", " + esc(leadWhen(d)) : ""}.</span></span><span class="acts"><button class="btn sm primary" data-act="lead-go">See</button></span></div>`); });
   ss.filter(balanceLow).forEach(s => { const a = s.topAsk; if (isObj(a) && a.n === topupsOf(s).length) return;
     needs.push(`<div class="need"><span><b>${esc(s.name)} ${esc(balanceOf(s) < 0 ? balanceWord(s) : "has " + balanceWord(s))}</b><br><span class="hint">${balanceOf(s) < 0 ? "The last class went over what was paid ahead." : "Not enough for the next class."}</span></span><span class="acts"><button class="btn sm primary" data-act="topup-ask" data-id="${s.id}">Ask for a top-up</button><button class="btn sm quiet" data-act="topup-go" data-id="${s.id}">Add money</button></span></div>`); });
   ss.map(s => ({ s, gap: quietGap(s) })).filter(x => x.gap).sort((a, b) => b.gap - a.gap).forEach(({ s, gap }) =>
@@ -1866,9 +1869,43 @@ function sendCard(s, ls){
       <p class="hint">Starts a copy of that sheet for you to change. Nothing is sent until you tick it onto their side.</p>` : ""}
     ${unsent.length ? `<h2 style="margin-top:8px">Not on their side yet</h2><div class="needs">${unsent.map(l => `<div class="need"><span><b>${esc(bare(l.review.title) || "Class review")}</b>, ${esc(fmtDate(l.date))}</span><span class="acts"><button class="btn sm" data-act="lesson" data-id="${l.id}">Open</button><button class="btn sm" data-act="send-share" data-id="${l.id}">Send</button></span></div>`).join("")}</div>` : ""}</div>`;
 }
+/* ---------- finding students: the tutor's public page, and the people who asked for a trial class on it ---------- */
+// A request is kept among the tutor's own records (kind "lead"), written there by the page. Here it is only read,
+// turned into a student, or removed.
+const leads = () => Object.values(docs).filter(d => d.kind === "lead").sort((a, b) => (Number(b.at) || 0) - (Number(a.at) || 0));
+const pageUrl = () => (S.page && S.page.slug ? location.origin + "/t/" + S.page.slug : "");
+const pageOpen = () => settings().pageOn === true && !!pageUrl();
+const LEAD_WHO = { child: "For their child", other: "For someone else" };
+const LEAD_LEVEL = { new: "New to Chinese", some: "Knows a little", home: "Speaks it at home, wants to read and write" };
+const LEAD_HOW = { online: "Online", person: "In person", either: "Online or in person" };
+const leadFacts = d => [own(LEAD_WHO, d.who) ? LEAD_WHO[d.who] + (d.learner ? ": " + d.learner : "") : "", own(LEAD_LEVEL, d.level) ? LEAD_LEVEL[d.level] : "", own(LEAD_HOW, d.how) ? LEAD_HOW[d.how] : ""].filter(Boolean);
+const leadWhen = d => { const n = Math.floor((Date.now() - (Number(d.at) || 0)) / 864e5); return Number(d.at) ? agoWords(Math.max(0, n)) : ""; };
+function leadCard(){
+  const ls = leads(); if (!ls.length) return "";
+  return `<div class="card" id="leads"><h2>Asking about classes</h2><p class="hint">From your page for new students. kewai has not written to them: answer by email, then add them once they book.</p><div class="needs">${ls.map(d => {
+    const name = String(d.name || "Someone"), email = String(d.email || ""), facts = leadFacts(d), note = String(d.note || "");
+    return `<div class="need"><span><b>${esc(name)}</b>${leadWhen(d) ? `<span class="hint">, ${esc(leadWhen(d))}</span>` : ""}${facts.length ? `<br><span class="hint">${esc(facts.join(" · "))}</span>` : ""}${note ? `<br>${esc(note)}` : ""}${email ? `<br><span class="hint">${esc(email)}</span>` : ""}</span>
+      <span class="acts">${email ? `<a class="btn sm primary" href="mailto:${esc(encodeURIComponent(email).replace(/%40/g, "@"))}?subject=${encodeURIComponent("Your trial class")}">Email them</a>` : ""}<button class="btn sm" data-act="lead-add" data-id="${esc(d.id)}">Add as a student</button><button class="btn sm quiet" data-act="lead-drop" data-id="${esc(d.id)}">Remove</button></span></div>`; }).join("")}</div></div>`;
+}
+// Settings, Finding students: opening the page, what it says, and its address.
+function pageBody(){
+  const pg = S.page, st = settings(); if (!portal() || !pg || pg.demo) return "";
+  const what = "A page anyone can open, with a short form to ask you for a trial class. Requests show on Home and under Students.";
+  if (!pg.can) return setRow("Your page for new students", what + " To open one, confirm your own email first: use the link kewai emailed you.", "");
+  if (!pageOpen()) return setRow("Your page for new students", what + " Only you are told, and kewai emails nobody else.",
+    `<div class="actions"><button class="btn primary" data-act="page-on"${S.pageBusy ? " disabled" : ""}>${S.pageBusy ? "Opening…" : pg.slug ? "Open my page again" : "Open my page"}</button></div>`);
+  const url = pageUrl();
+  return setRow("Your page for new students", "Open. Put this link wherever people find you: a profile, a message, a flyer.",
+      `<input id="page-url" readonly aria-label="Your page's link" value="${esc(url)}"><div class="actions"><button class="btn" data-act="page-copy">Copy the link</button><a class="btn quiet" href="${esc(url)}" target="_blank" rel="noopener">See it</a><button class="btn quiet" data-act="page-off">Close the page</button></div>`)
+    + setRow("What it says", `The heading is ${st.brand ? "“" + esc(st.brand) + "”, your line above the title" : st.tutorName ? "“Mandarin with " + esc(st.tutorName) + "”" : "“Mandarin classes”"}. Change it under Sheets and drafts. Anyone with the link can read this, so leave out anything private.`,
+      `<label class="f">About you and your classes<textarea id="st-pageIntro" data-set="pageIntro" rows="5" maxlength="1200" placeholder="Who you teach, how a class with you goes, and what students leave with.">${esc(st.pageIntro || "")}</textarea></label>
+       <label class="f">Good to know<textarea id="st-pageMore" data-set="pageMore" rows="3" maxlength="600" placeholder="What a class costs, where and when you teach, how the first class works.">${esc(st.pageMore || "")}</textarea></label>`)
+    + setRow("Its address", "Changing it stops the old link working.", `<div class="actions"><input id="page-slug" aria-label="Your page's address" value="${esc(pg.slug)}" maxlength="30" autocomplete="off" autocapitalize="off" spellcheck="false" style="flex:1;min-width:160px;width:auto"><button class="btn" data-act="page-slug">Change</button></div><p class="hint">${esc(location.host)}/t/ and then this. Small letters, numbers and dashes.</p>`);
+}
 function viewStudents(){
   const ss = students();
-  return `<div class="page"><div class="ph"><div class="grow"><h1>Students</h1></div><button class="btn" data-act="nav" data-id="import">${ico("import")}Import a list</button><button class="btn sm quiet show-m" data-act="nav" data-id="style" aria-label="Settings" title="Settings">${ico("gear")}</button></div>
+  return `<div class="page"><div class="ph"><div class="grow"><h1>Students</h1></div>${S.page && !S.page.demo && portal() ? `<button class="btn quiet" data-act="page-go">${pageOpen() ? "Your public page" : "Find new students"}</button>` : ""}<button class="btn" data-act="nav" data-id="import">${ico("import")}Import a list</button><button class="btn sm quiet show-m" data-act="nav" data-id="style" aria-label="Settings" title="Settings">${ico("gear")}</button></div>
+    ${leadCard()}
     <div class="card"><div class="actions"><input id="qa-name" style="flex:1;min-width:220px;width:auto" placeholder="A name, or a line about them" aria-label="New student"${S.adding ? " disabled" : ""}>
       <button class="btn primary" data-act="quick-add"${S.adding ? " disabled" : ""}>${S.adding ? "Adding…" : "Add student"}</button></div>
       <p class="hint">A name is enough, or add what you know: Tom, 12, speaks Cantonese at home, traditional, loves basketball. Leave the level out and it's set from their first class.</p></div>
@@ -1933,7 +1970,8 @@ const portal = () => (window.kehouLocal && window.kehouLocal.portal && window.ke
 function portalLoad(sid){
   const P = portal(); if (!P) return;
   S.portal[sid] = Object.assign(S.portal[sid] || {}, { loading: true, err: "" });
-  P.get(sid).then(r => { S.portal[sid] = { token: r.token, code: r.code, slug: r.slug, own: tidyOwn(r.own) }; }, () => { S.portal[sid] = { err: "Couldn't load this just now." }; }).then(() => { if (S.view === "student" && S.studentId === sid) renderSoon(); });
+  // A student added a moment ago may not be saved yet: their save goes first, or the server knows nobody by that id.
+  settle(sid).then(() => P.get(sid)).then(r => { S.portal[sid] = { token: r.token, code: r.code, slug: r.slug, own: tidyOwn(r.own) }; }, () => { S.portal[sid] = { err: "Couldn't load this just now." }; }).then(() => { if (S.view === "student" && S.studentId === sid) renderSoon(); });
 }
 // Whatever a student's records contain, this card must still draw, and the controls for their link must stay reachable.
 const isObj = x => !!x && typeof x === "object" && !Array.isArray(x);
@@ -2111,6 +2149,7 @@ function viewStyle(){
       + setRow("PayPal", "For students who pay by PayPal: your PayPal.me name, so requests carry a ready-made link.", `<input id="st-paypal" data-set="paypal" aria-label="Your PayPal.me name" value="${esc(st.paypal || "")}" placeholder="paypal.me/yourname" maxlength="60" autocomplete="off">${st.paypal && !paypalName() ? `<p class="err">That should look like paypal.me/yourname</p>` : ""}`)
       + (S.mail ? setRow("Your email", "So a student's reply to a payment request reaches you.", `<input id="st-replyTo" data-set="replyTo" type="email" aria-label="Your email" value="${esc(st.replyTo || "")}" placeholder="you@example.com" maxlength="200" autocomplete="off">`) : "")
       + setRow("What invoices say", "Each student's rate, and how they pay, are set on Money or on that student's page.", `<div class="row"><label class="f">What the charge is for<input id="st-billWhat" data-set="billWhat" value="${esc(st.billWhat || "")}" placeholder="Mandarin class" maxlength="80"></label><label class="f">Currency symbol, if not $<input id="st-cur" data-set="cur" value="${esc(st.cur || "")}" placeholder="$" maxlength="4"></label></div>`)],
+    ["page", "Finding students", "students", 95, pageBody()],
     ["look", "Appearance", "look", 285, window.kewaiAccent ?
       setRow("Colour", window.kewaiNative ? "The logo and your widgets follow it. Students pick their own." : "The logo and the home-screen icon follow it. Students pick their own.", `<div class="actions">${kewaiAccent.list.map(a => `<button class="asw" data-act="app-accent" data-id="${a[0]}" aria-pressed="${kewaiAccent.get() === a[0]}" aria-label="${a[1]}" title="${a[1]}" style="--c:${a[2]}"></button>`).join("")}</div>`)
       + setRow("Light or dark", "", picks("app-theme", [["auto", "Match my device"], ["light", "Light"], ["dark", "Dark"]], v => kewaiAccent.theme() === v)) : ""],
@@ -2241,6 +2280,33 @@ const ACT = {
   "del-file"(i){ S.imp.files.splice(+i, 1); },
   ifor(id){ S.imp.forId = id || null; },
   "quick-add"(){ addStudent(); return "norender"; },
+  "lead-go"(){ ACT.nav("students"); window.scrollTo(0, 0); },
+  "page-go"(){ ACT.nav("style"); S.setOpen = "page"; window.scrollTo(0, 0); },
+  // The person who asked becomes a student: their answers start the notes about them, and their email is the one kewai
+  // holds for them (under Getting paid), so it is in plain sight on their page before anything is sent to it.
+  "lead-add"(id){ const d = docs[id]; if (!d || d.kind !== "lead") return;
+    const asker = String(d.name || "").trim(), other = own(LEAD_WHO, d.who), name = ((other && String(d.learner || "").trim()) || asker || "New student").slice(0, 60);
+    const about = ["Asked for a trial class" + (other && asker && asker !== name ? " (" + asker + " asked for them)" : "") + ".", own(LEAD_LEVEL, d.level) ? LEAD_LEVEL[d.level] + "." : "", own(LEAD_HOW, d.how) ? "Wants classes " + LEAD_HOW[d.how].toLowerCase() + "." : "", d.note ? "They wrote: “" + scrub(d.note) + "”" : ""].filter(Boolean).join(" ");
+    const st = makeStudent(name, d.level === "new" ? "hsk1" : "", "simplified", about, { unsetOk: true });
+    if (d.email) { st.bill = Object.assign({}, billOf(st), { email: String(d.email) }); save(st.id); }
+    remove(id); dropExample(); S.studentId = st.id; S.justAdded = st.id; S.view = "student"; window.scrollTo(0, 0);
+    toast(name + " is now a student. Give them a class time next."); },
+  "lead-drop"(id){ const d = docs[id]; if (!d || d.kind !== "lead") return; remove(id); render();
+    toastUndo("Removed " + String(d.name || "the request") + ".", () => { docs[id] = d; save(id); render(); }); return "norender"; },
+  "page-on"(){ if (S.pageBusy) return "norender"; S.pageBusy = true;
+    const done = t => { S.pageBusy = false; if (t) toast(t); render(); };
+    net("api/trial", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).then(r => r.json().catch(() => ({})).then(j => {
+      if (!r.ok || !j.slug) return done(j.error === "unverified" ? "Confirm your own email first: use the link kewai emailed you." : "Couldn't open your page. Try again in a minute.");
+      S.page = Object.assign({}, S.page, { slug: String(j.slug) }); settings().pageOn = true; save("settings"); done("Your page is open."); }), () => done("Couldn't open your page. Check your connection.")); },
+  "page-off"(){ settings().pageOn = false; save("settings"); toast("Your page is closed. The link shows nothing until you open it again."); },
+  "page-copy"(){ const t = pageUrl();
+    (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => toast("Link copied."), () => { const el = $("#page-url"); if (el) { el.focus(); el.select(); } toast("Select the link and copy it."); }); return "norender"; },
+  "page-slug"(){ const el = $("#page-slug"), want = String((el && el.value) || "").trim().toLowerCase();
+    if (!S.page || want === S.page.slug) return "norender";
+    if (!/^[a-z0-9][a-z0-9-]{1,29}$/.test(want)) { toast("Use 2 to 30 small letters, numbers or dashes, starting with a letter or number."); return "norender"; }
+    net("api/trial", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ slug: want }) }).then(r => r.json().catch(() => ({})).then(j => {
+      if (r.ok && j.slug) { S.page = Object.assign({}, S.page, { slug: String(j.slug) }); toast("Your page is now at " + location.host + "/t/" + j.slug + ". The old link has stopped working."); return render(); }
+      toast(r.status === 409 ? "Someone else has that address. Try another." : r.status === 400 ? "That address can't be used. Try another." : "Couldn't change it. Try again in a minute."); }), () => toast("Couldn't change it. Check your connection.")); return "norender"; },
   prep(id){ prep(id); return "norender"; },
   practice(id){ practice(id); return "norender"; },
   "practice-for"(id){ const s = docs[id]; if (!s || s.kind !== "student") return; S.practiceFrom = S.view === "student" ? "student" : S.view === "new" ? "new" : S.view === "today" ? "today" : "pick";

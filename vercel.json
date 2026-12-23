@@ -21,6 +21,10 @@
       "destination": "/api/student?route=talk"
     },
     {
+      "source": "/api/trial",
+      "destination": "/api/student?route=trial"
+    },
+    {
       "source": "/api/ai/sheets",
       "destination": "/api/student?route=ai&p=sheets"
     },
@@ -91,6 +95,10 @@
     {
       "source": "/paid",
       "destination": "/paid.html"
+    },
+    {
+      "source": "/t/:slug([a-z0-9][a-z0-9-]+)",
+      "destination": "/t.html"
     },
     {
       "source": "/m",

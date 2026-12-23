@@ -231,6 +231,8 @@ module.exports = async (req, res) => {
         // kept drafts, AI answers running, the AI cost of each month, and the daily AI counters
         await c.query("delete from docs where (owner in ('job', 'aicall') and split_part(id, '|', 1) = $1) or (owner = 'usage' and split_part(id, '|', 2) = $1) or (owner = 'sys' and id = any($2))",
           [me, ["drafts:", "tidy:", "order:"].map((k) => k + me)]);
+        // their public page's address, and the note of when they were last told of a request from it
+        await c.query("delete from docs where (owner = 'tpage' and data->>'owner' = $1) or (owner = 'talklog' and id = $2)", [me, me + "|lead"]);
         await c.query("delete from login_fails where kind = 'verify' and ip = $1", [me]);
         await c.query("delete from push_tokens where who = $1", [me]);
         await c.query("delete from tutors where id = $1", [me]);

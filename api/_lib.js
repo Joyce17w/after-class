@@ -288,4 +288,4 @@ function guard(req, res) {
 // The key in a student's calendar address. It is made from their link, so replacing the link retires the address too.
 const feedKey = (token) => crypto.createHmac("sha256", secret()).update("student-feed:" + token).digest("base64url").slice(0, 32);
 
-module.exports = { OWNER_OF_1, tutorOfStudent, okTutorId, ownsStudent, studentIdTaken, claimStudent, limited, verified, stampOf, demoView, spaceOk, isDemo, setSpace, demoOn, feedKey, live, round, nextRound, stampOk, ipOf, attempt, currentStudent, okSlug, giveSlug, acting, newCode, db, who, setCookie, whichStudent, setStudent, studentOwner, send, same, guard, ownRequest, isSetUp };
+module.exports = { OWNER_OF_1, tutorOfStudent, okTutorId, ownsStudent, studentIdTaken, claimStudent, limited, verified, stampOf, demoView, spaceOk, isDemo, setSpace, demoOn, feedKey, live, round, nextRound, stampOk, ipOf, attempt, currentStudent, okSlug, slugOf, giveSlug, acting, newCode, db, who, setCookie, whichStudent, setStudent, studentOwner, send, same, guard, ownRequest, isSetUp };
