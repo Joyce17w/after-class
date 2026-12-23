@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en" data-light>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#FBF7EE">
+<link rel="icon" href="/icons/icon-192.png?v=4">
+<title>Mandarin classes, kewai 课外</title>
+<link rel="stylesheet" href="/ui.css">
+<style>
+:root{--paper:var(--bg);--mut:var(--muted);--card:var(--raised);--red:var(--accent-ink)}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--paper);color:var(--ink);font:17px/1.55 var(--ui)}
+main{max-width:36rem;margin:0 auto;padding:40px 18px 60px}
+h1{font-size:30px;line-height:1.15;margin:0 0 14px;font-weight:600}
+h2{font-size:20px;line-height:1.25;margin:34px 0 6px;font-weight:600}
+p{margin:0 0 12px}
+a{color:inherit;text-underline-offset:3px}
+.top{font-size:15px;color:var(--mut);margin-bottom:22px}
+.hint{color:var(--mut);font-size:15px}
+#intro p,#more p{white-space:pre-wrap;overflow-wrap:anywhere}
+#more{margin-top:18px;padding:14px 16px;border:1px solid var(--line);border-radius:12px;background:var(--card)}
+#more p:last-child{margin-bottom:0}
+#more b{display:block;font-size:15px;margin-bottom:4px}
+label{display:block;margin:16px 0 0;font-weight:600;font-size:15px}
+input,select,textarea{display:block;width:100%;margin-top:6px;padding:11px 13px;border:1px solid var(--line);border-radius:12px;background:var(--card);font:inherit;font-weight:400;color:inherit}
+textarea{min-height:110px;resize:vertical}
+input:focus,select:focus,textarea:focus{outline:2px solid var(--ink);outline-offset:1px}
+button{margin-top:20px;padding:12px 22px;border:0;border-radius:12px;background:var(--ink);color:var(--paper);font:inherit;font-weight:600;cursor:pointer}
+button:disabled{opacity:.55;cursor:default}
+.err{color:var(--red)}
+/* A box for programs that fill in every field: kept off the screen and out of the tab order. */
+.site{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<p class="top">kewai 课外</p>
+<section id="load"><p class="hint">Opening…</p></section>
+<section id="gone" hidden><h1>There's no page here</h1><p>The address may have been copied only in part, or the tutor may have closed their page. Ask them for the link again.</p></section>
+<section id="fail" hidden><h1>Something went wrong</h1><p>Please try again in a minute.</p></section>
+<section id="page" hidden>
+  <h1 id="title"></h1>
+  <div id="intro"></div>
+  <div id="more" hidden></div>
+  <h2>Ask for a trial class</h2>
+  <p class="hint" id="sub"></p>
+  <form id="form" novalidate>
+    <label for="name">Your name<input id="name" maxlength="60" autocomplete="name" required></label>
+    <label for="email">Your email<input id="email" type="email" maxlength="200" autocomplete="email" inputmode="email" required></label>
+    <label for="who">Who is learning?<select id="who"><option value="me">I am</option><option value="child">My child</option><option value="other">Someone else</option></select></label>
+    <label for="learner" id="learner-row" hidden>Their name, if you like<input id="learner" maxlength="60" autocomplete="off"></label>
+    <label for="level">How much Chinese so far?<select id="level"><option value="new">None yet</option><option value="some">A little</option><option value="home">Speaks it at home, wants to read and write</option><option value="unsure" selected>Not sure</option></select></label>
+    <label for="how">Online or in person?<select id="how"><option value="either">Either</option><option value="online">Online</option><option value="person">In person</option></select></label>
+    <label for="note">Anything else<textarea id="note" maxlength="800" placeholder="What you'd like to learn, and the days and times that suit you."></textarea></label>
+    <div class="site" aria-hidden="true"><label for="site">Leave this empty<input id="site" tabindex="-1" autocomplete="off"></label></div>
+    <button type="submit" id="go">Ask for a trial class</button>
+    <p class="hint" id="note2" role="status"></p>
+    <p class="hint" id="small"></p>
+    <p class="hint">If the classes are for a child, a parent or guardian should fill this in.</p>
+  </form>
+</section>
+<section id="done" hidden><h1>Sent</h1><p id="done-line"></p><p class="hint">Nothing else is needed from you. You can close this page.</p></section>
+</main>
+<script src="/t.js"></script>
+</body>
+</html>
