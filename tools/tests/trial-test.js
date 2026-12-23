@@ -196,6 +196,6 @@ const sweep = () => { psql("delete from docs where owner = 'tpage' and (data->>'
   sweep();
   if (was) await put("settings", was); else await ctx.request.delete(B + "/api/docs?id=settings", { data: {}, headers: H });
   await br.close(); srv.kill();
-  console.log(`trial ${pass}/${pass + fail}`);
+  console.log(`A page for new students: ${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
 })().catch((e) => { console.error(e); try { sweep(); } catch (x) {} srv.kill(); process.exit(1); });
