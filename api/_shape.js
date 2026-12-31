@@ -34,11 +34,4 @@ function mergeProgress(old, now) {
   Object.keys(now.days).forEach((k) => { days[k] = Math.max(days[k] || 0, now.days[k]); });
   return SHAPE.progress({ box, days });
 }
-// What the tutor marked on a sheet as missed in class: a word ("w:咖啡") or a sentence ("s:我要一杯咖啡。"), and when it was marked.
-// A student's page puts these at the front of practice (student.js: applyMissed).
-function missedOf(v) {
-  const out = {}; if (!v || typeof v !== "object" || Array.isArray(v)) return out;
-  Object.keys(v).slice(0, 60).forEach((k) => { const t = Math.round(Number(v[k])); if (k.length > 2 && k.length <= 120 && (k.slice(0, 2) === "w:" || k.slice(0, 2) === "s:") && Number.isFinite(t) && t > 0) out[k] = Math.min(t, 1e14); });
-  return out;
-}
-module.exports = { SHAPE, LIMIT, KNOWN, mergeProgress, missedOf };
+module.exports = { SHAPE, LIMIT, KNOWN, mergeProgress };

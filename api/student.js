@@ -9,7 +9,7 @@
 const { seedDemo, demoCode } = require("./_demo");
 const { notify } = require("./_push");
 const { demoView, spaceOk, isDemo, setSpace, demoOn, feedKey, db, send, who, acting, live, setStudent, studentOwner, ownRequest, stampOk, ipOf, attempt } = require("./_lib");
-const { SHAPE, LIMIT, KNOWN, mergeProgress, missedOf } = require("./_shape");
+const { SHAPE, LIMIT, KNOWN, mergeProgress } = require("./_shape");
 const talk = require("./_talk");
 // A reply is not held up by an email that follows it (on the host, the request is kept alive until it has gone).
 let waitUntil = (p) => p; try { waitUntil = require("@vercel/functions").waitUntil || waitUntil; } catch (e) {}
@@ -83,7 +83,7 @@ module.exports = async (req, res) => {
       const own = await pool.query("select id, data, (extract(epoch from updated_at) * 1000)::bigint as ver from docs where owner = $1 and id = any($2)", [owner, KNOWN]);
       const mine = Object.create(null), ver = Object.create(null);
       own.rows.forEach((r) => { mine[r.id] = r.data; ver[r.id] = Number(r.ver); });
-      const sheet = (r) => ({ id: r.id, date: r.data.date || "", extra: r.data.extra === true, practice: r.data.practice === true, newWords: r.data.newWords === true, review: r.data.review || {}, missed: missedOf(r.data.missed) });
+      const sheet = (r) => ({ id: r.id, date: r.data.date || "", extra: r.data.extra === true, practice: r.data.practice === true, newWords: r.data.newWords === true, review: r.data.review || {} });
       const byDate = (a, b) => (a.date < b.date ? 1 : -1);
       const out = {
         student: { name: s.name || "", script: s.script || "simplified", pinyin: s.pinyin || "all", level: s.levelUnset ? "" : String(s.level || "").slice(0, 20) },

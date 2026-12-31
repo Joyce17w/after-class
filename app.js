@@ -244,44 +244,11 @@ function normReview(r){
     homework: scrub(r.homework) };
 }
 const strList = v => Array.isArray(v) ? v.map(scrub).filter(Boolean).slice(0, 8) : [];
-/* ---------- what a student missed in class ----------
-   On a sheet the tutor taps the words, sentences and patterns that didn't stick. They are kept on the sheet as
-   missed: { key: when it was marked }, with the keys a student's page gives its words ("w:咖啡") and sentences ("s:我要一杯咖啡。")
-   (student.js: deck, sentences). The student's page puts them at the front of practice and brings them back a day later,
-   then three, then a week (student.js: applyMissed). The list itself is never shown to the student. */
-function missables(l, s){
-  const r = l.review || {}, out = [], seen = {}, t = v => String(v || "").trim(), byEar = noZh(s);
-  const add = (kind, key, label, title) => { if (key.length < 3 || key.length > 120 || seen[key]) return; seen[key] = 1; out.push({ kind, keys: [key], label, title: title || "" }); };
-  (r.vocab || []).forEach(v => { const h = t(v.hanzi) || t(v.pinyin); if (h) add("word", "w:" + h, byEar ? t(v.pinyin) || h : h, t(v.meaning)); });
-  // A sentence is practised by putting it back in order, which takes a meaning to show and three to twelve pieces.
-  const sen = e => { const zh = t(e && e.hanzi), py = t(e && e.pinyin), h = zh || py, n = zh ? (zh.match(/[\p{L}\p{N}]/gu) || []).length : py.split(/\s+/).length;
-    return !h || !t(e.meaning) || n < 3 || n > (zh ? 24 : 12) ? null : { key: "s:" + h, label: byEar ? py || h : h, title: t(e.meaning) }; };
-  (r.sentences || []).forEach(e => { const x = sen(e); if (x) add("sentence", x.key, x.label, x.title); });
-  (r.builds || []).forEach(b => { const B = kewaiBuild(b, s.pinyin), h = t(B.say || B.hanzi); if (h && B.meaning && B.parts.length >= 3 && B.parts.length <= 12) add("sentence", "s:" + h, t(byEar ? B.pinyin || B.hanzi : B.hanzi) || h, B.meaning); });
-  // A pattern stands for its example sentences: marking it marks them all.
-  (r.grammar || []).forEach(g => { const ks = (g.examples || []).map(sen).filter(Boolean).map(x => x.key).filter(k => k.length <= 120 && !seen[k]);
-    if (t(g.pattern) && ks.length) { ks.forEach(k => { seen[k] = 1; }); out.push({ kind: "pattern", keys: ks, label: t(g.pattern), title: ks.length === 1 ? "Its example sentence" : "Its " + ks.length + " example sentences" }); } });
-  return out;
-}
-const missedMap = l => (isObj(l.missed) ? l.missed : {});
-const missedOn = (l, s) => missables(l, s).filter(x => x.keys.every(k => missedMap(l)[k]));
-// What was marked on this student's recent sheets, in words, for the prompts that plan a class or write a practice sheet.
-function missedLately(s, exceptId){
-  const out = [], seen = {};
-  lessonsOf(s.id).filter(l => !l.prep && !l.example && l.id !== exceptId).slice(0, 4).forEach(l => missedOn(l, s).forEach(x => { if (!seen[x.label] && out.length < 20) { seen[x.label] = 1; out.push(x.label + (x.kind === "word" && x.title ? " " + x.title : "")); } }));
-  return out;
-}
-function missedCard(l, s){
-  if (!portal() || !s.id || l.example || l.practice || l.extra) return "";
-  const all = missables(l, s); if (!all.length) return "";
-  const m = missedMap(l), name = esc(s.name || "this student"), on = x => x.keys.every(k => m[k]), n = all.filter(on).length;
-  const row = (kind, head) => { const xs = all.map((x, i) => [x, i]).filter(p => p[0].kind === kind); return xs.length ? `<div class="chips" role="group" aria-label="${head}"><span class="hint">${head}</span>${xs.map(([x, i]) =>
-    `<button class="pick${kind === "word" ? "" : " long"}" data-act="miss" data-id="${i}" aria-pressed="${on(x)}"${x.title ? ` title="${esc(x.title)}"` : ""}${kind === "pattern" ? "" : ` lang="zh"`}>${esc(cut(x.label, kind === "word" ? 14 : 22))}</button>`).join("")}</div>` : ""; };
-  return `<div class="card" id="missed"><h2>What ${name} missed in class</h2>
-    <p class="hint">Tap anything that didn't stick. It goes to the front of ${name}'s practice, then comes back a day later, then three, then a week, until it holds. ${name} never sees this list.</p>
-    ${row("word", "Words")}${row("sentence", "Sentences")}${row("pattern", "Patterns")}
-    ${n ? `<p class="hint" id="missed-n">${n} marked. ${l.shared ? `In ${name}'s practice now.` : `They start once this sheet is on ${name}'s side.`}</p>` : ""}</div>`;
-}
+// What a student got wrong the last time it came up in their own practice (their page keeps those at b: 0), newest first.
+// Words and sentences, as written on their sheets. Known once their page has been loaded (S.portal).
+const shakyOf = own => { const box = (own && own.progress && own.progress.box) || {};
+  return Object.keys(box).filter(k => /^[ws]:./.test(k) && box[k] && typeof box[k] === "object" && box[k].b === 0 && box[k].t > 0).sort((a, b) => box[b].t - box[a].t).map(k => k.slice(2)); };
+const shakyLately = s => { try { return shakyOf((S.portal[s.id] || {}).own).slice(0, 20); } catch (e) { return []; } };
 function knownWords(sid, exceptId){
   const seen = new Set();
   lessonsOf(sid).slice().reverse().forEach(l => { if (l.id !== exceptId && !l.prep) (l.review.vocab || []).forEach(v => v.hanzi && seen.add(v.hanzi)); });
@@ -377,7 +344,7 @@ function planContext(s){
     "LEVELS", Object.keys(LEVELS).map(k => k + ": " + LEVELS[k][1]).join("\n"), "",
     "THE STUDENT", studentLine(s, 300), "",
     "RECENT CLASSES, NEWEST FIRST", past.length ? past.map(l => "- " + l.date + ": " + l.review.title + (l.extra ? ", extra practice sent between classes" : "") + " (" + l.review.vocab.map(v => v.hanzi).join(" ") + ")").join("\n") : "(none recorded)", "",
-    missedLately(s).length ? "WHAT SHE MARKED AS MISSED IN RECENT CLASSES (it did not stick; worth coming back to)\n" + missedLately(s).map(x => "- " + x).join("\n") + "\n" : "",
+    shakyLately(s).length ? "WHAT THIS STUDENT GOT WRONG IN THEIR OWN PRACTICE LATELY (worth coming back to)\n" + shakyLately(s).map(x => "- " + x).join("\n") + "\n" : "",
     ideas.length ? "HER IDEAS FOR THIS CLASS, NOTED LAST TIME\n" + ideas.map(x => "- " + x).join("\n") + "\n" : ""];
 }
 function planPrompt(s, topic){
@@ -491,7 +458,7 @@ function practicePrompt(s, ask, exceptId){
     last ? "  Last class: " + last + (gap > 1 ? " (" + gap + " days ago)" : "") : "  No class recorded yet.",
     nx ? "  Next class: " + nx.date + " (" + DAYS[nx.d.getDay()] + ")" : "  No next class booked.", "",
     "THEIR SHEETS SO FAR, NEWEST FIRST", past.length ? past.slice(0, 6).map(sheetLine).join("\n") : "(none yet)", "",
-    missedLately(s, exceptId).length ? "WHAT SHE MARKED AS MISSED IN RECENT CLASSES (lean towards these)\n" + missedLately(s, exceptId).map(x => "- " + x).join("\n") + "\n" : "",
+    shakyLately(s).length ? "WHAT THIS STUDENT GOT WRONG IN THEIR OWN PRACTICE LATELY (lean towards these)\n" + shakyLately(s).map(x => "- " + x).join("\n") + "\n" : "",
     asked.length ? "QUESTIONS ALREADY ASKED ON RECENT SHEETS\n" + asked.map(x => "- " + x).join("\n") + "\n" : "",
     "WHAT SHE ASKED FOR", '"""', ask || "(she left this open: a mix of what this student has learned so far)", '"""', "",
     "THE SHEET",
@@ -2010,7 +1977,6 @@ function viewLesson(){
         <p class="hint">Nothing in this column goes to your student.</p>
         ${portal() && s.id && !l.example ? `<div class="card"><label style="display:flex;gap:10px;align-items:center;font-weight:600"><input type="checkbox" id="f-share" data-share${l.shared ? " checked" : ""} style="width:18px;height:18px;flex:none">On ${esc(s.name)}'s side</label>
           <p class="hint">When ticked, ${esc(s.name)} sees this sheet on their own page, as it is now and with any later edits. </p>${S.portal[s.id] && S.portal[s.id].token !== undefined && !S.portal[s.id].token ? `<p class="hint">${esc(s.name)} has no link yet, so they can't open it.</p><div class="actions"><button class="btn sm" data-act="to-side">Make ${esc(s.name)}'s link and copy it</button></div>` : ""}</div>` : ""}
-        ${missedCard(l, s)}
         ${l.example ? "" : `<div>${delBtn(l.id, "del-lesson", "Delete this sheet")}</div>`}</aside></div>`;
 }
 /* ---------- a student's own page (account mode): their link, what they see, what they've done ---------- */
@@ -2064,9 +2030,7 @@ function portalCardInner(s, ls){
   const dlGain = dl && dlFrom && dlFrom !== dlDays[dlDays.length - 1] ? Math.max(0, dl.xp - dl.days[dlFrom]) : null, n0 = x => Number(x || 0).toLocaleString("en");
   const notes = notesOf(s.id);
   const keys = Object.keys(box).filter(k => k.slice(0, 2) === "w:"), knownN = keys.filter(k => box[k] && box[k].b >= 3).length, last = days[days.length - 1];
-  // What was marked as missed on the sheets they have, and whether it has held since: three right answers, days apart.
-  const marked = [], mseen = {}; ls.filter(l => !l.prep && l.shared).forEach(l => missedOn(l, s).forEach(x => { if (!mseen[x.label]) { mseen[x.label] = 1; marked.push(x); } }));
-  const holds = x => x.keys.every(k => box[k] && box[k].b >= 3), shaky = marked.filter(x => !holds(x));
+  const shaky = shakyOf(own);
   const openGap = st.opened ? Math.max(0, Math.round((new Date(today() + "T00:00") - new Date(new Date(st.opened).setHours(0, 0, 0, 0))) / 864e5)) : -1;
   const gap = last ? Math.round((new Date(today() + "T00:00") - new Date(last + "T00:00")) / 864e5) : -1;
   const pic = duo && typeof duo.img === "string" && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(duo.img) ? duo.img : "";
@@ -2092,7 +2056,7 @@ function portalCardInner(s, ls){
     <ul class="mem" style="display:block">
       <li><span>${openGap < 0 ? "Hasn't opened their page yet" : "Last opened their page " + agoDays(openGap)}</span></li>
       <li><span>${last ? `Last practised ${gap === 0 ? "today" : gap === 1 ? "yesterday" : gap + " days ago"}, on ${days.length} ${days.length === 1 ? "day" : "days"} in all` : "Hasn't practised yet"}</span></li>
-      ${marked.length ? `<li id="missed-how"><span>Missed in class: ${marked.length - shaky.length} of ${marked.length} now ${marked.length - shaky.length === 1 ? "holds" : "hold"}${shaky.length ? `. Still coming back: <span lang="zh">${shaky.slice(0, 10).map(x => esc(cut(x.label, 14))).join("、")}</span>${shaky.length > 10 ? "…" : ""}` : ""}</span></li>` : ""}
+      ${shaky.length ? `<li id="shaky"><span>Got wrong last time in practice: <span lang="zh">${shaky.slice(0, 10).map(x => esc(cut(x, 14))).join("、")}</span>${shaky.length > 10 ? "…" : ""}. These come first in their next session.</span></li>` : ""}
       ${keys.length ? `<li><span>${keys.length} ${keys.length === 1 ? "word" : "words"} practised, ${knownN} known well</span></li>` : ""}
       ${cards.length ? `<li><span>Added ${cards.length} of their own: ${cards.slice(0, 12).map(c => esc(c.h)).join("、")}${cards.length > 12 ? "…" : ""}</span></li>` : ""}
       ${dl ? `<li><span>Duolingo (${esc(String(dl.user))}): ${n0(dl.streak)}-day streak, ${dl.zh != null ? n0(dl.zh) + " XP in Chinese" : n0(dl.xp) + " XP in total"}${dlGain != null ? ", +" + n0(dlGain) + " this week" : ""}. Checked ${esc(new Date(dl.at || 0).toLocaleDateString("en", { day: "numeric", month: "short" }))}.</span></li>` : ""}
@@ -2682,12 +2646,6 @@ const ACT = {
   lesson(id){ S.sheetBack = S.view === "sheets"; S.sheetY = window.scrollY; sawSheet(id); S.fileReady = null; S.lessonId = id; S.view = "lesson"; S.tryIt = false; S.err = ""; S.textOut = ""; S.revise = ""; window.scrollTo(0, 0); },
   try(id){ S.tryIt = id === "view"; },
   assign(id){ const l = docs[S.lessonId]; l.studentId = id; save(l.id); },
-  // Mark, or unmark, something this student missed in class. Marks for things no longer on the sheet are dropped.
-  miss(i){ const l = docs[S.lessonId]; if (!l) return; const all = missables(l, studentOf(l)), it = all[+i]; if (!it) return;
-    const old = missedMap(l), m = {}, was = it.keys.every(k => old[k]);
-    all.forEach(x => x.keys.forEach(k => { if (old[k]) m[k] = old[k]; }));
-    it.keys.forEach(k => { if (was) delete m[k]; else if (!m[k]) m[k] = Date.now(); });
-    l.missed = m; save(l.id); },
   unassign(){ const l = docs[S.lessonId]; l.studentId = ""; l.isNew = false; save(l.id); },
   "assign-new"(){
     const l = docs[S.lessonId], name = ($("#newname").value || "").trim(); if (!name) return "norender";

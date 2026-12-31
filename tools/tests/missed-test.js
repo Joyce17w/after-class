@@ -1,7 +1,6 @@
-// What a student missed in class. On a sheet the tutor taps the words, sentences and patterns that didn't stick. On the
-// student's page those go to the front of practice and come back a day later, then three, then a week; sentences are
-// remembered the way words are. The student is told once, without a word of what was marked. The tutor sees when each
-// student last opened their page and last practised.
+// What a student got wrong comes back. Nothing is marked by the tutor: a word or sentence answered wrong in the student's
+// own practice leads their next session, then rests a day, three, a week as they get it right. Sentences are remembered
+// the way words are. The tutor sees when each student last opened their page and last practised, and what they got wrong.
 // Starts its own copy of the app on port 4190 (nine below KEWAI_TEST_PORT, if set), against the scratch database, with
 // stand-ins for Apple's notifications and for the check of a sentence's word order.
 const { chromium } = require(process.env.PLAYWRIGHT || "/Users/joyce17w/Development/fusial-signer-reminders/node_modules/playwright-core");
@@ -46,26 +45,14 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   await sheet("ms-1", "ms-dan", true);
   const dc = await asStudent(dan);
   let j = await me(dc);
-  ok("a sheet with nothing marked sends no marks", j.sheets.length === 1 && JSON.stringify(j.sheets[0].missed) === "{}", j.sheets[0] && j.sheets[0].missed);
   await wait(400); inv = await invite("ms-dan"); act = (await (await ctx.request.get(B + "/api/invite?student=_all")).json()).activity;
   ok("opening their page is noted for the tutor", inv.opened > Date.now() - 60000 && act["ms-dan"].opened === inv.opened, [inv.opened, act["ms-dan"]]);
   ok("the student is not sent that record", !("seen" in j.own) && !("opened" in j));
   const sw = await dc.request.put(B + "/api/student?doc=seen", { data: { data: { at: 1 } }, headers: H });
   ok("and can't write it", sw.status() === 400, sw.status());
-  const n0 = (await pushed("s:ms-dan")).length;
-  await sheet("ms-1", "ms-dan", true, { missed: { "w:杯": T, "s:我要一杯咖啡。": T, "junk": T, "w:": T, "w:茶": "soon", ["s:" + "长".repeat(200)]: T } });
-  let ps = await pushed("s:ms-dan");
-  ok("marking what was missed tells the student once", ps.length === n0 + 1 && ps[ps.length - 1].title === "From your last class", ps.slice(-2));
-  ok("without saying what it was", !/杯|咖啡|coffee|cup/.test(JSON.stringify(ps[ps.length - 1])));
+  await sheet("ms-1", "ms-dan", true, { missed: { "w:杯": T } });
   j = await me(dc);
-  ok("their page gets the marks, and only well-formed ones", JSON.stringify(Object.keys(j.sheets[0].missed).sort()) === JSON.stringify(["s:我要一杯咖啡。", "w:杯"]) && j.sheets[0].missed["w:杯"] === T, j.sheets[0].missed);
-  await sheet("ms-1", "ms-dan", true, { missed: { "w:杯": T, "s:我要一杯咖啡。": T, "w:茶": T + 5 } });
-  ok("marking more on the same sheet doesn't tell them again", (await pushed("s:ms-dan")).length === n0 + 1);
-  await sheet("ms-2", "ms-dan", false, { missed: { "w:水": T } });
-  ok("marks on a sheet they don't have yet tell them nothing", (await pushed("s:ms-dan")).length === n0 + 1 && (await me(dc)).sheets.length === 1);
-  await sheet("ms-2", "ms-dan", true, { missed: { "w:水": T } });
-  ps = await pushed("s:ms-dan");
-  ok("sending that sheet is announced as a new sheet, once", ps.length === n0 + 2 && ps[ps.length - 1].body === "Your review sheet is ready.", ps.slice(-2));
+  ok("nothing the tutor's side saves on a sheet marks things for the student", !("missed" in j.sheets[0]) && !(await pushed("s:ms-dan")).some((x) => /last class/i.test(x.title)), j.sheets[0]);
   // sentences are remembered like words
   const today = new Date().toISOString().slice(0, 10);
   const pw = await dc.request.put(B + "/api/student?doc=progress", { data: { data: { box: { "s:你要喝水吗？": { b: 2, due: 5, t: 7 }, "w:喝": { b: 1, due: 5, t: 7 }, "x:nope": { b: 1, due: 5, t: 7 } }, days: { [today]: 4 } } }, headers: H });
@@ -74,24 +61,25 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   act = (await (await ctx.request.get(B + "/api/invite?student=_all")).json()).activity;
   ok("the tutor's list knows the last day they practised", act["ms-dan"].practised === today, act["ms-dan"]);
   // the tutor looking at a student's side is not the student opening it
-  await student("ms-eve", "Eve Missed"); await page("ms-eve"); await sheet("ms-e1", "ms-eve", true, { missed: { "w:杯": T } });
+  await student("ms-eve", "Eve Missed"); await page("ms-eve"); await sheet("ms-e1", "ms-eve", true);
   const peek = await ctx.request.get(B + "/api/student?as=ms-eve"); await wait(400);
   ok("the tutor's look at a student's side doesn't count as the student opening it", peek.status() === 200 && (await invite("ms-eve")).opened === 0);
   await dc.close();
 
   // ---------- the student's page ----------
   await student("ms-gio", "Gio Missed"); const gio = await page("ms-gio");
-  await sheet("ms-g1", "ms-gio", true, { missed: { "w:杯": T, "s:我要一杯咖啡。": T } });
+  await sheet("ms-g1", "ms-gio", true);
   const gc = await asStudent(gio), gp = await gc.newPage();
+  // as if they practised yesterday: 杯 and one sentence wrong, the other words right
+  { const past = Date.now() - 20 * 3600e3, box0 = { "w:杯": { b: 0, due: past, t: past }, "s:我要一杯咖啡。": { b: 0, due: past, t: past } };
+    ["咖啡", "茶", "水", "要", "喝"].forEach((w) => { box0["w:" + w] = { b: 1, due: past, t: past }; });
+    await gc.request.put(B + "/api/student?doc=progress", { data: { data: { box: box0, days: {} } }, headers: H }); }
   const home = async () => { await gp.goto(B + "/" + gio.slug + "?n=" + Date.now() + "#" + gio.token); await gp.waitForSelector("#tabs:not([hidden])"); await gp.waitForTimeout(400); await gp.click('#tabs [data-id="today"]'); await gp.waitForTimeout(300); };
   const gtext = (sel) => gp.evaluate((q) => { const e = document.querySelector(q); return e ? e.innerText : ""; }, sel);
   await home();
   ok("Home counts the sentence with the words", /6 words, 1 sentence/.test(await gtext(".box.due .big")), await gtext(".box.due"));
-  ok("and says how many were marked in class, with no list of them", /marked 2 of these in class to go over again/.test(await gtext("#from-class")) && !/杯/.test(await gtext("#from-class")), await gtext("#from-class"));
-  await gp.waitForTimeout(1200);
-  const box = async () => (await me(gc)).own.progress.box;
-  let bx = await box();
-  ok("the marked word and sentence are due now, and saved so it is the same on their other devices", bx["w:杯"] && bx["w:杯"].b === 0 && bx["w:杯"].due <= Date.now() && bx["s:我要一杯咖啡。"] && bx["s:我要一杯咖啡。"].b === 0, bx);
+  ok("and says how many they missed last time", /You missed 2 of these last time\. They come first\./.test(await gtext("#missed-last")), await gtext("#missed-last"));
+  const box = async () => (await me(gc)).own.progress.box; let bx;
   // Walk today's session, answering everything right, and note the order things are asked in.
   const MEAN = Object.fromEntries(REVIEW.vocab.map((v) => [v.hanzi, v.meaning])), SENT = REVIEW.sentences.concat(REVIEW.grammar[0].examples), asked = [];
   await gp.click('.box.due [data-act="go"]'); await gp.waitForTimeout(400);
@@ -114,15 +102,14 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     }
     asked.push("?" + (await gtext("#app")).slice(0, 80)); break;
   }
-  ok("today's session starts with the word missed in class, asked as a question, then the missed sentence", asked[0] === "ask:杯" && asked[1] === "build:我要一杯咖啡。", asked);
+  ok("today's session starts with the word they got wrong, then the sentence they got wrong", asked[0] === "ask:杯" && asked[1] === "build:我要一杯咖啡。", asked);
   const builds = asked.filter((x) => /^build:/.test(x));
   ok("the missed word is also met inside another sentence, and sentences stay few", /of 8 done/.test(goal) && builds.length === 2 && builds[1] === "build:我要一杯茶。", [goal, asked]);
   ok("the session ends", /That's today's session/.test(await gtext("#app h1")), asked);
   await gp.waitForTimeout(1200); bx = await box();
-  ok("a right answer rests the word until tomorrow, and the sentence too", bx["w:杯"].b === 1 && bx["w:杯"].due > Date.now() && bx["s:我要一杯咖啡。"].b === 1 && bx["s:我要一杯咖啡。"].due > Date.now() && bx["s:我要一杯茶。"].b === 1, bx);
-  await home(); await gp.waitForTimeout(1200); bx = await box();
-  ok("coming back, the marks are not applied a second time", bx["w:杯"].b === 1 && bx["s:我要一杯咖啡。"].b === 1, bx);
-  ok("and Home has nothing left for today", !(await gp.$("#from-class")) && /All caught up|Done for today/.test(await gtext(".stack.home")), await gtext(".stack.home").then((t) => t.slice(0, 200)));
+  ok("a right answer rests the word until tomorrow, and the sentence too; words already going well rest longer", bx["w:杯"].b === 1 && bx["w:杯"].due > Date.now() && bx["s:我要一杯咖啡。"].b === 1 && bx["s:我要一杯咖啡。"].due > Date.now() && bx["s:我要一杯茶。"].b === 1 && bx["w:茶"].b === 2, bx);
+  await home();
+  ok("and Home has nothing left for today", !(await gp.$("#missed-last")) && /All caught up|Done for today/.test(await gtext(".stack.home")), await gtext(".stack.home").then((t) => t.slice(0, 200)));
   // a sentence built wrong comes back
   await gp.click('#tabs [data-id="practice"]'); await gp.waitForTimeout(300);
   await gp.click('[data-act="begin"][data-id="build"]'); await gp.waitForTimeout(300);
@@ -134,57 +121,25 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   ok("and is due again at once, on the server too", bx[wkey] && bx[wkey].b === 0 && bx[wkey].due <= Date.now(), [wkey, bx[wkey]]);
   await home();
   ok("Home offers it again", /1 sentence/.test(await gtext(".stack.home")), await gtext(".stack.home").then((t) => t.slice(0, 200)));
-  // the tutor marks the same word again after the next class: it starts over
-  const kept = wkey === "s:我要一杯咖啡。" ? "s:我要一杯茶。" : "s:我要一杯咖啡。";      // one they built right today
-  await sheet("ms-g1", "ms-gio", true, { missed: { "w:杯": Date.now(), [kept]: T } });
-  await home(); await gp.waitForTimeout(1200); bx = await box();
-  ok("a word marked again starts over; a mark older than their last answer changes nothing", bx["w:杯"].b === 0 && bx[kept].b === 1, bx);
+  ok("and says it was missed", /You missed 1 of these last time\. It comes first\./.test(await gtext("#missed-last")), await gtext("#missed-last"));
   await gc.close();
-  // the tutor looking at a student's side sees the marks at work, and saves nothing
-  { const p = await ctx.newPage(); await p.goto(B + "/s?as=ms-eve"); await p.waitForSelector("#tabs:not([hidden])"); await p.waitForTimeout(1500);
-    ok("the tutor's view of their side shows the same", /marked 1 of these in class/.test(await p.evaluate(() => (document.querySelector("#from-class") || {}).innerText || "")));
-    ok("and leaves the student's record alone", (psql("select count(*) from docs where owner = 's:ms-eve' and id = 'progress'") === "0"));
-    await p.close(); }
-
   // ---------- the tutor's side ----------
   await student("ms-ana", "Ana Missed"); const ana = await page("ms-ana"); await sheet("ms-a1", "ms-ana", true); await student("ms-nol", "Nolink Missed");
   const p = await ctx.newPage(), text = (sel) => p.evaluate((q) => { const e = document.querySelector(q); return e ? e.innerText : ""; }, sel);
   await p.goto(B + "/?student=ms-ana"); await p.waitForTimeout(1300);
   await p.click('main [data-act="lesson"][data-id="ms-a1"]'); await p.waitForSelector("#pv", { timeout: 8000 }).catch(() => {}); await p.waitForTimeout(500);
-  const chips = await p.$$eval("#missed .pick", (b) => b.map((x) => x.textContent.trim()));
-  ok("the sheet offers its words, sentences and patterns to mark", /What Ana Missed missed in class/.test(await text("#missed h2")) && chips.slice(0, 6).join() === "咖啡,杯,茶,水,要,喝" && chips.includes("我要一杯咖啡。") && chips.includes("要 + a thing"), chips);
-  ok("a sentence too short to rebuild is not offered", !chips.includes("好。"));
-  ok("the list is the tutor's alone", /Ana Missed never sees this list/.test(await text("#missed")));
-  const n1 = (await pushed("s:ms-ana")).length;
-  await p.click('#missed .pick:has-text("杯")'); await p.waitForTimeout(1300);
-  ok("tapping a word marks it and says where it went", (await p.getAttribute('#missed .pick:has-text("杯")', "aria-pressed")) === "true" && /1 marked\. In Ana Missed's practice now\./.test(await text("#missed-n")), await text("#missed"));
-  let a1 = await doc("ms-a1");
-  ok("the mark is saved on the sheet with the time", a1.missed && Object.keys(a1.missed).join() === "w:杯" && a1.missed["w:杯"] > Date.now() - 60000, a1.missed);
-  ok("and the student is told", (await pushed("s:ms-ana")).length === n1 + 1);
-  await p.click('#missed .pick:has-text("要 + a thing")'); await p.waitForTimeout(1300);
-  a1 = await doc("ms-a1");
-  ok("marking a pattern marks its example sentences", Object.keys(a1.missed).sort().join() === "s:他要喝咖啡。,s:我要一杯茶。,w:杯" && /2 marked/.test(await text("#missed-n")), a1.missed);
-  ok("without telling the student a second time", (await pushed("s:ms-ana")).length === n1 + 1);
-  await p.click('#missed .pick:has-text("要 + a thing")'); await p.waitForTimeout(1300);
-  a1 = await doc("ms-a1");
-  ok("tapping again unmarks it", Object.keys(a1.missed).join() === "w:杯" && (await p.getAttribute('#missed .pick:has-text("要 + a thing")', "aria-pressed")) === "false", a1.missed);
+  ok("the sheet page has nothing to mark", !(await p.$("#missed")) && !/missed in class/i.test(await text("main")));
   // the student's page and the Students list
   const ac = await asStudent(ana); await me(ac); await wait(400);
-  await ac.request.put(B + "/api/student?doc=progress", { data: { data: { box: { "w:杯": { b: 3, due: Date.now() + 864e5, t: Date.now() } }, days: { [today]: 2 } } }, headers: H });
-  await sheet("ms-a1", "ms-ana", true, { missed: { "w:杯": T, "s:我要一杯咖啡。": T } });
+  await ac.request.put(B + "/api/student?doc=progress", { data: { data: { box: { "w:杯": { b: 3, due: Date.now() + 864e5, t: Date.now() }, "w:茶": { b: 0, due: 5, t: Date.now() - 5000 }, "s:我要一杯咖啡。": { b: 0, due: 5, t: Date.now() } }, days: { [today]: 2 } } }, headers: H });
   await p.goto(B + "/?z=1#students"); await p.waitForTimeout(1500);
   const rows = await p.$$eval(".people .trow", (r) => Object.fromEntries(r.map((x) => [x.querySelector("b").textContent.replace(/^./, "").trim(), (x.querySelector(".pr") || {}).textContent || ""])));
   ok("the Students list says who practised and when", /their practice/i.test(await text(".people .thead")) && rows["Ana Missed"] === "Practised today" && rows["Eve Missed"] === "Not opened yet" && rows["Nolink Missed"] === "" && rows["Dan Missed"] === "Practised today", rows);
   await p.click('[data-act="student"][data-id="ms-ana"]'); await p.waitForSelector("#portal"); await p.waitForTimeout(900);
   ok("a student's page says when they last opened theirs", /Last opened their page today/.test(await text("#portal")), await text("#portal").then((t) => t.slice(-400)));
-  ok("and how what was missed in class is going", /Missed in class: 1 of 2 now holds\. Still coming back: 我要一杯咖啡。/.test(await text("#missed-how")), await text("#missed-how"));
-  ok("words practised still counts words only", /1 word practised, 1 known well/.test(await text("#portal")), await text("#portal").then((t) => t.slice(-400)));
+  ok("and what they got wrong last time, newest first", /Got wrong last time in practice: 我要一杯咖啡。、茶\. These come first in their next session\./.test(await text("#shaky")), await text("#shaky"));
+  ok("words practised still counts words only", /2 words practised, 1 known well/.test(await text("#portal")), await text("#portal").then((t) => t.slice(-400)));
   await ac.close();
-  // a practice sheet written between classes has no class to have missed things in
-  await sheet("ms-a2", "ms-ana", true, { extra: true, practice: true });
-  await p.goto(B + "/?student=ms-ana&y=1"); await p.waitForTimeout(1300);
-  await p.click('main [data-act="lesson"][data-id="ms-a2"]'); await p.waitForSelector("#pv", { timeout: 8000 }).catch(() => {}); await p.waitForTimeout(500);
-  ok("a practice sheet has no missed-in-class card", !(await p.$("#missed")));
   // on a phone the list still fits
   await p.setViewportSize({ width: 390, height: 800 }); await p.goto(B + "/?w=1#students"); await p.waitForTimeout(1300);
   ok("on a phone the Students list still fits the screen", await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1 && [...document.querySelectorAll(".people .pr")].some((e) => e.textContent === "Practised today" && e.getBoundingClientRect().width > 0)));

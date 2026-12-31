@@ -131,7 +131,7 @@ function take(j) {
   D.own.cards.items = arr(D.own.cards.items); D.own.notes.items = arr(D.own.notes.items); D.own.duo.entries = arr(D.own.duo.entries);
   if (!obj(D.own.progress.box)) D.own.progress.box = {}; if (!obj(D.own.progress.days)) D.own.progress.days = {};
   if (!obj(D.own.duolink) || typeof D.own.duolink.user !== "string") delete D.own.duolink; else { if (!obj(D.own.duolink.days)) D.own.duolink.days = {}; D.own.duolink.courses = arr(D.own.duolink.courses); }
-  const sheetOk = (sh) => Object.assign(sh, { review: obj(sh.review) ? sh.review : {}, missed: obj(sh.missed) ? sh.missed : {} });
+  const sheetOk = (sh) => Object.assign(sh, { review: obj(sh.review) ? sh.review : {} });
   D.sheets = arr(D.sheets).map(sheetOk); D.hidden = arr(D.hidden).map(sheetOk);
   D.own.notes = Object.assign({ items: [] }, D.own.notes);
   D.own.prefs = Object.assign({}, D.own.prefs);
@@ -140,30 +140,9 @@ function take(j) {
   D.own.progress = Object.assign({ box: {}, days: {} }, D.own.progress);
   D.own.duo = Object.assign({ entries: [] }, D.own.duo);
   trad = D.student.script === "traditional";
-  applyMissed();
 }
-/* ---------- what was missed in class ----------
-   On a sheet, the tutor marks the words and sentences that didn't stick in class (app.js: missedCard). Each mark arrives
-   as sheet.missed[key] = when it was marked. Here a mark sends its word or sentence back to the start: due now, first in
-   today's session, then a day later, three, a week, like anything else answered wrong. A mark only counts once: what the
-   student has answered since it was made stands. */
-function missedMarks() {
-  const out = {};
-  D.sheets.forEach((sh) => Object.keys(sh.missed || {}).forEach((k) => { const t = Number(sh.missed[k]) || 0; if (t > (out[k] || 0)) out[k] = t; }));
-  return out;
-}
-function applyMissed() {
-  const box = D.own.progress.box, now = Date.now(), m = missedMarks(); let n = 0;
-  Object.keys(m).forEach((k) => {
-    if (m[k] > now + 864e5) return;                                    // a clock far ahead: wait until it is true
-    const t = Math.min(m[k], now), b = box[k];
-    if (b && (b.t || 0) >= t) return;
-    box[k] = { b: 0, due: t, t }; n++;
-  });
-  if (n && !D.admin) keep("progress");                                 // kept, so it is the same on their other devices
-}
-// Marked in class and not yet known well.
-const fromClass = (c) => { const b = D.own.progress.box[c.key]; return !!missedMarks()[c.key] && (!b || b.b < KNOWN); };
+// Got wrong the last time it came up in their own practice: it leads the next session.
+const gotWrong = (c) => { const b = D.own.progress.box[c.key]; return !!b && b.b === 0 && b.t > 0; };
 // Coming back to the page picks up anything the tutor changed in the meantime.
 async function refresh(force) {
   const P = S.P, typing = () => /INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || "") && !force;
@@ -334,14 +313,14 @@ function sentences() {
       if (!B.meaning || tiles.length < 3 || tiles.length > 12 || seen[B.hanzi]) return; seen[B.hanzi] = 1; out.push({ key: "s:" + (B.say || B.hanzi), h: B.hanzi, p: B.pinyin, m: B.meaning, tiles, say: B.say }); }); });
   return out;
 }
-// Sentences come back too. One that was built wrong, or marked as missed in class, is due at once; one built right rests
+// Sentences come back too. One that was built wrong is due at once; one built right rests
 // a day, then three, then a week. A sentence never practised is not "due": today's session offers one of those at a time.
 const SENT = 3;
 function dueSentences() {
   const box = D.own.progress.box, now = Date.now();
   return sentences().filter((c) => { const b = box[c.key]; return b && b.due <= now; }).sort((a, b) => box[a.key].b - box[b.key].b || box[a.key].due - box[b.key].due);
 }
-// A word missed in class is also met inside a sentence: the one from their sheets with that word in it that they have gone longest without.
+// A word they got wrong is also met inside a sentence: the one from their sheets with that word in it that they have gone longest without.
 function sentenceWith(c, not) {
   const box = D.own.progress.box, w = String(c.say || c.h || "");
   if (!CJKRE.test(w)) return null;
@@ -395,8 +374,8 @@ const duoFigs = (dl) => { const g = duoGain(dl); return `<div class="fig"><div><
 /* ---------- views ---------- */
 function vToday() {
   const cs = deck(), due = cs.filter(isDue), last = D.sheets[0], st = streak(), kn = known(cs), days = D.own.progress.days, dl = D.own.duolink;
-  const dS = dueSentences(), nW = Math.min(TODAY, due.length), nS = Math.min(SENT, dS.length), nC = todaysWords().slice(0, TODAY).filter(fromClass).length + dS.slice(0, SENT).filter(fromClass).length;
-  const who = String(D.tutor.name || "").trim().split(/\s+/)[0], marked = nC ? `<p class="small" id="from-class">${who ? esc(who) : "Your tutor"} marked ${nC} of these in class to go over again. They come first.</p>` : "";
+  const dS = dueSentences(), nW = Math.min(TODAY, due.length), nS = Math.min(SENT, dS.length), nC = todaysWords().slice(0, TODAY).filter(gotWrong).length + dS.slice(0, SENT).filter(gotWrong).length;
+  const marked = nC ? `<p class="small" id="missed-last">You missed ${nC} of these last time. ${nC === 1 ? "It comes" : "They come"} first.</p>` : "";
   const head = `<h1><span class="zh">${esc(D.student.name || "")}${D.student.name ? "，" : ""}你好</span></h1>`, C = {};
   let h = "";
   if (!cs.length && !dS.length) h += `<div class="box"><h2>No words yet</h2><p class="mut">Words from your class sheets show up here to practise. You can also add your own under On my own.</p></div>`;
@@ -875,12 +854,12 @@ function begin(mode) {
     let words = todaysWords().slice(0, TODAY); free = false;
     const dS = dueSentences().slice(0, SENT), used = {};
     if (!words.length && !dS.length) { words = shuffle(deck().slice()).slice(0, TODAY); free = true; }
-    // What was missed in class leads: those words, then those sentences, then everything else that is due.
+    // What they got wrong last time leads: those words, then those sentences, then everything else that is due.
     const item = (c) => ({ c, kind: kindFor(c) }), build = (c) => { used[c.key] = 1; return { c, kind: "build" }; };
-    q = words.filter(fromClass).map(item).concat(dS.filter(fromClass).map(build), words.filter((c) => !fromClass(c)).map(item), dS.filter((c) => !fromClass(c)).map(build));
-    // Up to two of the words missed in class are also met inside a sentence, four sentences at most in one session.
+    q = words.filter(gotWrong).map(item).concat(dS.filter(gotWrong).map(build), words.filter((c) => !gotWrong(c)).map(item), dS.filter((c) => !gotWrong(c)).map(build));
+    // Up to two of the words they got wrong are also met inside a sentence, four sentences at most in one session.
     let more = 0;
-    if (!free) words.filter(fromClass).forEach((c) => { if (more >= 2 || Object.keys(used).length >= 4) return; const s = sentenceWith(c, used); if (s) { more++; q.push(build(s)); } });
+    if (!free) words.filter(gotWrong).forEach((c) => { if (more >= 2 || Object.keys(used).length >= 4) return; const s = sentenceWith(c, used); if (s) { more++; q.push(build(s)); } });
     if (!Object.keys(used).length) { const sen = shuffle(sentences())[0]; if (sen && q.length >= 4) q.push({ c: sen, kind: "build" }); }
   } else if (mode === "build") q = shuffle(sentences()).slice(0, 8).map((c) => ({ c, kind: "build" }));
   else if (mode === "match") q = shuffle(fit(mode, pool())).slice(0, 15);
