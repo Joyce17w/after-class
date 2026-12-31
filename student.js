@@ -131,7 +131,7 @@ function take(j) {
   D.own.cards.items = arr(D.own.cards.items); D.own.notes.items = arr(D.own.notes.items); D.own.duo.entries = arr(D.own.duo.entries);
   if (!obj(D.own.progress.box)) D.own.progress.box = {}; if (!obj(D.own.progress.days)) D.own.progress.days = {};
   if (!obj(D.own.duolink) || typeof D.own.duolink.user !== "string") delete D.own.duolink; else { if (!obj(D.own.duolink.days)) D.own.duolink.days = {}; D.own.duolink.courses = arr(D.own.duolink.courses); }
-  const sheetOk = (sh) => Object.assign(sh, { review: obj(sh.review) ? sh.review : {} });
+  const sheetOk = (sh) => Object.assign(sh, { review: obj(sh.review) ? sh.review : {}, missed: obj(sh.missed) ? sh.missed : {} });
   D.sheets = arr(D.sheets).map(sheetOk); D.hidden = arr(D.hidden).map(sheetOk);
   D.own.notes = Object.assign({ items: [] }, D.own.notes);
   D.own.prefs = Object.assign({}, D.own.prefs);
@@ -140,7 +140,30 @@ function take(j) {
   D.own.progress = Object.assign({ box: {}, days: {} }, D.own.progress);
   D.own.duo = Object.assign({ entries: [] }, D.own.duo);
   trad = D.student.script === "traditional";
+  applyMissed();
 }
+/* ---------- what was missed in class ----------
+   On a sheet, the tutor marks the words and sentences that didn't stick in class (app.js: missedCard). Each mark arrives
+   as sheet.missed[key] = when it was marked. Here a mark sends its word or sentence back to the start: due now, first in
+   today's session, then a day later, three, a week, like anything else answered wrong. A mark only counts once: what the
+   student has answered since it was made stands. */
+function missedMarks() {
+  const out = {};
+  D.sheets.forEach((sh) => Object.keys(sh.missed || {}).forEach((k) => { const t = Number(sh.missed[k]) || 0; if (t > (out[k] || 0)) out[k] = t; }));
+  return out;
+}
+function applyMissed() {
+  const box = D.own.progress.box, now = Date.now(), m = missedMarks(); let n = 0;
+  Object.keys(m).forEach((k) => {
+    if (m[k] > now + 864e5) return;                                    // a clock far ahead: wait until it is true
+    const t = Math.min(m[k], now), b = box[k];
+    if (b && (b.t || 0) >= t) return;
+    box[k] = { b: 0, due: t, t }; n++;
+  });
+  if (n && !D.admin) keep("progress");                                 // kept, so it is the same on their other devices
+}
+// Marked in class and not yet known well.
+const fromClass = (c) => { const b = D.own.progress.box[c.key]; return !!missedMarks()[c.key] && (!b || b.b < KNOWN); };
 // Coming back to the page picks up anything the tutor changed in the meantime.
 async function refresh(force) {
   const P = S.P, typing = () => /INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || "") && !force;
@@ -311,6 +334,20 @@ function sentences() {
       if (!B.meaning || tiles.length < 3 || tiles.length > 12 || seen[B.hanzi]) return; seen[B.hanzi] = 1; out.push({ key: "s:" + (B.say || B.hanzi), h: B.hanzi, p: B.pinyin, m: B.meaning, tiles, say: B.say }); }); });
   return out;
 }
+// Sentences come back too. One that was built wrong, or marked as missed in class, is due at once; one built right rests
+// a day, then three, then a week. A sentence never practised is not "due": today's session offers one of those at a time.
+const SENT = 3;
+function dueSentences() {
+  const box = D.own.progress.box, now = Date.now();
+  return sentences().filter((c) => { const b = box[c.key]; return b && b.due <= now; }).sort((a, b) => box[a.key].b - box[b.key].b || box[a.key].due - box[b.key].due);
+}
+// A word missed in class is also met inside a sentence: the one from their sheets with that word in it that they have gone longest without.
+function sentenceWith(c, not) {
+  const box = D.own.progress.box, w = String(c.say || c.h || "");
+  if (!CJKRE.test(w)) return null;
+  return sentences().filter((s) => !not[s.key] && String(s.say || s.h).indexOf(w) >= 0).sort((a, b) => ((box[a.key] || {}).t || 0) - ((box[b.key] || {}).t || 0))[0] || null;
+}
+const sessionLine = (w, s) => (w && s ? WORDS(w) + ", " + s + (s === 1 ? " sentence" : " sentences") : s ? s + (s === 1 ? " sentence" : " sentences") : WORDS(w));
 function sheetWords(id) {
   const sh = D.sheets.find((x) => x.id === id), seen = {}, out = [];
   ((sh && sh.review && sh.review.vocab) || []).forEach((v) => { const h = String(v.hanzi || "").trim() || String(v.pinyin || "").trim(); if (!h || seen[h]) return; seen[h] = 1; out.push(Object.assign({ key: "w:" + h, m: v.meaning || "" }, face(String(v.hanzi || "").trim(), v.pinyin || ""))); });
@@ -358,11 +395,13 @@ const duoFigs = (dl) => { const g = duoGain(dl); return `<div class="fig"><div><
 /* ---------- views ---------- */
 function vToday() {
   const cs = deck(), due = cs.filter(isDue), last = D.sheets[0], st = streak(), kn = known(cs), days = D.own.progress.days, dl = D.own.duolink;
+  const dS = dueSentences(), nW = Math.min(TODAY, due.length), nS = Math.min(SENT, dS.length), nC = todaysWords().slice(0, TODAY).filter(fromClass).length + dS.slice(0, SENT).filter(fromClass).length;
+  const who = String(D.tutor.name || "").trim().split(/\s+/)[0], marked = nC ? `<p class="small" id="from-class">${who ? esc(who) : "Your tutor"} marked ${nC} of these in class to go over again. They come first.</p>` : "";
   const head = `<h1><span class="zh">${esc(D.student.name || "")}${D.student.name ? "，" : ""}你好</span></h1>`, C = {};
   let h = "";
-  if (!cs.length) h += `<div class="box"><h2>No words yet</h2><p class="mut">Words from your class sheets show up here to practise. You can also add your own under On my own.</p></div>`;
-  else if (due.length && doneToday()) h += `<div class="box"><p class="small mut">Today's session</p><h2>Done for today</h2><p class="mut">${doneLine()} The rest will wait for tomorrow.</p><div class="row"><button class="btn plain" data-act="go">${Math.min(TODAY, due.length)} more if you like</button><button class="btn plain" data-act="tab" data-id="practice">Practise another way</button></div></div>`;
-  else if (due.length) h += `<div class="box due"><p class="small mut">Today's session</p><p class="big">${WORDS(Math.min(TODAY, due.length))}</p><p>About ${mins(Math.min(TODAY, due.length))} minutes.${due.length > TODAY ? ` ${due.length - TODAY} more are waiting after these, with no rush.` : ""}</p><div class="row"><button class="btn go" data-act="go">Start</button><button class="btn plain" data-act="tab" data-id="practice">Practise another way</button></div></div>`;
+  if (!cs.length && !dS.length) h += `<div class="box"><h2>No words yet</h2><p class="mut">Words from your class sheets show up here to practise. You can also add your own under On my own.</p></div>`;
+  else if ((due.length || dS.length) && doneToday()) h += `<div class="box"><p class="small mut">Today's session</p><h2>Done for today</h2><p class="mut">${doneLine()} The rest will wait for tomorrow.</p><div class="row"><button class="btn plain" data-act="go">${nW + nS} more if you like</button><button class="btn plain" data-act="tab" data-id="practice">Practise another way</button></div></div>`;
+  else if (due.length || dS.length) h += `<div class="box due"><p class="small mut">Today's session</p><p class="big">${sessionLine(nW, nS)}</p>${marked}<p>About ${mins(nW + 2 * nS)} minutes.${due.length > TODAY ? ` ${due.length - TODAY} more are waiting after these, with no rush.` : ""}</p><div class="row"><button class="btn go" data-act="go">Start</button><button class="btn plain" data-act="tab" data-id="practice">Practise another way</button></div></div>`;
   else h += `<div class="box"><h2>All caught up</h2><p class="mut">Nothing to review today.${nextBack(cs) ? " The next words come back " + nextBack(cs) + "." : ""}</p><div><button class="btn plain" data-act="tab" data-id="practice">Practise anyway</button></div></div>`;
   C.due = h; h = "";
   { const nc = nextClass();
@@ -575,7 +614,7 @@ function vPractice() {
   const P = S.P, cs = deck();
   if (!P) {
     fixSrc();
-    const ready = todaysWords(), pl = pool(), mine = cs.filter((c) => c.mine).length, hasS = sentences().length > 0, n = Math.min(TODAY, ready.length);
+    const ready = todaysWords(), pl = pool(), mine = cs.filter((c) => c.mine).length, hasS = sentences().length > 0, n = Math.min(TODAY, ready.length), nS = Math.min(SENT, dueSentences().length), tot = n + nS;
     let h = `<h1>Practice</h1>${D.admin ? `<p class="sub">Try anything here. It isn't added to their record.</p>` : ""}`;
     if (!cs.length && !hasS) return h + `<p class="sub">Words from your class sheets show up here. You can also add your own under On my own.</p>`;
     h += `<div class="stack">`;
@@ -584,20 +623,20 @@ function vPractice() {
     const pick = cs.length ? `<label class="f" style="flex:none;margin-top:14px">With these words<select id="src">${ready.length ? o("due", "Ready for review (" + ready.length + ")") : ""}${o("all", "All my words (" + cs.length + ")")}${mine ? o("mine", "Words I added (" + mine + ")") : ""}${from.length ? `<optgroup label="From one class">${from.map((sh) => o("s:" + sh.id, nice(sh.date) + ": " + (bare(sh.review.title) || "Class review"))).join("")}</optgroup>` : ""}</select></label>
         ${S.src === "due" ? `<p class="small mut" style="margin-top:6px">New words, and words it's time to see again. A word you get right rests longer each time: a day, then three, then a week.</p>` : ""}` : "";
     const one = /^s:/.test(S.src) ? D.sheets.find((sh) => "s:" + sh.id === S.src) : null, did = doneToday();
-    const todays = !cs.length ? "" : n && !did ? `<div class="hero"><p class="small">Today's session</p><p class="big">${WORDS(n)}</p><p>About ${mins(n)} minutes. A mix of looking, listening and typing, starting with the words that need it most.</p>
+    const todays = !cs.length && !nS ? "" : tot && !did ? `<div class="hero"><p class="small">Today's session</p><p class="big">${sessionLine(n, nS)}</p><p>About ${mins(n + 2 * nS)} minutes. ${n ? "A mix of looking, listening and typing, starting with the words that need it most." : "Sentences from class to put back in order."}</p>
         <div><button class="btn go" data-act="begin" data-id="mix">Start</button></div>${ready.length > n ? `<p class="small">${ready.length - n} more are waiting after these. There's no rush; they come ${TODAY} at a time.</p>` : ""}</div>`
-      : n ? `<div class="hero calm"><p class="small">Today's session</p><p class="big">Done for today</p><p>${doneLine()} The rest will wait for tomorrow.</p><div><button class="btn plain" data-act="begin" data-id="mix">${n} more if you like</button></div></div>`
+      : tot ? `<div class="hero calm"><p class="small">Today's session</p><p class="big">Done for today</p><p>${doneLine()} The rest will wait for tomorrow.</p><div><button class="btn plain" data-act="begin" data-id="mix">${tot} more if you like</button></div></div>`
       : `<div class="hero calm"><p class="small">Today's session</p><p class="big">All caught up</p><p>Every word is resting until it's time to see it again.${nextBack(cs) ? " The next ones come back " + nextBack(cs) + "." : ""}</p><div><button class="btn plain" data-act="begin" data-id="mix">Practise a few anyway</button></div></div>`;
     // Arriving from one sheet, that sheet's words lead; today's session steps back to a single line.
     if (one) h += `<div><p class="small mut">${esc(nice(one.date))}</p><h2 style="margin-top:2px">${esc(bare(one.review.title) || "Class review")}: ${WORDS(sheetWords(one.id).length)}</h2><p class="mut small" style="margin-top:4px">Pick a way to practise them.</p>${tiles}${pick}</div>
-        ${n ? `<div class="box"><div class="row" style="align-items:center"><span class="grow"><b>Today's session</b><br><span class="mut small">${did ? "Done for today" : WORDS(n) + " from all your sheets, about " + mins(n) + " minutes"}</span></span><button class="btn plain" data-act="begin" data-id="mix">${did ? "More" : "Start"}</button></div></div>` : ""}`;
+        ${tot ? `<div class="box"><div class="row" style="align-items:center"><span class="grow"><b>Today's session</b><br><span class="mut small">${did ? "Done for today" : sessionLine(n, nS) + " from all your sheets, about " + mins(n + 2 * nS) + " minutes"}</span></span><button class="btn plain" data-act="begin" data-id="mix">${did ? "More" : "Start"}</button></div></div>` : ""}`;
     else h += todays + `<div><h2>Or practise one way</h2>${tiles}${pick}</div>`;
     if (cs.length) h += `<details><summary>Options</summary><p class="small mut" style="margin:8px 0 6px">Flashcards and Pick the answer show</p><div class="seg" role="group" aria-label="Which side shows first"><button data-act="front" data-id="h" aria-pressed="${S.front === "h"}">Characters first</button><button data-act="front" data-id="m" aria-pressed="${S.front === "m"}">Meaning first</button></div></details>
       <div><div class="bar" aria-hidden="true"><i style="width:${Math.round(100 * known(cs) / cs.length)}%"></i></div><p class="mut small" style="margin-top:6px">${known(cs)} of ${cs.length} words known well</p></div>`;
     return h + `</div>`;
   }
   if (P.i >= P.queue.length) {
-    const w = P.mode === "build" ? "sentence" : "word", st = streak(), miss = P.mode === "match" || P.mode === "build" ? [] : Object.keys(P.missed).map((k) => deck().find((c) => c.key === k)).filter(Boolean).slice(0, 8), left = todaysWords().length;
+    const w = P.mode === "build" || (P.mode === "mix" && P.queue.every((x) => x.kind === "build")) ? "sentence" : "word", st = streak(), miss = P.mode === "match" || P.mode === "build" ? [] : Object.keys(P.missed).map((k) => deck().find((c) => c.key === k)).filter(Boolean).slice(0, 8), left = todaysWords().length;
     return `<h1>${P.mode === "mix" ? "That's today's session" : "Done"}</h1>${P.mode === "mix" ? `<p class="sub">Well done. That's enough for today${left ? "; the rest will wait" : ""}.</p>` : ""}<div class="stack">
       <div class="box"><div class="fig"><div><b>${P.seen}</b><span>${P.seen === 1 ? w : w + "s"} practised</span></div><div><b>${P.ok}</b><span>right first time</span></div>${st && !D.admin ? `<div><b>${st}</b><span>${st === 1 ? "day" : "days"} in a row</span></div>` : ""}</div></div>
       ${miss.length ? `<div class="box"><h2>Worth another look</h2><p class="mut small">These will come round again soon.</p><div class="words">${miss.map((c) => `<div class="word"><span class="h">${esc(c.h)}</span><span class="grow"><span class="p">${esc(c.p)}</span> ${esc(c.m)}</span>${canSay ? `<button class="say" data-act="say-word" data-id="${esc(c.say || c.h)}" aria-label="Listen to ${esc(c.h)}">${ICON.speaker}</button>` : ""}</div>`).join("")}</div></div>` : ""}
@@ -834,9 +873,15 @@ function begin(mode) {
   let q, free = S.src !== "due";
   if (mode === "mix") {                       // today's session: the words that need it most, each asked the way that suits it
     let words = todaysWords().slice(0, TODAY); free = false;
-    if (!words.length) { words = shuffle(deck().slice()).slice(0, TODAY); free = true; }
-    q = words.map((c) => ({ c, kind: kindFor(c) }));
-    const sen = shuffle(sentences())[0]; if (sen && q.length >= 4) q.push({ c: sen, kind: "build" });
+    const dS = dueSentences().slice(0, SENT), used = {};
+    if (!words.length && !dS.length) { words = shuffle(deck().slice()).slice(0, TODAY); free = true; }
+    // What was missed in class leads: those words, then those sentences, then everything else that is due.
+    const item = (c) => ({ c, kind: kindFor(c) }), build = (c) => { used[c.key] = 1; return { c, kind: "build" }; };
+    q = words.filter(fromClass).map(item).concat(dS.filter(fromClass).map(build), words.filter((c) => !fromClass(c)).map(item), dS.filter((c) => !fromClass(c)).map(build));
+    // Up to two of the words missed in class are also met inside a sentence, four sentences at most in one session.
+    let more = 0;
+    if (!free) words.filter(fromClass).forEach((c) => { if (more >= 2 || Object.keys(used).length >= 4) return; const s = sentenceWith(c, used); if (s) { more++; q.push(build(s)); } });
+    if (!Object.keys(used).length) { const sen = shuffle(sentences())[0]; if (sen && q.length >= 4) q.push({ c: sen, kind: "build" }); }
   } else if (mode === "build") q = shuffle(sentences()).slice(0, 8).map((c) => ({ c, kind: "build" }));
   else if (mode === "match") q = shuffle(fit(mode, pool())).slice(0, 15);
   else q = shuffle(fit(mode, pool())).slice(0, SESSION).map((c) => ({ c, kind: mode }));
@@ -854,8 +899,12 @@ function bump() {
   Object.keys(pr.days).forEach((d) => { if (d < cut) delete pr.days[d]; });
 }
 function grade(c, right) {                    // record one answer against the word
-  const P = S.P, pr = D.own.progress, first = !P.missed[c.key];
+  const P = S.P, first = !P.missed[c.key];
   if (first) { P.seen++; if (right) P.ok++; bump(); }
+  rest(c, right, first);
+}
+function rest(c, right, first) {              // when it comes back: at once if wrong, otherwise after a longer rest each time
+  const P = S.P, pr = D.own.progress;
   const cur = pr.box[c.key] || { b: 0, due: 0 };
   if (!right) { P.missed[c.key] = 1; pr.box[c.key] = { b: 0, due: Date.now(), t: Date.now() }; }
   else if (!P.free || !pr.box[c.key] || cur.due <= Date.now()) {
@@ -1133,7 +1182,8 @@ const ACT = {
   unpick(id) { const B = S.P.b; if (B.res != null) return false; B.picked.splice(+id, 1); },
   "check-build"() {
     const P = S.P, B = P.b, c = P.queue[P.i].c; if (B.res != null || B.picked.length < c.tiles.length) return false;
-    const done = (right, alt) => { if (S.P !== P || P.b !== B) return; B.res = right; B.alt = alt || null; P.seen++; if (right) P.ok++; P.log[P.i] = right || !!(alt && alt.unsure); bump(); keep("progress"); };
+    // A sentence is remembered like a word: wrong comes back at once, right rests longer each time. An order that couldn't be checked changes nothing.
+    const done = (right, alt) => { if (S.P !== P || P.b !== B) return; B.res = right; B.alt = alt || null; P.seen++; if (right) P.ok++; P.log[P.i] = right || !!(alt && alt.unsure); if (!(alt && alt.unsure) && c.key) rest(c, right, true); bump(); keep("progress"); };
     const mine = B.picked.map((t) => c.tiles[t]);
     if (mine.join("") === c.tiles.join("")) return done(true);
     // A different order can be just as right (明年我们… or 我们明年…), so it is checked, and the difference explained.

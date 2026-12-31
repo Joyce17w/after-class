@@ -47,6 +47,7 @@ run "No sheets or plans for a student" node tools/tests/nosheets-test.js
 run "A practice sheet with no class or notes" node tools/tests/practice-test.js
 run "a new version offers a reload"       node tools/tests/fresh-test.js
 run "a student hears of a new sheet"     node tools/tests/tell-test.js
+run "what was missed in class comes back" node tools/tests/missed-test.js
 run "a page for new students"            node tools/tests/trial-test.js
 run "classes: This week, class pages, plans per class" node tools/tests/class-test.js
 run "classes: nothing a tutor could do before is lost" node tools/tests/class-fixes-test.js

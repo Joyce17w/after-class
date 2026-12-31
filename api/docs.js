@@ -3,6 +3,7 @@
 const { db, send, guard, live, studentIdTaken, claimStudent, ownsStudent } = require("./_lib");
 const { notify } = require("./_push");
 const talk = require("./_talk");
+const { missedOf } = require("./_shape");
 // The save answers at once; the email goes out after it (on the host, the request is kept alive until it has).
 let waitUntil = (p) => p; try { waitUntil = require("@vercel/functions").waitUntil || waitUntil; } catch (e) {}
 
@@ -47,6 +48,10 @@ module.exports = async (req, res) => {
       if (was && data.kind === "lesson" && was.shared !== true && await ownsStudent(pool, me, String(data.studentId))) {
         await notify(pool, "s:" + data.studentId, "New from your tutor", data.extra === true ? "Something new is waiting for you." : "Your review sheet is ready.");
         waitUntil(talk.sheetReady(pool, me, String(data.studentId), data.extra === true)); }
+      // Things missed in class, marked on a sheet the student already has: told once, when the first is marked. (A sheet sent
+      // with them already marked is announced as a new sheet, above.) Like every notification, it says nothing of what they are.
+      else if (was && data.kind === "lesson" && !Object.keys(missedOf(was.missed)).length && Object.keys(missedOf(data.missed)).length && await ownsStudent(pool, me, String(data.studentId)))
+        await notify(pool, "s:" + data.studentId, "From your last class", "A few things to go over. About 3 minutes.");
       if (was && data.kind === "student") { const old = (was.replies && typeof was.replies === "object" && was.replies) || {};
         if (Object.keys(data.replies).some((k) => data.replies[k] && data.replies[k].text && data.replies[k].text !== (old[k] && old[k].text))) await notify(pool, "s:" + id, "Your tutor replied", "Open kewai to read it."); }
       return send(res, 200, { ok: true });

@@ -14,7 +14,7 @@ const SHAPE = {
     img: i < 3 && typeof e.img === "string" && e.img.length <= 600000 && IMG.test(e.img) ? e.img : "" })).filter((e) => e.id) }),
   progress: (d) => {
     const box = {}, days = {}, b = d.box && typeof d.box === "object" && !Array.isArray(d.box) ? d.box : {}, dd = d.days && typeof d.days === "object" && !Array.isArray(d.days) ? d.days : {};
-    Object.keys(b).slice(0, 3000).forEach((k) => { const v = b[k]; if (k.length <= 120 && k.slice(0, 2) === "w:" && v && typeof v === "object") box[k] = { b: int(v.b, 5), due: int(v.due, 1e14), t: int(v.t, 1e14) }; });
+    Object.keys(b).slice(0, 3000).forEach((k) => { const v = b[k]; if (k.length <= 120 && (k.slice(0, 2) === "w:" || k.slice(0, 2) === "s:") && v && typeof v === "object") box[k] = { b: int(v.b, 5), due: int(v.due, 1e14), t: int(v.t, 1e14) }; });
     Object.keys(dd).filter(day).slice(-200).forEach((k) => { days[k] = int(dd[k], 100000); });
     return { box, days };
   },
@@ -34,4 +34,11 @@ function mergeProgress(old, now) {
   Object.keys(now.days).forEach((k) => { days[k] = Math.max(days[k] || 0, now.days[k]); });
   return SHAPE.progress({ box, days });
 }
-module.exports = { SHAPE, LIMIT, KNOWN, mergeProgress };
+// What the tutor marked on a sheet as missed in class: a word ("w:咖啡") or a sentence ("s:我要一杯咖啡。"), and when it was marked.
+// A student's page puts these at the front of practice (student.js: applyMissed).
+function missedOf(v) {
+  const out = {}; if (!v || typeof v !== "object" || Array.isArray(v)) return out;
+  Object.keys(v).slice(0, 60).forEach((k) => { const t = Math.round(Number(v[k])); if (k.length > 2 && k.length <= 120 && (k.slice(0, 2) === "w:" || k.slice(0, 2) === "s:") && Number.isFinite(t) && t > 0) out[k] = Math.min(t, 1e14); });
+  return out;
+}
+module.exports = { SHAPE, LIMIT, KNOWN, mergeProgress, missedOf };

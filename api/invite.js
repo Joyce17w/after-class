@@ -20,7 +20,15 @@ module.exports = async (req, res) => {
       const all = await pool.query("select n.owner, n.data from docs n where n.id = 'notes' and n.owner like 's:%' and exists (select 1 from docs s where s.owner = $1 and 's:' || s.id = n.owner and s.data->>'kind' = 'student')", [me]);
       const notes = Object.create(null);
       all.rows.forEach((r) => { notes[r.owner.slice(2)] = (r.data && Array.isArray(r.data.items) ? r.data.items : []).filter((n) => n && typeof n === "object").slice(0, 20); });
-      return send(res, 200, { notes });
+      // and, for the Students list: who has a page, when they last opened it, and the last day they practised
+      const act = await pool.query(
+        `select s.id, (select 1 from student_links k where k.student_id = s.id) as link,
+                (select (d.data->>'at')::bigint from docs d where d.owner = 's:' || s.id and d.id = 'seen') as opened,
+                (select max(k) from docs d, jsonb_object_keys(case when jsonb_typeof(d.data->'days') = 'object' then d.data->'days' else '{}'::jsonb end) k where d.owner = 's:' || s.id and d.id = 'progress') as practised
+           from docs s where s.owner = $1 and s.data->>'kind' = 'student'`, [me]);
+      const activity = Object.create(null);
+      act.rows.forEach((r) => { activity[r.id] = { link: !!r.link, opened: Number(r.opened) || 0, practised: /^\d{4}-\d{2}-\d{2}$/.test(r.practised || "") ? r.practised : "" }; });
+      return send(res, 200, { notes, activity });
     }
     // Everything below is about one student, who must be this tutor's.
     if (!(await ownsStudent(pool, me, id))) return send(res, 404, { error: "no_student" });
@@ -57,6 +65,7 @@ module.exports = async (req, res) => {
     const own = await pool.query("select id, data from docs where owner = $1 and id = any($2)", [studentOwner(id), KNOWN]);
     const mine = Object.create(null);
     own.rows.forEach((r) => { mine[r.id] = r.data; });
-    return send(res, 200, { token: link.rows[0] ? link.rows[0].token : null, code: link.rows[0] ? link.rows[0].code : null, slug: link.rows[0] ? link.rows[0].slug : null, own: mine });
+    const seen = await pool.query("select (data->>'at')::bigint as at from docs where owner = $1 and id = 'seen'", [studentOwner(id)]);
+    return send(res, 200, { opened: (seen.rows[0] && Number(seen.rows[0].at)) || 0, token: link.rows[0] ? link.rows[0].token : null, code: link.rows[0] ? link.rows[0].code : null, slug: link.rows[0] ? link.rows[0].slug : null, own: mine });
   } catch (e) { return send(res, 500, { error: "failed" }); }
 };

@@ -9,7 +9,7 @@
 const { seedDemo, demoCode } = require("./_demo");
 const { notify } = require("./_push");
 const { demoView, spaceOk, isDemo, setSpace, demoOn, feedKey, db, send, who, acting, live, setStudent, studentOwner, ownRequest, stampOk, ipOf, attempt } = require("./_lib");
-const { SHAPE, LIMIT, KNOWN, mergeProgress } = require("./_shape");
+const { SHAPE, LIMIT, KNOWN, mergeProgress, missedOf } = require("./_shape");
 const talk = require("./_talk");
 // A reply is not held up by an email that follows it (on the host, the request is kept alive until it has gone).
 let waitUntil = (p) => p; try { waitUntil = require("@vercel/functions").waitUntil || waitUntil; } catch (e) {}
@@ -83,7 +83,7 @@ module.exports = async (req, res) => {
       const own = await pool.query("select id, data, (extract(epoch from updated_at) * 1000)::bigint as ver from docs where owner = $1 and id = any($2)", [owner, KNOWN]);
       const mine = Object.create(null), ver = Object.create(null);
       own.rows.forEach((r) => { mine[r.id] = r.data; ver[r.id] = Number(r.ver); });
-      const sheet = (r) => ({ id: r.id, date: r.data.date || "", extra: r.data.extra === true, practice: r.data.practice === true, newWords: r.data.newWords === true, review: r.data.review || {} });
+      const sheet = (r) => ({ id: r.id, date: r.data.date || "", extra: r.data.extra === true, practice: r.data.practice === true, newWords: r.data.newWords === true, review: r.data.review || {}, missed: missedOf(r.data.missed) });
       const byDate = (a, b) => (a.date < b.date ? 1 : -1);
       const out = {
         student: { name: s.name || "", script: s.script || "simplified", pinyin: s.pinyin || "all", level: s.levelUnset ? "" : String(s.level || "").slice(0, 20) },
@@ -104,6 +104,11 @@ module.exports = async (req, res) => {
         replies: Object.fromEntries(Object.entries(s.replies && typeof s.replies === "object" && !Array.isArray(s.replies) ? s.replies : {}).slice(-80)
           .filter(([k, v]) => /^[A-Za-z0-9-]{1,40}$/.test(k) && v && typeof v === "object").map(([k, v]) => [String(k).slice(0, 40), { text: String(v.text || "").slice(0, 1000), seen: v.seen === true, at: Number(v.at) || 0 }])),
       };
+      // When the student last opened their page, for the tutor (api/invite.js). Kept at most once in ten minutes, and never
+      // when it is the tutor looking. It is not one of the student's own records, so their page can neither read nor change it.
+      if (!me.admin) waitUntil(pool.query(
+        "insert into docs (owner, id, data) values ($1, 'seen', jsonb_build_object('at', (extract(epoch from now()) * 1000)::bigint)) on conflict (owner, id) do update set data = excluded.data, updated_at = now() where docs.updated_at < now() - interval '10 minutes'",
+        [owner]).catch(() => {}));
       if (me.admin) { out.admin = true; out.live = !!on.rows[0]; out.hidden = ls.rows.filter((r) => r.data.shared !== true && r.data.review).map(sheet).sort(byDate); }
       return send(res, 200, out);
     }
